@@ -22,6 +22,10 @@ import { useAppData } from "@/lib/app-data-context";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 import { toast } from "sonner";
 
+/** A cheque that has not cleared or come back: still held, or at the bank awaiting clearance. */
+const normPdcStatus = (s: unknown) => String(s || "").toLowerCase().replace(/[_\s]+/g, " ").trim();
+const OPEN_PDC_STATUSES = new Set(["received", "in hand", "deposited", "clearing"]);
+
 export function PdcMaturityForecastReportSubModule() {
   const { pdcs, leases } = useAppData();
   const { receivableInvoices, legalReceivables, addLegalEscalation, addReceivableInvoice } = useFinanceStore();
@@ -39,7 +43,7 @@ export function PdcMaturityForecastReportSubModule() {
     const refMs = new Date(referenceDate).getTime();
 
     return pdcs.map((pdc) => {
-      const lease = leases.find((l) => String(l.id) === String(pdc.leaseId));
+      const lease = leases.find((l) => String(l.id) === String(pdc.leaseId) || String((l as any).reservationId || '') === String(pdc.leaseId));
       const prop = (lease?.property || pdc.propertyName || (pdc as any).property_name || (pdc as any).property || "Unassigned Property").trim();
       const unit = (lease?.unit || pdc.unitName || (pdc as any).unit_name || (pdc as any).unit || "—").trim();
       const tenant = (lease?.tenantName || pdc.tenantName || pdc.payerName || (pdc as any).tenant_name || (pdc as any).drawer || "Unassigned Tenant").trim();
@@ -100,9 +104,9 @@ export function PdcMaturityForecastReportSubModule() {
         if (propertyFilter !== "ALL" && p.property !== propertyFilter) return false;
         if (bankFilter !== "ALL" && p.bank !== bankFilter) return false;
 
-        const st = String(p.status || "").toLowerCase();
+        const st = normPdcStatus(p.status);
         if (activeView === "upcoming") {
-          if (st !== "received" && st !== "deposited") return false;
+          if (!OPEN_PDC_STATUSES.has(st)) return false;
           if (p.daysToMaturity < 0 || (maxDays > 0 && p.daysToMaturity > maxDays)) return false;
         } else if (activeView === "bounced") {
           if (st !== "bounced" && st !== "returned") return false;
@@ -136,10 +140,10 @@ export function PdcMaturityForecastReportSubModule() {
       (p) => (propertyFilter === "ALL" || p.property === propertyFilter) && (bankFilter === "ALL" || p.bank === bankFilter)
     );
     const due7 = scoped
-      .filter((p) => (p.status === "received" || p.status === "deposited") && p.daysToMaturity >= 0 && p.daysToMaturity <= 7)
+      .filter((p) => OPEN_PDC_STATUSES.has(normPdcStatus(p.status)) && p.daysToMaturity >= 0 && p.daysToMaturity <= 7)
       .reduce((s, p) => s + Number(p.amount || 0), 0);
     const due30 = scoped
-      .filter((p) => (p.status === "received" || p.status === "deposited") && p.daysToMaturity >= 0 && p.daysToMaturity <= 30)
+      .filter((p) => OPEN_PDC_STATUSES.has(normPdcStatus(p.status)) && p.daysToMaturity >= 0 && p.daysToMaturity <= 30)
       .reduce((s, p) => s + Number(p.amount || 0), 0);
     const bouncedTotal = scoped
       .filter((p) => String(p.status) === "bounced" || String(p.status) === "returned")

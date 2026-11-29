@@ -265,10 +265,8 @@ export function CustomerStatementSubModule({
           if (row?.bank_name) return String(row.bank_name);
           if (row?.bank) return String(row.bank);
           if (row?.bank_id != null) {
+            // bank_id is the id of the bank itself (fin_banks), not of a company bank account.
             const bid = Number(row.bank_id);
-            const acct = bankAcctMap.get(bid);
-            if (acct?.title) return acct.title;
-            if (acct?.bankId != null && bankMap.get(acct.bankId)) return bankMap.get(acct.bankId)!;
             if (bankMap.get(bid)) return bankMap.get(bid)!;
           }
           return fallback || "";
@@ -650,7 +648,10 @@ export function CustomerStatementSubModule({
       if (v.voucher_type !== "Receipt Voucher") return;
 
       const isSecurityDeposit = v.voucher_no.startsWith("VCH-SD-") || (v.name && (v.name.toLowerCase().includes("security deposit") || v.name.toLowerCase().includes("kahramaa deposit"))) || v.account_code === "21500001";
-      const isPdcCustody = v.voucher_no.startsWith("VCH-PDC-RCV-") || v.voucher_no.startsWith("VCH-DEP-") || (v.name && v.name.toLowerCase().includes("pdc received"));
+      const isPdcCustody = v.voucher_no.startsWith("VCH-PDC-RCV-") || v.voucher_no.startsWith("VCH-DEP-") || (v.name && v.name.toLowerCase().includes("pdc received"))
+        // Collecting post-dated cheques is not a payment: they sit in the PDC custody register until each one
+        // clears (shown below as "PDC Realization"). Listing the collection as a receipt made the dues negative.
+        || /-rent-pdc/i.test(v.voucher_no || "") || /rent pdc|post[- ]?dated|pdc (collection|schedule)/i.test(v.name || "");
       if (isSecurityDeposit || isPdcCustody) return;
 
       const vTenant = (v.tenant_name || "").trim().toLowerCase();
@@ -693,16 +694,21 @@ export function CustomerStatementSubModule({
           (r.refNo.includes(chqStr) || r.description.includes(chqStr))
         );
         if (!alreadyHasVoucher) {
-          const lease = customerLeases.find(l => l.id === p.leaseId);
+          const lease = customerLeases.find(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId);
+          // How it was really paid, from the receipt voucher that replaced the cheque (CSH- = cash, BNK-/TRF- = bank).
+          const realVoucher = (vouchers as any[]).find(v => String(v.voucher_no || "").includes(chqStr));
+          const vno = String(realVoucher?.voucher_no || "").toUpperCase();
+          const method = String((p as any).payment_method || realVoucher?.payment_method || "") ||
+            (vno.startsWith("CSH") ? "Cash" : vno.startsWith("BNK") || vno.startsWith("TRF") ? "Bank Transfer" : "");
           rows.push({
-            date: p.depositDate || p.date || p.dueDate || "2026-10-05",
+            date: p.depositDate || p.date || p.dueDate || "",
             docType: "RECEIPT",
-            refNo: `VCH-TRF-${chqStr}`,
-            description: `Bank Transfer Received in Place of PDC – ${chqStr} (${p.tenantName || currentCustomer.name} - ${p.unit || currentCustomer.unit || "Unit"})`,
-            property: lease?.property || currentCustomer.property || "Al Ameen Residence 61",
-            unit: lease?.unit || currentCustomer.unit || "BO61-44",
+            refNo: realVoucher?.voucher_no || `REPL-${chqStr}`,
+            description: `${method || "Payment"} Received in Place of PDC – ${chqStr} (${p.tenantName || currentCustomer.name} - ${p.unit || currentCustomer.unit || "Unit"})`,
+            property: lease?.property || p.property || currentCustomer.property || "",
+            unit: lease?.unit || p.unit || currentCustomer.unit || "",
             debit: 0,
-            credit: Number(p.amount) || 5100,
+            credit: Number(p.amount) || 0,
             status: "Settled",
           });
         }
@@ -987,7 +993,7 @@ export function CustomerStatementSubModule({
     if (!currentCustomer) {
       return {
         pdcRegisterRows: [],
-        pdcSummary: { totalInHand: 0, totalDeposited: 0, totalCleared: 0, totalBounced: 0, grandTotal: 0 },
+        pdcSummary: { totalInHand: 0, totalDeposited: 0, totalCleared: 0, totalBounced: 0, totalReplaced: 0, replacedCheques: [] as string[], grandTotal: 0 },
       };
     }
     const rows: Array<{
@@ -1006,6 +1012,8 @@ export function CustomerStatementSubModule({
     let totalDeposited = 0;
     let totalCleared = 0;
     let totalBounced = 0;
+    let totalReplaced = 0;
+    const replacedCheques: string[] = [];
     let grandTotal = 0;
 
     customerPdcs.forEach((p, idx) => {
@@ -1026,6 +1034,8 @@ export function CustomerStatementSubModule({
         totalBounced += amt;
       } else if (st === "replaced") {
         normalizedStatus = "replaced";
+        totalReplaced += amt;
+        replacedCheques.push(String(p.chequeNo || (p as any).chequeNumber || (p as any).cheque_number || ""));
       } else if (st === "cancelled" || st === "returned") {
         normalizedStatus = "cancelled";
       } else {
@@ -1109,6 +1119,8 @@ export function CustomerStatementSubModule({
         totalDeposited,
         totalCleared,
         totalBounced,
+        totalReplaced,
+        replacedCheques,
         grandTotal,
       },
     };
@@ -1779,7 +1791,7 @@ export function CustomerStatementSubModule({
 
         {/* ── PDC In Hand KPI Summary Cards ── */}
         {statementMode === "pdc" && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <Card className="border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900">
               <CardContent className="p-4 space-y-1">
                 <div className="flex items-center justify-between">
@@ -1837,6 +1849,23 @@ export function CustomerStatementSubModule({
                   QAR {pdcSummary.totalBounced.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 <p className="text-[10px] text-muted-foreground">Returned by clearing bank</p>
+              </CardContent>
+            </Card>
+
+            <Card className="border bg-purple-50/40 dark:bg-purple-950/20 border-purple-200 dark:border-purple-900">
+              <CardContent className="p-4 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-purple-700 dark:text-purple-400 uppercase tracking-wider block">Replaced</span>
+                  <Badge variant="outline" className="text-[9px] bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 border-purple-300">
+                    {pdcSummary.replacedCheques.length} cheque{pdcSummary.replacedCheques.length === 1 ? "" : "s"}
+                  </Badge>
+                </div>
+                <p className="text-lg font-bold font-mono text-purple-700 dark:text-purple-400">
+                  QAR {pdcSummary.totalReplaced.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+                <p className="text-[10px] text-muted-foreground break-words">
+                  {pdcSummary.replacedCheques.length ? `Paid by cash / bank transfer instead: ${pdcSummary.replacedCheques.join(", ")}` : "Paid by cash / bank transfer instead"}
+                </p>
               </CardContent>
             </Card>
           </div>

@@ -411,6 +411,8 @@ export async function receivePdc(payload: {
   property_id:    string | number;
   unit_id:        string | number;
   bank_id?:       string | number;
+  /** The bank the cheque is drawn on, as typed or picked by the user; resolved to fin_banks. */
+  bank_name?:     string;
   unitCode?:      string;
   lease_id?:      string | number;
   original_pdc_id?: number;
@@ -426,7 +428,23 @@ export async function receivePdc(payload: {
     return /^\d+$/.test(s) ? s : undefined;
   };
 
-  const targetBankId = toBigintOrUndefined(payload.bank_id);
+  let targetBankId = toBigintOrUndefined(payload.bank_id);
+  if (!targetBankId && payload.bank_name && !/^(—|-|tenant bank)$/i.test(payload.bank_name.trim())) {
+    // Find the bank by name; a bank that is not in the master yet is added so the cheque can show it.
+    try {
+      const wanted = payload.bank_name.trim();
+      const findBank = async () => {
+        const { data } = await db.from('fin_banks').select('id, name, code').limit(500);
+        return (data || []).find((b: any) => String(b.name || '').trim().toLowerCase() === wanted.toLowerCase() || String(b.code || '').trim().toLowerCase() === wanted.toLowerCase());
+      };
+      let bank: any = await findBank();
+      if (!bank) {
+        await db.from('fin_banks').insert({ code: wanted.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || wanted, name: wanted, status: 'Active' } as any);
+        bank = await findBank();
+      }
+      if (bank?.id != null) targetBankId = String(bank.id);
+    } catch (e) { console.warn('[receivePdc] bank lookup failed', e); }
+  }
   const targetUnitId = toBigintOrUndefined(payload.unit_id);
 
   // Deduplicate active fin_pdc_register entries so re-saving/renewing does not spawn duplicates

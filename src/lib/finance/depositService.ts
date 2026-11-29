@@ -34,6 +34,10 @@ export type DepositCollectionPayload = {
   paymentMode?: string;
   /** For a bank receipt: the GL code of the company bank account that received it. */
   bankGlCode?: string;
+  /** A cheque / PDC is held in the PDC register until it clears: debit PDC In Hand, not cash or bank. */
+  chequeInHand?: boolean;
+  /** The date the money / cheque was received (YYYY-MM-DD). Defaults to today. */
+  receiptDate?: string;
   ref: string;
 };
 
@@ -86,6 +90,7 @@ export async function collectSecurityDeposit(payload: DepositCollectionPayload) 
     depositType,
     payload.lease_id,
     payload.bankGlCode,
+    { chequeInHand: payload.chequeInHand, receiptDate: payload.receiptDate },
   );
 
   // Map depositType to COA account code for subledger recording

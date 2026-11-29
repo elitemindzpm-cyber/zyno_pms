@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Printer, Download, Building, User, CreditCard, FileText, ShieldCheck } from 'lucide-react';
 import type { ReceiptData, ReceiptLineItem } from './receipt-template';
 import { getDocumentBranding } from '@/lib/document-branding';
+import { AL_AMEEN_PAGE1_HEADER_BASE64 } from '@/lib/header-banner-base64';
 
 export interface TenantReceiptDetails {
   receiptNo: string;
@@ -241,13 +242,31 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
   };
 
   const ackSub = branding.submodules?.acknowledgementReceipt;
-  const bannerUrl = ackSub?.bannerImageUrl || branding.headerImageUrl;
+  // Letterhead: the receipt banner, else the company header, else the standard Al Ameen letterhead.
+  const bannerUrl = ackSub?.bannerImageUrl || branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
   const showBanner = ackSub?.showBanner !== false && Boolean(bannerUrl);
+
+  // Every other amount collected on this receipt (Kahramaa, Qatar Cool, fees ...).
+  const otherCollections: Array<{ label: string; amount: number }> = [
+    { label: 'Kahramaa Utility Deposit', amount: currentData.utilityDeposit || 0 },
+    { label: 'Qatar Cool Deposit', amount: currentData.qatarCoolDeposit || 0 },
+    { label: 'Reservation Advance Deposit', amount: currentData.reservationDeposit || 0 },
+    { label: 'Service Fee / Key Deposit', amount: currentData.serviceFeeDeposit || 0 },
+    { label: 'Guarantee Cheque Security', amount: currentData.guaranteeChequeDeposit || 0 },
+    { label: 'Agency Commission', amount: currentData.agencyCommission || 0 },
+    { label: 'Administrative Charges', amount: currentData.adminCharges || 0 },
+  ].filter((r) => r.amount > 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-        <div className="p-6 md:p-8 space-y-5 bg-card">
+        <style>{`@media print {
+          body * { visibility: hidden !important; }
+          #receipt-print, #receipt-print * { visibility: visible !important; }
+          #receipt-print { position: absolute; left: 0; top: 0; width: 100%; padding: 12mm; }
+          @page { size: A4; margin: 0; }
+        }`}</style>
+        <div id="receipt-print" className="p-6 md:p-8 space-y-5 bg-card">
           {/* Dual Receipt Selector (if settlement generated 2 receipts) */}
           {secondaryData && (
             <div className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
@@ -362,6 +381,28 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
             </div>
           )}
 
+          {/* Other collections on this receipt (Kahramaa, Qatar Cool, fees ...) */}
+          {otherCollections.length > 0 && (
+            <div className="border rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/60 text-muted-foreground font-semibold border-b">
+                  <tr>
+                    <th className="py-2 px-3 text-left">Other Collections</th>
+                    <th className="py-2 px-3 text-right">Amount (QAR)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {otherCollections.map((r) => (
+                    <tr key={r.label}>
+                      <td className="py-1.5 px-3">{r.label}</td>
+                      <td className="py-1.5 px-3 text-right font-mono font-semibold">QR {r.amount.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {/* PDC Breakdown Schedule Table (Tenant facing details only) */}
           {currentData.pdcs && currentData.pdcs.length > 0 && (
             <div className="space-y-2">
@@ -448,7 +489,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
         </div>
 
         {/* Modal Action Buttons */}
-        <div className="bg-card p-4 rounded-b-xl border-t flex items-center justify-between">
+        <div className="bg-card p-4 rounded-b-xl border-t flex items-center justify-between print:hidden">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>

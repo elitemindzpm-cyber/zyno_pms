@@ -296,7 +296,7 @@ export async function postAccountingEvent(eventId: string, externalTx?: any): Pr
 // fin_manual_pdc_status_update — row-locked state-machine transition with GL postings.
 // GL accounts (live chart): 12000 Bank, 12900 PDC In Hand (cheques deposited), 12413 Tenant Receivables,
 // 41201 Other Income (bounce charges). Postings follow the spec sequence:
-//   Deposited: Dr 12900 / Cr 12413      Cleared: Dr 12000 / Cr 12900
+//   Deposited: no entry                 Cleared: Dr bank account / Cr 12900001 PDC In Hand
 //   Bounced:   Dr 12413 (amount+charge) / Cr 12900 (amount) / Cr 41201 (charge)
 // ───────────────────────────────────────────────────────────────────────────────
 const PDC_STATUS: Record<string, string> = {
@@ -326,50 +326,50 @@ const PDC_TRANSITIONS: Record<string, string[]> = {
 
 type GlLine = { code: string; debit: number; credit: number };
 
-function pdcPostingPlan(target: string, amount: number, fromStatus?: string): { eventType: string; lines: GlLine[] } | null {
+// Posting (leaf) accounts. Control heads (12900, 12413) are never posted to directly.
+const PDC_POST = { pdcInHand: '12900001', tenantAr: '12413001', pdcLiability: '21400001' };
+
+function pdcPostingPlan(target: string, amount: number, fromStatus?: string, bankGl: string = PDC_GL.bank): { eventType: string; lines: GlLine[] } | null {
   if (target === 'Deposited') {
-    return {
-      eventType: 'PDC_DEPOSITED',
-      lines: [
-        { code: PDC_GL.pdcInHand, debit: amount, credit: 0 },
-        { code: PDC_GL.tenantAr, debit: 0, credit: amount },
-      ],
-    };
+    // Depositing moves no money yet, and the tenant receivable is settled by the Dr PDC Received / Cr Tenant
+    // Receivable voucher the app posts for the cheque. Crediting receivables here as well double-counted it.
+    return null;
   }
   if (target === 'Cleared') {
+    // The bank receives the cheque: Dr the chosen bank account / Cr PDC In Hand (leaf account).
     return {
       eventType: 'PDC_CLEARED',
       lines: [
-        { code: PDC_GL.bank, debit: amount, credit: 0 },
-        { code: PDC_GL.pdcInHand, debit: 0, credit: amount },
+        { code: bankGl, debit: amount, credit: 0 },
+        { code: PDC_POST.pdcInHand, debit: 0, credit: amount },
       ],
     };
   }
   if (target === 'Returned') {
-    if (fromStatus === 'Deposited' || fromStatus === 'Cleared') {
+    if (fromStatus === 'Cleared') {
       return {
         eventType: 'PDC_BOUNCED',
         lines: [
-          { code: PDC_GL.pdcInHand, debit: amount, credit: 0 },
-          { code: PDC_GL.bank, debit: 0, credit: amount },
-          { code: PDC_GL.tenantAr, debit: amount, credit: 0 },
-          { code: '21400', debit: 0, credit: amount },
+          { code: PDC_POST.pdcInHand, debit: amount, credit: 0 },
+          { code: bankGl, debit: 0, credit: amount },
+          { code: PDC_POST.tenantAr, debit: amount, credit: 0 },
+          { code: PDC_POST.pdcLiability, debit: 0, credit: amount },
         ],
       };
     }
     return {
       eventType: 'PDC_RETURNED',
       lines: [
-        { code: '21400', debit: amount, credit: 0 },
-        { code: PDC_GL.pdcInHand, debit: 0, credit: amount },
+        { code: PDC_POST.pdcLiability, debit: amount, credit: 0 },
+        { code: PDC_POST.pdcInHand, debit: 0, credit: amount },
       ],
     };
   }
   if (target === 'Bounced') {
     const charge = money(PDC_BOUNCE_CHARGE);
     const lines: GlLine[] = [
-      { code: PDC_GL.tenantAr, debit: money(amount + charge), credit: 0 },
-      { code: PDC_GL.pdcInHand, debit: 0, credit: amount },
+      { code: PDC_POST.tenantAr, debit: money(amount + charge), credit: 0 },
+      { code: PDC_POST.pdcInHand, debit: 0, credit: amount },
     ];
     if (charge > 0) lines.push({ code: PDC_GL.bounceIncome, debit: 0, credit: charge });
     return { eventType: 'PDC_BOUNCED', lines };
@@ -425,17 +425,49 @@ export async function manualPdcStatusUpdate(args: {
       }
     }
 
+    // The caller sends the company bank ACCOUNT the cheque goes into (fin_bank_accounts.id). The register keeps the
+    // bank (fin_banks.id) and the ledger line goes to that account's own GL code instead of the generic 12000 Bank.
+    let bankFk: number | null = null;
+    let bankGl = PDC_GL.bank;
+    if (args.bankId != null && /^\d+$/.test(String(args.bankId))) {
+      const acct = await tx.$queryRaw<any[]>`SELECT bank_id, gl_code FROM fin_bank_accounts WHERE id = ${Number(args.bankId)} LIMIT 1`;
+      if (acct.length) {
+        bankFk = acct[0].bank_id != null ? Number(acct[0].bank_id) : null;
+        if (acct[0].gl_code) bankGl = String(acct[0].gl_code);
+      }
+    }
+
     const updated = await tx.$executeRaw`UPDATE fin_pdc_register SET
         status = ${target},
         deposit_date = COALESCE(${args.depositDate ?? null}, deposit_date),
         cleared_date = COALESCE(${args.clearedDate ?? null}, cleared_date),
         returned_date = COALESCE(${args.returnedDate ?? null}, returned_date),
-        bank_id = COALESCE(${args.bankId ?? null}, bank_id)
+        bank_id = COALESCE(${bankFk}, bank_id)
       WHERE id = ${id} AND status = ${from}`;
     if (Number(updated) !== 1) throw new HttpError(409, 'PDC was changed by another user. Reload and try again.');
 
     const amount = money(String(pdc.amount));
-    const plan = pdcPostingPlan(target, amount, from);
+    // A cheque that has cleared (or been replaced by cash / bank transfer) is money received, so it is applied to the
+    // lease's open rent invoices, oldest first. The receivable then falls by the amount received and nobody has to
+    // record a receipt against the invoice again.
+    if ((target === 'Cleared' || target === 'Replaced') && pdc.lease_id) {
+      const open = await tx.$queryRaw<any[]>`SELECT id, amount, paid_amount FROM fin_ar_invoices
+        WHERE status IN ('Pending', 'Partial', 'Overdue')
+          AND (lease_id = ${String(pdc.lease_id)} OR lease_id IN (SELECT lease_number FROM leases WHERE id = ${String(pdc.lease_id)}))
+        ORDER BY billing_period ASC, invoice_date ASC`;
+      let remaining = amount;
+      for (const inv of open) {
+        if (remaining <= 0.005) break;
+        const owed = money(Number(inv.amount) - Number(inv.paid_amount || 0));
+        if (owed <= 0.005) continue;
+        const pay = Math.min(remaining, owed);
+        const newPaid = money(Number(inv.paid_amount || 0) + pay);
+        const status = newPaid >= Number(inv.amount) - 0.005 ? 'Paid' : 'Partial';
+        await tx.$executeRaw`UPDATE fin_ar_invoices SET paid_amount = ${newPaid}, status = ${status}, updated_at = NOW(6) WHERE id = ${String(inv.id)}`;
+        remaining = money(remaining - pay);
+      }
+    }
+    const plan = pdcPostingPlan(target, amount, from, bankGl);
     let eventId: string | null = null;
     if (plan && amount > 0) {
       eventId = randomUUID();

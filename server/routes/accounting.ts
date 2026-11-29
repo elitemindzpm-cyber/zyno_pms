@@ -1010,6 +1010,36 @@ router.get('/journals', async (req: Request, res: Response) => {
 const TB_TYPE: Record<string, string> = { assets: 'Assets', liabilities: 'Liabilities', capital: 'Capital', revenue: 'Revenue', expenditure: 'Expenses', expenses: 'Expenses' };
 const isoDate = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
+// Reports show one row per ledger account, not one per unit sub-ledger. Unit sub-ledgers (fin_unit_sl_accounts) and
+// the control heads that should never carry postings roll up into the shared posting account for their head.
+// Bank accounts (12000xxx) are NOT rolled up: each bank keeps its own row.
+const ROLLUP_TARGET: Record<string, string> = {
+  '12100': '12100001', '12413': '12413001', '21400': '21400001', '21500': '21500001',
+  '12900': '12900001', '41100': '41100001',
+};
+async function buildRollup(): Promise<Map<string, string>> {
+  const coa = await prisma.$queryRaw<any[]>`SELECT account_code FROM fin_coa_accounts WHERE is_active = TRUE`;
+  const exists = new Set(coa.map((r) => String(r.account_code)));
+  const map = new Map<string, string>();
+  for (const [gl, target] of Object.entries(ROLLUP_TARGET)) if (exists.has(target)) map.set(gl, target);
+  const units = await prisma.$queryRaw<any[]>`SELECT sl_code, gl_code FROM fin_unit_sl_accounts`;
+  for (const u of units) {
+    const target = ROLLUP_TARGET[String(u.gl_code)];
+    if (target && exists.has(target)) map.set(String(u.sl_code), target);
+  }
+  return map;
+}
+function applyRollup<T extends { code: string; debit: number; credit: number }>(rows: T[], rollup: Map<string, string>): T[] {
+  const out = new Map<string, T>();
+  for (const r of rows) {
+    const code = rollup.get(String(r.code)) ?? String(r.code);
+    const cur = out.get(code);
+    if (cur) { cur.debit += r.debit; cur.credit += r.credit; }
+    else out.set(code, { ...r, code });
+  }
+  return Array.from(out.values()).sort((a, b) => a.code.localeCompare(b.code));
+}
+
 router.get('/trial-balance', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
@@ -1030,11 +1060,14 @@ router.get('/trial-balance', async (req: Request, res: Response) => {
          AND (${to} IS NULL OR v.voucher_date <= ${to})
        GROUP BY l.account_code
        ORDER BY l.account_code`;
-    const data = rows.map((r) => {
-      const debit = Number(r.debit) || 0;
-      const credit = Number(r.credit) || 0;
-      return { code: r.code, name: r.name || r.code, type: TB_TYPE[String(r.type || '').toLowerCase()] || 'Assets', debit, credit, balance: debit - credit };
-    });
+    const rollup = await buildRollup();
+    const coaNames = await prisma.$queryRaw<any[]>`SELECT account_code, account_name FROM fin_coa_accounts`;
+    const nameOf = new Map(coaNames.map((r) => [String(r.account_code), String(r.account_name)]));
+    const data = applyRollup(rows.map((r) => ({
+      code: String(r.code), name: String(r.name || r.code),
+      type: TB_TYPE[String(r.type || '').toLowerCase()] || 'Assets',
+      debit: Number(r.debit) || 0, credit: Number(r.credit) || 0, balance: 0,
+    })), rollup).map((r) => ({ ...r, name: nameOf.get(r.code) || r.name, balance: r.debit - r.credit }));
     const totalDebit = data.reduce((a, r) => a + r.debit, 0);
     const totalCredit = data.reduce((a, r) => a + r.credit, 0);
     res.json({ data, totals: { debit: totalDebit, credit: totalCredit, balanced: Math.abs(totalDebit - totalCredit) < 0.01 } });
@@ -1052,12 +1085,12 @@ async function accountTotals(month: string | null) {
      WHERE LOWER(v.status) = 'posted'
        AND (${month} IS NULL OR DATE_FORMAT(v.voucher_date, '%Y-%m') = ${month})
      GROUP BY l.account_code`;
-  return rows.map((r) => ({
+  return applyRollup(rows.map((r) => ({
     code: String(r.code || ''),
     type: TB_TYPE[String(r.type || '').toLowerCase()] || 'Assets',
     debit: Number(r.debit) || 0,
     credit: Number(r.credit) || 0,
-  }));
+  })), await buildRollup());
 }
 const isMonth = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : null);
 
@@ -1350,7 +1383,7 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
         await tx.$executeRaw`INSERT INTO fin_ar_invoices
           (id, invoice_no, tenant, property, unit, customer_id, lease_id, invoice_date, due_date, stream, account_code, amount, status, billing_period, notes, voucher_number)
           VALUES (${randomUUID()}, ${invoiceNo}, ${inv.tenant || null}, ${inv.property || null}, ${unit || null}, ${inv.customerId || inv.customer_id || null},
-                  ${inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${String(inv.account_code)}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
+                  ${dims.lease_id || inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${String(inv.account_code)}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
         return { createdNo: invoiceNo };
       });
       if ('skipReason' in outcome) skipped.push({ invoice_no: invoiceNo, reason: outcome.skipReason });
@@ -1730,6 +1763,36 @@ router.get('/ageing', async (req: Request, res: Response) => {
         invoiceDate: dateOnly(r.invoice_date), dueDate: dateOnly(r.due_date), daysOverdue: days, bucket,
         originalAmount: money2(r.amount), paidAmount: money2(r.paid_amount), outstandingAmount: out, status: r.status,
       });
+    }
+    // Money received (cleared or replaced cheques) that is more than the lease's invoices is an advance: it shows
+    // as a negative amount for the tenant instead of being lost.
+    if (type === 'ar') {
+      const adv = await prisma.$queryRaw<any[]>`
+        SELECT l.id AS lease_id,
+               COALESCE((SELECT MAX(i.tenant) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), c.full_name, 'Unknown Tenant') AS party,
+               COALESCE((SELECT MAX(i.property) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), pr.title, '') AS property,
+               COALESCE((SELECT SUM(amount) FROM fin_pdc_register r WHERE r.lease_id = l.id AND r.status IN ('Cleared', 'Replaced')), 0) AS received,
+               COALESCE((SELECT SUM(paid_amount) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), 0) AS applied
+          FROM leases l LEFT JOIN customers c ON c.id = l.customer_id LEFT JOIN properties pr ON pr.id = l.property_id`;
+      for (const a of adv) {
+        const credit = money2(Number(a.received) - Number(a.applied));
+        if (credit <= 0.005) continue;
+        const partyKey = `${a.party}||${a.property}`;
+        let p = byParty.get(partyKey);
+        if (!p) {
+          p = { partyName: a.party, property: a.property, invoiceCount: 0, current: 0, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0, totalOutstanding: 0, items: [] as any[] };
+          byParty.set(partyKey, p);
+        }
+        p.current = money2(p.current - credit);
+        p.totalOutstanding = money2(p.totalOutstanding - credit);
+        totals.current = money2(totals.current - credit);
+        totals.totalOutstanding = money2(totals.totalOutstanding - credit);
+        p.items.push({
+          id: `advance-${a.lease_id}`, invoiceNo: 'Advance received', partyName: a.party, property: a.property, unit: '',
+          invoiceDate: asOf, dueDate: asOf, daysOverdue: 0, bucket: 'current',
+          originalAmount: 0, paidAmount: credit, outstandingAmount: -credit, status: 'Advance',
+        });
+      }
     }
     res.json({ data: Array.from(byParty.values()), totals, type, asOf });
   } catch (e: any) { fail(res, 'ageing', e, 'Failed to compute ageing report'); }

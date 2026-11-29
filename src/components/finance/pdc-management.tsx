@@ -640,13 +640,11 @@ export function PdcManagement() {
         if (row?.bank_name) return String(row.bank_name);
         if (row?.bank) return String(row.bank);
         if (row?.bank_id != null) {
+          // bank_id is the id of the bank itself (fin_banks), not of a company bank account.
           const bid = Number(row.bank_id);
-          const acct = bankAccountById.get(bid);
-          if (acct?.accountTitle) return acct.accountTitle;
-          if (acct?.bankId != null && bankById.get(acct.bankId)) return bankById.get(acct.bankId)!;
           if (bankById.get(bid)) return bankById.get(bid)!;
         }
-        return fallbackBank || "Qatar National Bank (QNB)";
+        return fallbackBank || "";
       };
 
       // Normalize statuses

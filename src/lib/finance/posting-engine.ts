@@ -876,6 +876,7 @@ export async function postLeaseDepositReceipt(
   depositType: DepositType = 'SECURITY',
   leaseId?: string | number,
   bankGlCode?: string,
+  extra?: { chequeInHand?: boolean; receiptDate?: string },
 ): Promise<PostingResult> {
 
   const paymentMethod: PaymentMethod = mode === 'Cash' ? 'CASH' : 'BANK';
@@ -910,8 +911,20 @@ export async function postLeaseDepositReceipt(
     };
   }
 
+  // A cheque / PDC taken as a deposit is held, not banked: it goes to PDC In Hand until it clears.
+  if (extra?.chequeInHand) {
+    const { data: pdcAcct } = await db
+      .from('fin_coa_accounts')
+      .select('account_code, account_name, group_name, class_name')
+      .eq('account_code', '12900001')
+      .maybeSingle();
+    if (pdcAcct) {
+      debitAcct = { ...drAcct, glCode: '12900', glName: 'PDC In Hand', slCode: '12900001', slName: pdcAcct.account_name, groupName: pdcAcct.group_name ?? drAcct.groupName, className: pdcAcct.class_name ?? drAcct.className };
+    }
+  }
+
   return postVoucher({
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: extra?.receiptDate || new Date().toISOString().split('T')[0],
     voucher_type: 'Receipt',
     description: ({
       SECURITY: 'Security Deposit Received',

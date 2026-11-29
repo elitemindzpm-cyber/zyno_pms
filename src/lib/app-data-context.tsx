@@ -590,8 +590,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const existingLeases: PmsLease[] = (leasesRes.data || [])
         .map((l: any) => {
           const uIdentifier = unitMap.get(l.unit_id) || l.unit_ref || l.unit || "";
-          const startDate = l.commencement_date || "";
-          const endDate = l.expiry_date || "";
+          // Date only (YYYY-MM-DD): the database returns a full timestamp, which date inputs and printouts cannot show.
+          const startDate = String(l.commencement_date || "").slice(0, 10);
+          const endDate = String(l.expiry_date || "").slice(0, 10);
           const rfSaved = l.has_rent_free != null;
           const dbHasRf = rfSaved ? Boolean(l.has_rent_free) : false;
           const dbRfDays = rfSaved ? Number(l.rent_free_period_days ?? 0) : 0;
@@ -661,6 +662,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
       const usedFinIds = new Set<string>();
       const allRawPdcs: any[] = [];
+      // fin_pdc_register stores the bank as bank_id; resolve it to the bank's name.
+      const bankNameById = new Map<string, string>();
+      try {
+        const { data: bankRows } = await db.from("fin_banks").select("id, name");
+        (bankRows || []).forEach((b: any) => bankNameById.set(String(b.id), String(b.name || "")));
+      } catch { /* names are optional */ }
 
       // fin_pdc_register rows carry only ids (lease_id, unit_id, property_id, customer_id), no names. Resolve the
       // property, unit and tenant from the lease so cheques created with a contract appear under their tenant and
@@ -711,7 +718,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           property_name: pdcNames(p).property,
           unit_name: pdcNames(p).unit,
           tenant_name: pdcNames(p).tenant,
-          bank: p.bank || matchedFin?.bank_name || matchedFin?.bank || "",
+          bank: p.bank || matchedFin?.bank_name || matchedFin?.bank || bankNameById.get(String(p.bank_id ?? matchedFin?.bank_id)) || "",
           status: finalStatus,
         });
       });
@@ -726,7 +733,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             property_name: nm.property,
             unit_name: nm.unit,
             tenant_name: nm.tenant,
-            bank: f.bank_name || f.bank || "",
+            bank: f.bank_name || f.bank || bankNameById.get(String(f.bank_id)) || "",
           });
         }
       });
@@ -879,7 +886,33 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         keyNotices: [],
         handovers: mappedHandovers,
         checkIns: mappedCheckIns,
-        auditEvents: [],
+        // The audit trail is rebuilt from what is saved (leases, cheques, finance postings), so it is there after a reload.
+        auditEvents: (() => {
+          const day = (v: any) => String(v || "").slice(0, 10);
+          const ev: PmsAuditEvent[] = [];
+          (leasesRes.data || []).forEach((l: any) => ev.push({
+            id: `lease-${l.id}`, stage: "Lease Agreement Creation", owner: "Leasing Department",
+            input: `${canonicalName(l.customers?.full_name || l.tenant_name || "Tenant")}, ${unitMap.get(l.unit_id) || ""}, ${l.properties?.title || propMap.get(l.property_id) || ""}`,
+            approval: "Lease recorded", status: String(l.lease_status || "").toLowerCase() === "active" ? "completed" : "pending",
+            output: `Lease ${l.lease_number || l.id}: ${day(l.commencement_date)} to ${day(l.expiry_date)}, rent QAR ${Number(l.rental_amount || 0) / Math.max(1, Number(l.lease_period_months || 12))}/month`,
+            at: day(l.created_at || l.commencement_date),
+          }));
+          mappedPdcs.forEach((p) => ev.push({
+            id: `pdc-${p.id}`, stage: "PDC Collection", owner: "Finance / Cashier",
+            input: `${p.tenantName || ""} ${p.unitName || ""}, cheque ${p.chequeNo || p.chequeNumber || ""}`.trim(),
+            approval: "Cheque registered", status: String(p.status || "").toLowerCase() === "cleared" ? "completed" : "pending",
+            output: `QAR ${Number(p.amount || 0).toLocaleString()} maturing ${day(p.date || p.dueDate)} (${p.status || "received"})`,
+            at: day((p as any).createdAt || p.date || p.dueDate),
+          }));
+          (vouchersData || []).forEach((v: any) => ev.push({
+            id: `vch-${v.id}`, stage: "Finance Posting", owner: "Finance",
+            input: String(v.description || v.voucher_type || "Voucher"),
+            approval: "Posted to ledger", status: "completed",
+            output: `${v.voucher_number || ""} QAR ${Number(v.total_amount || 0).toLocaleString()}`,
+            at: day(v.voucher_date || v.created_at),
+          }));
+          return ev.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+        })(),
       });
     } catch (err) {
       console.error("Failed to load initial data from Db:", err);

@@ -366,8 +366,9 @@ function cleanUnitCode(rawUnit: string): string {
  */
 function calculateMonthSpan(startDateStr: string, endDateStr: string): number {
   if (!startDateStr || !endDateStr) return 12;
-  const [sy, sm] = startDateStr.split('-').map(Number);
-  const [ey, em, ed] = endDateStr.split('-').map(Number);
+  // Only the date part: a full timestamp (2027-10-31T00:00:00.000Z) made the end day unreadable and dropped a month.
+  const [sy, sm] = startDateStr.slice(0, 10).split('-').map(Number);
+  const [ey, em, ed] = endDateStr.slice(0, 10).split('-').map(Number);
   if (!sy || !sm || !ey || !em) return 12;
   let months = (ey - sy) * 12 + (em - sm);
   // If the end day covers (nearly) the whole final month, count it

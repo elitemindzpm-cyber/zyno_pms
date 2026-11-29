@@ -276,6 +276,9 @@ type Lease = {
   parkingDetails: string;
   specialConditions: string;
   noticePeriodDays: number;
+  hasRentFree?: boolean;
+  rentFreeDays?: number;
+  rentFreePosition?: string;
   status: LeaseStatus;
   tenantSignedAt?: string;
   landlordSignedAt?: string;
@@ -2231,6 +2234,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     parkingDetails: "Covered parking, 1 remote and access card",
     specialConditions: "",
     noticePeriodDays: "60",
+    rentFreeDays: "0",
+    rentFreePosition: "FIRST_MONTH",
   });
 
   // Direct lease (no reservation): the property / unit / customer the agreement is created for.
@@ -2483,6 +2488,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     rentGuaranteeChequeBank: "QNB",
     rentGuaranteeChequeDate: today.toISOString().split("T")[0],
     rentGuaranteeChequeFile: "",
+    // The date the deposits / receipts are recorded as received.
+    collectionDate: today.toISOString().split("T")[0],
     // Type 1: Unit Security Deposit (GL 21500)
     depositAmount: "",
     depositMode: "Cash" as string,
@@ -4081,6 +4088,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       parkingDetails: form.parkingDetails,
       specialConditions: form.specialConditions || reservation.remarks || "No special conditions",
       noticePeriodDays: Number(form.noticePeriodDays) || 60,
+      hasRentFree: Number(form.rentFreeDays) > 0,
+      rentFreeDays: Number(form.rentFreeDays) || 0,
+      rentFreePosition: Number(form.rentFreeDays) >= 30 ? form.rentFreePosition : "FIRST_MONTH",
       status: docsVerified ? "documents_verified" : "documents_pending",
       collectionCompleted: false,
       ...(tokenAdv > 0 ? { appliedTokenAdvance: tokenAdv } : {}),
@@ -4140,6 +4150,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           special_conditions: lease.specialConditions || undefined,
           grace_period_days: lease.gracePeriodDays,
           notice_period_days: lease.noticePeriodDays,
+          has_rent_free: Boolean((lease as any).hasRentFree),
+          rent_free_period_days: Number((lease as any).rentFreeDays) || 0,
+          rent_free_position: (lease as any).rentFreePosition || "FIRST_MONTH",
           unit_id: uRow?.id || undefined,
           property_id: uRow?.property_id || undefined,
           customer_id: customer?.id && customer.id.length === 36 ? customer.id : undefined,
@@ -4626,6 +4639,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               cheque_number: pdc.chequeNo,
               cheque_date: pdc.date,
               amount: pdc.amount,
+              bank_name: pdc.bank,
               tenant_id: String(financeLease.customer_id),
               property_id: String(financeLease.property_id),
               unit_id: String(financeLease.unit_id),
@@ -4676,6 +4690,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             depositType: deposit.type,
             paymentMode: deposit.paymentMode,
             bankGlCode: deposit.bankGlCode,
+            chequeInHand: deposit.paymentMode === "Cheque",
+            receiptDate: collectForm.collectionDate || undefined,
             unit_name: lease.unit,
             ref: `RV-${lease.id}-${deposit.type}${deposit.refSuffix ?? ""}`,
           });
@@ -9164,7 +9180,35 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 <Field label="Notice Period (days)">
                   <Input type="number" value={createLeaseForm.noticePeriodDays} onChange={e => setCreateLeaseForm(f => ({ ...f, noticePeriodDays: e.target.value }))} className="bg-background" />
                 </Field>
+                <Field label="Free Period (days)">
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="0 = none, 30 = one month free"
+                    value={createLeaseForm.rentFreeDays}
+                    onChange={e => setCreateLeaseForm(f => ({ ...f, rentFreeDays: e.target.value }))}
+                    className="bg-background"
+                  />
+                </Field>
+                {Number(createLeaseForm.rentFreeDays) >= 30 && (
+                  <Field label="Free Month Falls In">
+                    <Select value={createLeaseForm.rentFreePosition} onValueChange={v => setCreateLeaseForm(f => ({ ...f, rentFreePosition: v }))}>
+                      <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="FIRST_MONTH">First month (move-in incentive)</SelectItem>
+                        <SelectItem value="LAST_MONTH">Last month (completion concession)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
               </div>
+              {Number(createLeaseForm.rentFreeDays) > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  {Number(createLeaseForm.rentFreeDays) >= 30
+                    ? "A whole free month is billed at zero in the chosen month. Set the lease end date to cover the extra month (for example 13 months: 12 paid + 1 free)."
+                    : `Rent starts ${Number(createLeaseForm.rentFreeDays)} days after the lease start date; the first month is charged for the remaining days.`}
+                </p>
+              )}
             </div>
 
             <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
@@ -9582,6 +9626,26 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             </div>
           </div>
           <div className="p-6 overflow-y-auto space-y-4 flex-1">
+            {/* ── Lease identity (read-only): the property, unit and customer this lease belongs to ── */}
+            {(() => {
+              const tl = (leases || []).find((l) => l.id === selectedLeaseForTerms);
+              if (!tl) return null;
+              const cell = (label: string, value: string) => (
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+                  <p className="text-sm font-semibold truncate" title={value}>{value || "—"}</p>
+                </div>
+              );
+              return (
+                <div className="rounded-xl border bg-muted/30 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {cell("Property", tl.property)}
+                  {cell("Unit", tl.unit)}
+                  {cell("Customer", tl.tenantName)}
+                  {cell("Contract", String((tl as any).contractNumber || tl.id))}
+                </div>
+              );
+            })()}
+
             {/* ── Core Lease Financials & Period ── */}
             <div className="rounded-xl border bg-primary/5 border-primary/20 p-4 space-y-3">
               <span className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
@@ -10237,6 +10301,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
             {collectForm.collectionScope !== "rent_only" && (
               <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Field label="Collection Date">
+                    <Input type="date" value={collectForm.collectionDate} onChange={(e) => setCollectForm((f) => ({ ...f, collectionDate: e.target.value }))} />
+                  </Field>
+                </div>
                 {/* ── Type 1: Security Deposit for Unit (GL 21500) ── */}
                 <div className="rounded-lg border bg-muted/20 p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -16358,9 +16427,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                               monthlyRent: Number(lease.monthlyRent) || 0,
                               annualRent: (Number(lease.monthlyRent) || 0) * 12,
                               securityDeposit: Number(lease.securityDeposit) || (Number(lease.monthlyRent) || 0),
-                              startDate: lease.startDate || "",
-                              endDate: lease.endDate || "",
-                              freePeriodDays: 0,
+                              startDate: String(lease.startDate || "").slice(0, 10),
+                              endDate: String(lease.endDate || "").slice(0, 10),
+                              freePeriodDays: Number((lease as any).rentFreeDays) || 0,
                               paymentFrequency: lease.paymentFrequency || "monthly",
                               pdcCount: lease.pdcCount || 12,
                               gracePeriodDays: lease.gracePeriodDays || 5,
@@ -16614,7 +16683,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         `${lease?.startDate || "-"} to ${lease?.endDate || "-"}`,
                         formatMoney(lease?.securityDeposit),
                         <StatusBadge key="status" value={lease?.status} />,
-                        `Agreement: ${lease?.signedDocument || "-"}; shared: ${lease?.sharedWithTenant ? "Yes" : "No"}`,
+                        `Agreement: ${String(lease?.signedDocument || "-").split(/[?#]/)[0].split("/").pop() || "-"}; shared: ${lease?.sharedWithTenant ? "Yes" : "No"}`,
                         <div key="actions" className="flex flex-wrap justify-end gap-2">
                           <Button size="sm" variant="outline" onClick={() => downloadLeaseAgreement(lease)}>
                             <Download className="mr-2 h-4 w-4" />
@@ -16771,12 +16840,37 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             disabled={!lease?.collectionCompleted && !(lease as any)?.depositCollected}
                             title={!lease?.collectionCompleted && !(lease as any)?.depositCollected ? "Receipt is generated once Security Deposit or Rent is collected" : undefined}
                             className={lease?.collectionCompleted || (lease as any)?.depositCollected ? "text-primary border-primary/50 gap-1" : "gap-1 opacity-50"}
-                            onClick={() => {
+                            onClick={async () => {
                               if (!lease) return;
-                              const leasePdcs = (pdcs || []).filter((p) => p.leaseId === lease.id);
-                              const leaseVouchers = (vouchers || []).filter((v) => v.leaseId === lease.id);
-                              const pdcTot = leasePdcs.reduce((s, p) => s + (p.amount || 0), 0) || (lease.monthlyRent || 0) * (lease.pdcCount || 12);
-                              const totalCol = pdcTot + (lease.securityDeposit || 0);
+                              // What was actually collected comes from the saved cheques and deposits of THIS lease
+                              // (their lease id is the database id), not from the agreed terms.
+                              const dbLeaseId = String((lease as any).reservationId || lease.id);
+                              const [pdcRes, depRes, bankRes] = await Promise.all([
+                                db.from("fin_pdc_register").select("*").eq("lease_id", dbLeaseId).order("cheque_date", { ascending: true }),
+                                db.from("fin_deposits").select("*").eq("lease_id", dbLeaseId),
+                                db.from("fin_banks").select("id, name"),
+                              ]);
+                              const bankNameById = new Map<string, string>(((bankRes.data || []) as any[]).map((b) => [String(b.id), String(b.name || "")]));
+                              const leasePdcs = ((pdcRes.data || []) as any[])
+                                .filter((r) => !["SCHEDULED", "CANCELLED", "REPLACED"].includes(String(r.status || "").toUpperCase()))
+                                .map((r) => ({ chequeNo: r.cheque_number, bank: bankNameById.get(String(r.bank_id)) || "", date: String(r.cheque_date || "").slice(0, 10), amount: Number(r.amount || 0), period: "" })) as any[];
+                              const deposits = (depRes.data || []) as any[];
+                              const depSum = (re: RegExp) => deposits.filter((d) => re.test(String(d.deposit_type || ""))).reduce((s, d) => s + Number(d.amount || 0), 0);
+                              const secAmt = depSum(/security/i);
+                              const kahAmt = depSum(/kahramaa|utility/i);
+                              const coolAmt = depSum(/cool/i);
+                              const feeAmt = depSum(/service/i);
+                              const resvAmt = depSum(/reserv/i);
+                              const leaseVouchers = deposits.map((d) => ({
+                                receiptNo: d.receipt_ref || "",
+                                name: `${String(d.deposit_type || "Deposit")} deposit`,
+                                amount: Number(d.amount || 0),
+                                method: d.payment_mode || "",
+                                debit: "",
+                                credit: "",
+                              })) as any[];
+                              const pdcTot = leasePdcs.reduce((s, p) => s + (p.amount || 0), 0);
+                              const totalCol = pdcTot + secAmt + kahAmt + coolAmt + feeAmt + resvAmt;
                               const rec: TenantReceiptDetails = {
                                 receiptNo: `REC-${(lease.id || "").toUpperCase()}`,
                                 acknowledgementNo: `ACK-${(lease.id || "").toUpperCase()}`,
@@ -16792,14 +16886,18 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                                 leaseEndDate: lease.endDate || "",
                                 monthlyRent: lease.monthlyRent || 0,
                                 totalContractRent: pdcTot,
-                                depositAmount: lease.securityDeposit || 0,
-                                depositMode: "Cash / PDC",
-                                pdcCount: leasePdcs.length || lease.pdcCount || 12,
+                                depositAmount: secAmt,
+                                depositMode: String(deposits.find((d) => /security/i.test(String(d.deposit_type || "")))?.payment_mode || "Security Deposit"),
+                                utilityDeposit: kahAmt,
+                                qatarCoolDeposit: coolAmt,
+                                serviceFeeDeposit: feeAmt,
+                                reservationDeposit: resvAmt,
+                                pdcCount: leasePdcs.length,
                                 pdcs:
                                   leasePdcs.length > 0
                                     ? leasePdcs.map((p, idx) => ({
                                       chequeNo: p.chequeNo || "",
-                                      bank: p.bank || "QNB",
+                                      bank: p.bank || "—",
                                       date: p.date || "",
                                       amount: p.amount || 0,
                                       period:
@@ -16810,18 +16908,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                                       tenureStart: (p as any).tenureStart || addDays(new Date(lease.startDate || today), idx * 30),
                                       tenureEnd: (p as any).tenureEnd || addDays(new Date(lease.startDate || today), idx * 30 + 29),
                                     }))
-                                    : Array.from({ length: lease.pdcCount || 12 }, (_, i) => ({
-                                      chequeNo: `PDC-${(lease.unit || "").replace(/\W/g, "")}-${String(i + 1).padStart(3, "0")}`,
-                                      bank: "QNB",
-                                      date: addDays(new Date(lease.startDate || today), i * 30),
-                                      amount:
-                                        i === (lease.pdcCount || 12) - 1
-                                          ? Math.max(0, pdcTot - (lease.monthlyRent || 0) * ((lease.pdcCount || 12) - 1))
-                                          : lease.monthlyRent || 0,
-                                      period: `${addDays(new Date(lease.startDate || today), i * 30)} to ${addDays(new Date(lease.startDate || today), i * 30 + 29)}`,
-                                      tenureStart: addDays(new Date(lease.startDate || today), i * 30),
-                                      tenureEnd: addDays(new Date(lease.startDate || today), i * 30 + 29),
-                                    })),
+                                    : [],
                                 vouchers: leaseVouchers.map((v) => ({
                                   receiptNo: v.receiptNo,
                                   name: v.name,
