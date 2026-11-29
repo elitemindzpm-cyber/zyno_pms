@@ -281,7 +281,7 @@ function GlConfirmModal({
           </div>
         )}
 
-        {config.action === "deposit" && (
+        {(config.action === "deposit" || config.action === "clear") && (
           <div className="space-y-3 py-1 bg-muted/40 p-3.5 rounded-lg border">
             <div className="flex items-center justify-between">
               <Label className="font-semibold text-xs text-foreground flex items-center gap-1.5">
@@ -316,7 +316,7 @@ function GlConfirmModal({
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">Deposit Date</Label>
+                <Label className="text-[11px] text-muted-foreground">{config.action === "clear" ? "Clearing Date (as per bank statement)" : "Deposit Date"}</Label>
                 <Input
                   type="date"
                   value={depositDate || new Date().toISOString().split("T")[0]}
@@ -1341,7 +1341,8 @@ export function PdcManagement() {
           bankAccountName: chosenBank?.accountTitle || existingBankLabel,
           bankAccountCode: chosenBank?.glCode,
           depositDate: depositDate || todayStr,
-          clearedDate: todayStr,
+          // The date the bank cleared the cheque (can be back-dated to match the bank statement).
+          clearedDate: depositDate || todayStr,
         });
       } else if (action === "cancel") {
         await cancelPdc(id, String(chqNo), cancelReason || "Cancelled by Finance Officer", hints);

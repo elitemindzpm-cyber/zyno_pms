@@ -473,7 +473,7 @@ export async function manualPdcStatusUpdate(args: {
       eventId = randomUUID();
       const totalDebit = money(plan.lines.reduce((s, l) => s + l.debit, 0));
       const totalCredit = money(plan.lines.reduce((s, l) => s + l.credit, 0));
-      const now = new Date();
+      const now = target === 'Cleared' && args.clearedDate ? new Date(String(args.clearedDate).slice(0, 10) + 'T00:00:00.000Z') : new Date();
       await tx.fin_accounting_events.create({
         data: {
           id: eventId,

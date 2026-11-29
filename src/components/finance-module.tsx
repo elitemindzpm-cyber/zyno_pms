@@ -3220,6 +3220,15 @@ function JournalLedgerSubModule() {
 
     const accountCode = (label: string) => label.trim().split(/\s+/)[0];
     try {
+      // Each line carries its property as a real ledger dimension (not only text in the memo), so the General
+      // Ledger and the property-wise P&L can attribute the entry. "All / Corporate" stays untagged.
+      const { data: propRows } = await db.from("properties").select("id, title, property_code");
+      const propId = (name: string) => {
+        const n = String(name || "").trim().toLowerCase();
+        if (!n || n.startsWith("all /")) return undefined;
+        const hit = (propRows || []).find((r: any) => String(r.title || "").trim().toLowerCase() === n || String(r.property_code || "").trim().toLowerCase() === n);
+        return hit ? String(hit.id) : undefined;
+      };
       await postVoucher({
         voucher_date: form.posting_date,
         voucher_type: 'Journal',
@@ -3230,6 +3239,7 @@ function JournalLedgerSubModule() {
           debit: l.type === "DR" ? (parseFloat(l.amount) || 0) : 0,
           credit: l.type === "CR" ? (parseFloat(l.amount) || 0) : 0,
           description: `${l.description || form.narration} [${l.property}]`,
+          property_id: propId(l.property),
         }))
       });
     } catch (error: any) {
