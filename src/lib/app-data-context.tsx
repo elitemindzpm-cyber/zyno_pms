@@ -1,6 +1,7 @@
 import { kvStore } from "@/lib/kv-store";
 import { createContext, useContext, useEffect, useMemo, useState, useRef, useCallback, type ReactNode } from "react";
 import { db } from "@/lib/db";
+import { defaultPdcCount } from "@/lib/lease-pdc";
 import { DynamicMastersService } from "@/lib/dynamic-masters-service";
 
 export const GUARANTEE_CHEQUE_DATE = "2036-12-31";
@@ -612,7 +613,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
               ? Math.round((Number(l.rental_amount) / 12) * 100) / 100
               : 0,
             securityDeposit: Number(l.security_deposit || 0),
-            pdcCount: Number(l.number_of_pdc || 12),
+            pdcCount: Number(l.number_of_pdc) || defaultPdcCount(l.lease_period_months, l.payment_frequency),
             paymentFrequency: (l.payment_frequency?.toLowerCase() as LeasePaymentFrequency) || "monthly",
             gracePeriodDays: Number(l.grace_period_days || 7),
             penalties: `${l.late_penalty_percentage || 0}%`,

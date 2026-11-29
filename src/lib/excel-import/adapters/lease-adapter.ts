@@ -10,6 +10,7 @@ import {
   sanitizeDateForPostgres
 } from '../types';
 import { referenceDropdowns } from '../../reference-data';
+import { defaultPdcCount } from '../../lease-pdc';
 
 export const LEASE_COLUMNS: ColumnDefinition[] = [
   { key: 'lease_number', label: 'Lease Number / Ref', type: 'string', required: true, unique: true, immutable: true, sampleValue: 'LS-2026-001', description: 'Unique lease contract identifier' },
@@ -391,7 +392,7 @@ export const leaseAdapter: EntityImportAdapter = {
           grace_period_days: data.grace_period_days || 5,
           maintenance_responsibility: data.maintenance_responsibility || 'Landlord',
           utility_responsibility: data.utility_responsibility || 'Tenant',
-          number_of_pdc: data.number_of_pdc || 0,
+          number_of_pdc: data.number_of_pdc || defaultPdcCount(data.lease_period_months, data.payment_frequency),
           special_conditions: data.remarks,
         };
 
