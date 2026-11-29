@@ -856,10 +856,15 @@ export async function fetchGuestBookings(guestId: string) {
 
 /** Fetch bookings for all host's properties */
 export async function fetchHostBookings(hostId: string) {
+  // Related-table filters ('properties.host_id') are not supported by the query API, so scope by property ids.
+  const { data: props, error: propErr } = await db.from('properties').select('id').eq('host_id', hostId);
+  if (propErr) throw propErr;
+  const ids = (props ?? []).map((p: any) => p.id);
+  if (!ids.length) return [];
   const { data, error } = await db
     .from('bookings')
-    .select('*, properties!inner(title, city, host_id)')
-    .eq('properties.host_id', hostId)
+    .select('*, properties(title, city, host_id)')
+    .in('property_id', ids)
     .order('check_in', { ascending: true });
 
   if (error) throw error;
