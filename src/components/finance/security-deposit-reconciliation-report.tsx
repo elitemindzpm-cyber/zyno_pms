@@ -122,8 +122,15 @@ export function SecurityDepositReconciliationSubModule() {
 
   // Reconcile Security Deposits strictly per (Property + Unit + Lease) and link exact Move-Out / Damage Maintenance Tickets
   const depositItems = useMemo<DepositReconciliationItem[]>(() => {
+    // Money actually received for a lease: its security-deposit rows in fin_deposits. The deposit written on the
+    // lease is only the agreed amount; until it is collected there is nothing held, so the lease is not listed.
+    const collectedFor = (l: any) =>
+      dbDeposits
+        .filter((d) => d.lease_id && (String(d.lease_id) === String(l.reservationId || "") || String(d.lease_id) === String(l.id)))
+        .filter((d) => /security/i.test(String(d.deposit_type || "")))
+        .reduce((s, d) => s + Number(d.amount || 0), 0);
     return leases
-      .filter((l) => Number(l.securityDeposit || 0) > 0)
+      .filter((l) => collectedFor(l) > 0)
       .map((l) => {
         const pKey = norm(l.property);
         const uKey = norm(l.unit);
@@ -132,7 +139,7 @@ export function SecurityDepositReconciliationSubModule() {
         // Match any DB deposit record strictly for this lease or (property + unit + tenant)
         const matchedDbDep = dbDeposits.find(
           (d) =>
-            (d.lease_id && String(d.lease_id) === String(l.id)) ||
+            (d.lease_id && (String(d.lease_id) === String(l.id) || String(d.lease_id) === String((l as any).reservationId || ""))) ||
             (norm(d.unit_ref) === uKey && norm(d.tenant_name) === norm(l.tenantName)),
         );
 
@@ -174,7 +181,7 @@ export function SecurityDepositReconciliationSubModule() {
             norm(tx.unit_ref) === uKey,
         );
 
-        const gross = Number(matchedDbDep?.amount || l.securityDeposit || 0);
+        const gross = collectedFor(l);
         const isSettled = Boolean(localSettle || isDbSettled || ledgerSettled);
         const isCheckoutState =
           String(l.status) === "checkout" ||

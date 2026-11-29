@@ -460,9 +460,11 @@ export function DepositsGuarantees() {
           });
           dbData = depRes.data.map((d: any) => {
             const vch = vchByRef.get(d.receipt_ref);
-            let tenant = d.tenant_name || "";
-            let unit = d.unit_ref || "";
-            let prop = d.property_name || "";
+            // fin_deposits stores only the lease id; the tenant, unit and property come from that lease.
+            const ownLease = d.lease_id ? (leases || []).find((l: any) => String(l.reservationId || "") === String(d.lease_id) || String(l.id) === String(d.lease_id)) : undefined;
+            let tenant = d.tenant_name || ownLease?.tenantName || "";
+            let unit = d.unit_ref || ownLease?.unit || "";
+            let prop = d.property_name || ownLease?.property || "";
             if (vch?.description) {
               const m = vch.description.match(/Security Deposit Receipt\s*[-–]\s*(.*?)\s*\((.*?)\)/i);
               if (m) {

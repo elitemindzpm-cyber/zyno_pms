@@ -57,6 +57,8 @@ export interface BilingualStatementPayload {
     runningBalance: number;
     status: string;
   }>;
+  /** Company bank account(s) the customer's money was received into (chosen when the PDC was deposited / cash or transfer received). */
+  receivingBanks?: Array<{ bankName: string; accountTitle: string; accountNumber: string; swift?: string }>;
   upcomingPdcs?: Array<{
     chequeNumber: string;
     bank: string;
@@ -1095,7 +1097,7 @@ export function generateBilingualStatementHtml(payload: BilingualStatementPayloa
                 ${upcomingPdcs.map(p => `
                   <tr>
                     <td class="font-mono" style="font-weight: 700;">${p.chequeNumber}</td>
-                    <td>${p.bank || 'Qatar National Bank (QNB)'}</td>
+                    <td>${p.bank || '—'}</td>
                     <td class="font-mono">${p.dueDate}</td>
                     <td class="right font-mono" style="font-weight: 700;">${Number(p.amount).toFixed(2)}</td>
                     <td class="center"><span class="badge-status badge-pending">In Vault</span></td>
@@ -1124,9 +1126,10 @@ export function generateBilingualStatementHtml(payload: BilingualStatementPayloa
                 </div>
                 <div style="font-size: 6.8pt; color: #334155; line-height: 1.35;">
                   <div>Beneficiary: <strong>${legalEntityEn}</strong></div>
-                  <div>Bank: <strong>Commercial Bank of Qatar (CBQ) / Dukhan Bank</strong></div>
-                  <div class="font-mono">IBAN: <strong>QA52 CBQA 0000 0000 1289 4012 34</strong></div>
-                  <div class="font-mono">SWIFT: <strong>CBQAQAQA</strong> &bull; Currency: <strong>QAR</strong></div>
+                  ${(payload.receivingBanks || []).length ? (payload.receivingBanks || []).map((b) => `
+                  <div>Bank: <strong>${b.bankName || '—'}</strong></div>
+                  <div>Account Name: <strong>${b.accountTitle || '—'}</strong></div>
+                  <div class="font-mono">Account No.: <strong>${b.accountNumber || '—'}</strong>${b.swift ? ` &bull; SWIFT: <strong>${b.swift}</strong>` : ''}</div>`).join('') : '<div>No bank receipt recorded yet.</div>'}
                   <div style="margin-top: 3px; color: #64748b;">* Please quote Customer Code (${customer.customerId || customer.id}) as payment reference.</div>
                 </div>
                 <div style="margin-top: 5px;">
@@ -1145,9 +1148,10 @@ export function generateBilingualStatementHtml(payload: BilingualStatementPayloa
                 </div>
                 <div style="font-size: 6.8pt; color: #334155; line-height: 1.35;">
                   <div>المستفيد: <strong>شركة الأمين للعقارات ذ.م.م</strong></div>
-                  <div>البنك: <strong>البنك التجاري (CBQ) / بنك دخان</strong></div>
-                  <div class="font-mono">الآيبان: <strong>QA52 CBQA 0000 0000 1289 4012 34</strong></div>
-                  <div class="font-mono">سويفت: <strong>CBQAQAQA</strong> &bull; العملة: <strong>ريال قطري</strong></div>
+                  ${(payload.receivingBanks || []).length ? (payload.receivingBanks || []).map((b) => `
+                  <div>البنك: <strong>${b.bankName || '—'}</strong></div>
+                  <div>اسم الحساب: <strong>${b.accountTitle || '—'}</strong></div>
+                  <div class="font-mono">رقم الحساب: <strong>${b.accountNumber || '—'}</strong>${b.swift ? ` &bull; سويفت: <strong>${b.swift}</strong>` : ''}</div>`).join('') : '<div>لم يتم تسجيل إيصال بنكي بعد.</div>'}
                   <div style="margin-top: 3px; color: #64748b;">* يرجى تدوين رمز العميل (${customer.customerId || customer.id}) في إشعار التحويل البنكي.</div>
                 </div>
                 <div style="margin-top: 5px;">

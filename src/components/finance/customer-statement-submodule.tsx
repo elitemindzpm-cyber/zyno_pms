@@ -149,8 +149,42 @@ export function CustomerStatementSubModule({
   // Live PDC register & pdcs rows fetched directly from DB so unlinked fin_pdc_register rows & status changes sync cleanly
   const [liveDbPdcs, setLiveDbPdcs] = useState<any[]>([]);
   // Company bank accounts, read from fin_bank_accounts and fin_banks. Nothing is typed in.
-  const [companyBankAccounts, setCompanyBankAccounts] = useState<{ bankName: string; accountTitle: string; accountNumber: string; swift: string }[]>([]);
-  const primaryBank = companyBankAccounts[0];
+  const [companyBankAccounts, setCompanyBankAccounts] = useState<{ bankName: string; accountTitle: string; accountNumber: string; swift: string; glCode: string }[]>([]);
+  // The company bank account(s) this customer's money actually went into: the bank chosen when the PDC was
+  // deposited or the cash / bank transfer was received. Resolved from the receipt vouchers' bank ledger lines.
+  const [receivingBankCodes, setReceivingBankCodes] = useState<string[]>([]);
+  const receivingBanks = useMemo(
+    () => receivingBankCodes.map((c) => companyBankAccounts.find((b) => b.glCode === c)).filter(Boolean) as typeof companyBankAccounts,
+    [receivingBankCodes, companyBankAccounts],
+  );
+
+  // Bank ledger lines of this customer's receipts -> the bank accounts they were paid into, latest first.
+  useEffect(() => {
+    let cancelled = false;
+    const cid = currentCustomer?.id ? String(currentCustomer.id) : "";
+    const codes = companyBankAccounts.map((b) => b.glCode).filter(Boolean);
+    if (!cid || !codes.length) { setReceivingBankCodes([]); return; }
+    (async () => {
+      try {
+        const { data } = await db
+          .from("fin_voucher_lines")
+          .select("account_code, debit_amount, created_at")
+          .eq("customer_id", cid)
+          .in("account_code", codes)
+          .gt("debit_amount", 0)
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (cancelled) return;
+        const seen: string[] = [];
+        for (const r of data || []) if (r.account_code && !seen.includes(String(r.account_code))) seen.push(String(r.account_code));
+        setReceivingBankCodes(seen);
+      } catch {
+        if (!cancelled) setReceivingBankCodes([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [currentCustomer?.id, companyBankAccounts]);
+
   // How each lease's security deposit was paid, keyed by lease ID (from fin_deposits.payment_mode).
   const [depositModeByLease, setDepositModeByLease] = useState<Map<string, string>>(new Map());
   const [pdcSyncTick, setPdcSyncTick] = useState(0);
@@ -181,7 +215,7 @@ export function CustomerStatementSubModule({
           db.from("fin_pdc_register").select("*").order("cheque_date", { ascending: true }).limit(2000),
           db.from("pdcs").select("*").order("created_at", { ascending: true }).limit(2000),
           db.from("fin_banks").select("id, code, name, swift_code"),
-          db.from("fin_bank_accounts").select("id, bank_id, account_title, account_number"),
+          db.from("fin_bank_accounts").select("id, bank_id, account_title, account_number, gl_code"),
           db
             .from("fin_vouchers")
             .select("voucher_number, voucher_date, description, total_amount")
@@ -209,6 +243,7 @@ export function CustomerStatementSubModule({
               accountTitle: ba.account_title || "",
               accountNumber: ba.account_number || "",
               swift: bank?.swift_code || "",
+              glCode: String(ba.gl_code || ""),
             };
           })
         );
@@ -236,7 +271,7 @@ export function CustomerStatementSubModule({
             if (acct?.bankId != null && bankMap.get(acct.bankId)) return bankMap.get(acct.bankId)!;
             if (bankMap.get(bid)) return bankMap.get(bid)!;
           }
-          return fallback || "Qatar National Bank (QNB)";
+          return fallback || "";
         };
 
         const normStatus = (raw: string | null | undefined): string => {
@@ -319,7 +354,7 @@ export function CustomerStatementSubModule({
         const merged: any[] = [];
         for (const p of rawPdcs) {
           const chq = String(p.cheque_number || "").trim();
-          const pDate = toYmd(p.maturity_date || p.deposit_date || p.created_at);
+          const pDate = toYmd(p.maturity_date || p.cheque_date || p.deposit_date || p.created_at);
           const pAmt = Number(p.amount) || 0;
           const pUnit = String(p.unit_name || "").trim();
           let matchedFin = p.sl_no != null ? finByOrig.get(Number(p.sl_no)) : undefined;
@@ -341,7 +376,7 @@ export function CustomerStatementSubModule({
             leaseId: p.lease_id || matchedFin?._leaseId,
             chequeNo: chq,
             chequeNumber: chq,
-            bank: p.bank || matchedFin?._bank || "Qatar National Bank (QNB)",
+            bank: p.bank || matchedFin?._bank || "",
             date: pDate,
             dueDate: pDate,
             depositDate: toYmd(p.deposit_date || matchedFin?.deposit_date) || undefined,
@@ -388,7 +423,7 @@ export function CustomerStatementSubModule({
             leaseId: f._leaseId,
             chequeNo: chq,
             chequeNumber: chq,
-            bank: f._bank || "Qatar National Bank (QNB)",
+            bank: f._bank || "",
             date: fDate,
             dueDate: fDate,
             depositDate: toYmd(f.deposit_date) || undefined,
@@ -454,7 +489,7 @@ export function CustomerStatementSubModule({
       if (normStatusRank(cand.status) > normStatusRank(existing.status)) {
         existing.status = cand.status;
       }
-      if (!existing.bank || existing.bank === "Qatar National Bank (QNB)") {
+      if (!existing.bank) {
         if (cand.bank) existing.bank = cand.bank;
       }
       if (!existing.unit && (cand.unit || (cand as any).unit_ref)) existing.unit = cand.unit || (cand as any).unit_ref;
@@ -1004,7 +1039,7 @@ export function CustomerStatementSubModule({
       rows.push({
         id: p.id || `pdc-${idx}`,
         chequeNo: p.chequeNo || p.chequeNumber || (p as any).cheque_number || `CHQ-${1000 + idx}`,
-        bank: p.bank || (p as any).bank_name || "Qatar National Bank (QNB)",
+        bank: p.bank || (p as any).bank_name || "",
         dueDate: p.dueDate || p.depositDate || (p as any).date || "2026-12-01",
         property: resolvedProperty,
         unit: resolvedUnit,
@@ -1135,10 +1170,11 @@ export function CustomerStatementSubModule({
       })),
       summary,
       ledgerRows,
+      receivingBanks: receivingBanks.map((b) => ({ bankName: b.bankName, accountTitle: b.accountTitle, accountNumber: b.accountNumber, swift: b.swift })),
       upcomingPdcs: upcomingPdcs.map(p => ({
         chequeNumber: p.chequeNo || p.chequeNumber || (p as any).cheque_number || "PDC",
-        bank: p.bank || "Qatar National Bank (QNB)",
-        dueDate: p.dueDate || p.date || (p as any).maturity_date || "",
+        bank: p.bank || "",
+        dueDate: p.dueDate || p.date || (p as any).maturity_date || (p as any).cheque_date || "",
         amount: Number(p.amount) || 0,
       })),
       branding,
@@ -2134,7 +2170,7 @@ export function CustomerStatementSubModule({
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>{isGChq ? "Guarantee Cheque (Undated / Custody)" : (p.bank || "Qatar National Bank (QNB)")}</TableCell>
+                        <TableCell>{isGChq ? "Guarantee Cheque (Undated / Custody)" : (p.bank || "—")}</TableCell>
                         <TableCell className="font-mono">
                           {isGChq ? "31-12-2036 (Undated / Custody)" : (p.dueDate || p.date || (p as any).maturity_date)}
                         </TableCell>
@@ -2173,15 +2209,15 @@ export function CustomerStatementSubModule({
             <span className="font-bold text-[10px] uppercase tracking-wider text-primary flex items-center gap-1">
               <ShieldCheck className="h-3.5 w-3.5" /> Remittance &amp; Bank Transfer Details (EN)
             </span>
-            {primaryBank ? (
-              <>
-                <p className="text-muted-foreground">Bank: <strong className="text-foreground">{primaryBank.bankName || "—"}</strong></p>
-                <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{primaryBank.accountTitle || "—"}</strong></p>
-                <p className="text-muted-foreground font-mono">Account No.: <strong className="text-foreground">{primaryBank.accountNumber || "—"}</strong></p>
-                {primaryBank.swift && <p className="text-muted-foreground font-mono">SWIFT: <strong className="text-foreground">{primaryBank.swift}</strong></p>}
-              </>
-            ) : (
-              <p className="text-muted-foreground">No bank account is set up. Add one under Finance › Banking.</p>
+            {receivingBanks.length ? receivingBanks.map((b) => (
+              <div key={b.glCode} className="space-y-0.5 pb-1">
+                <p className="text-muted-foreground">Bank: <strong className="text-foreground">{b.bankName || "—"}</strong></p>
+                <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{b.accountTitle || "—"}</strong></p>
+                <p className="text-muted-foreground font-mono">Account No.: <strong className="text-foreground">{b.accountNumber || "—"}</strong></p>
+                {b.swift && <p className="text-muted-foreground font-mono">SWIFT: <strong className="text-foreground">{b.swift}</strong></p>}
+              </div>
+            )) : (
+              <p className="text-muted-foreground">No bank receipt has been recorded for this customer yet.</p>
             )}
             <div className="pt-2">
               <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">For {branding.companyName || "Al Ameen Real Estate"}</p>
@@ -2198,15 +2234,15 @@ export function CustomerStatementSubModule({
             <span className="font-bold text-[10px] uppercase tracking-wider text-primary flex items-center justify-end gap-1">
               <ShieldCheck className="h-3.5 w-3.5" /> تعليمات التحويل البنكي والاعتماد (AR)
             </span>
-            {primaryBank ? (
-              <>
-                <p className="text-muted-foreground">البنك: <strong className="text-foreground">{primaryBank.bankName || "—"}</strong></p>
-                <p className="text-muted-foreground">اسم الحساب: <strong className="text-foreground">{primaryBank.accountTitle || "—"}</strong></p>
-                <p className="text-muted-foreground font-mono">رقم الحساب: <strong className="text-foreground">{primaryBank.accountNumber || "—"}</strong></p>
-                {primaryBank.swift && <p className="text-muted-foreground font-mono">السويفت كود: <strong className="text-foreground">{primaryBank.swift}</strong></p>}
-              </>
-            ) : (
-              <p className="text-muted-foreground">لا يوجد حساب بنكي مسجل. أضفه من المالية › البنوك.</p>
+            {receivingBanks.length ? receivingBanks.map((b) => (
+              <div key={b.glCode} className="space-y-0.5 pb-1">
+                <p className="text-muted-foreground">البنك: <strong className="text-foreground">{b.bankName || "—"}</strong></p>
+                <p className="text-muted-foreground">اسم الحساب: <strong className="text-foreground">{b.accountTitle || "—"}</strong></p>
+                <p className="text-muted-foreground font-mono">رقم الحساب: <strong className="text-foreground">{b.accountNumber || "—"}</strong></p>
+                {b.swift && <p className="text-muted-foreground font-mono">السويفت كود: <strong className="text-foreground">{b.swift}</strong></p>}
+              </div>
+            )) : (
+              <p className="text-muted-foreground">لم يتم تسجيل أي إيصال بنكي لهذا العميل بعد.</p>
             )}
             <div className="pt-2">
               <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">عن شركة الأمين للعقارات</p>

@@ -182,7 +182,7 @@ function LegacyCashierPDCs() {
     id:             pdc.id,
     chequeNo:       pdc.cheque_number || "-",
     bank:           pdc.bank || "-",
-    date:           pdc.maturity_date || pdc.deposit_date || "-",
+    date:           pdc.maturity_date || pdc.cheque_date || pdc.deposit_date || "-",
     amount:         Number(pdc.amount) || 0,
     status:         pdc.status || pdc.status_pdc || "In Hand",
     tenantName:     pdc.tenant_name || "-",

@@ -125,7 +125,7 @@ function AdminDashboard() {
         let mtdTotal = 0;
         if (pdcsData && pdcsData.length > 0) {
           const clearedPdcs = pdcsData.filter((p: any) => {
-            const dateStr = p.collection_date || p.deposit_date || p.maturity_date || p.created_at;
+            const dateStr = p.collection_date || p.maturity_date || p.cheque_date || p.deposit_date || p.created_at;
             if (!dateStr) return false;
             const pTime = new Date(dateStr).getTime();
             const isMtd = pTime >= startOfMonth && pTime <= endOfMonth;
