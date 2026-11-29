@@ -9768,7 +9768,7 @@ function RevenueGenerationSubModule() {
 function ProfitAndLossSubModule() {
   // The statement is computed by the backend from posted voucher lines.
   const [selectedPeriod, setSelectedPeriod] = useState<string>("all");
-  const emptyPl = { rentalRevenue: 0, otherRevenue: 0, totalRevenue: 0, maintenanceExpense: 0, payrollExpense: 0, utilitiesExpense: 0, cleaningExpense: 0, totalExpenses: 0, netProfit: 0 };
+  const emptyPl = { rentalRevenue: 0, otherRevenue: 0, totalRevenue: 0, maintenanceExpense: 0, payrollExpense: 0, utilitiesExpense: 0, cleaningExpense: 0, rentToLandlordExpense: 0, otherExpense: 0, totalExpenses: 0, netProfit: 0 };
   const [pl, setPl] = useState<typeof emptyPl>(emptyPl);
   const [periodMonths, setPeriodMonths] = useState<string[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -9808,6 +9808,8 @@ function ProfitAndLossSubModule() {
       ["Staff Salaries & Site Operations (51101)", "Operating Expenses", pl.payrollExpense.toFixed(2)],
       ["Electricity & Water — Kahramaa (51003)", "Operating Expenses", pl.utilitiesExpense.toFixed(2)],
       ["Cleaning & Sanitation Services (51004007)", "Operating Expenses", pl.cleaningExpense.toFixed(2)],
+      ["Rent to Landlord (51005)", "Operating Expenses", (pl.rentToLandlordExpense || 0).toFixed(2)],
+      ["Other Operating Expenses", "Operating Expenses", (pl.otherExpense || 0).toFixed(2)],
       ["TOTAL OPERATING EXPENSES", "Expense Subtotal", (-pl.totalExpenses).toFixed(2)],
       [],
       [pl.netProfit >= 0 ? "NET OPERATING PROFIT" : "NET OPERATING LOSS", "Net Result", pl.netProfit.toFixed(2)],
@@ -9919,6 +9921,14 @@ function ProfitAndLossSubModule() {
               <div className="flex justify-between items-center px-4 py-2.5">
                 <span>Cleaning &amp; Sanitation Services (51004007)</span>
                 <span className="font-mono font-medium">QAR {pl.cleaningExpense.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between items-center px-4 py-2.5">
+                <span>Rent to Landlord (51005)</span>
+                <span className="font-mono font-medium">QAR {(pl.rentToLandlordExpense || 0).toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between items-center px-4 py-2.5">
+                <span>Other Operating Expenses</span>
+                <span className="font-mono font-medium">QAR {(pl.otherExpense || 0).toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center px-4 py-2.5 bg-rose-50/60 dark:bg-rose-950/20 font-bold text-sm text-rose-600">
                 <span>Total Operating Expenses (B)</span>

@@ -1095,7 +1095,7 @@ async function accountTotals(month: string | null) {
 const isMonth = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : null);
 
 function buildProfitLoss(accounts: Array<{ code: string; type: string; debit: number; credit: number }>) {
-  let rentalRevenue = 0, otherRevenue = 0, maintenanceExpense = 0, payrollExpense = 0, utilitiesExpense = 0, cleaningExpense = 0;
+  let rentalRevenue = 0, otherRevenue = 0, maintenanceExpense = 0, payrollExpense = 0, utilitiesExpense = 0, cleaningExpense = 0, rentToLandlordExpense = 0, otherExpense = 0;
   let totalRevenue = 0, totalExpenses = 0;
   for (const a of accounts) {
     if (a.type === 'Revenue') {
@@ -1108,10 +1108,12 @@ function buildProfitLoss(accounts: Array<{ code: string; type: string; debit: nu
       if (a.code.startsWith('51101') || a.code.startsWith('501') || a.code.startsWith('523')) payrollExpense += net;
       else if (a.code.startsWith('51003')) utilitiesExpense += net;
       else if (a.code === '51004007' || a.code === '51001002' || a.code === '51002002') cleaningExpense += net;
-      else maintenanceExpense += net;
+      else if (a.code.startsWith('51005')) rentToLandlordExpense += net;
+      else if (a.code.startsWith('51004') || a.code.startsWith('502') || a.code.startsWith('521')) maintenanceExpense += net;
+      else otherExpense += net;
     }
   }
-  return { rentalRevenue, otherRevenue, totalRevenue, maintenanceExpense, payrollExpense, utilitiesExpense, cleaningExpense, totalExpenses, netProfit: totalRevenue - totalExpenses };
+  return { rentalRevenue, otherRevenue, totalRevenue, maintenanceExpense, payrollExpense, utilitiesExpense, cleaningExpense, rentToLandlordExpense, otherExpense, totalExpenses, netProfit: totalRevenue - totalExpenses };
 }
 
 // Profit & Loss from posted voucher lines. ?month=YYYY-MM limits it to one month.
