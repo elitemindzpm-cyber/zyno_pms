@@ -3454,10 +3454,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           reservation.tokenPaymentMode === "Bank Transfer"
             ? (tokBank?.glCode || "12000")
             : reservation.tokenPaymentMode === "Cheque"
-              ? "12900"
-              : "12100",
+              ? "12900001"
+              : "12100001",
         credit: "Reservation Advance Liability (21100001)",
-        credit_code: "21100",
+        credit_code: "21100001",
         amount: tokAmt,
         method: reservation.tokenPaymentMode || "Cash",
         property_name: unit.property,

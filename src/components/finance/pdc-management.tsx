@@ -699,6 +699,8 @@ export function PdcManagement() {
       (leases || []).forEach(l => {
         if (l.unit) leasesByUnit.set(String(l.unit).toLowerCase().trim(), l);
         if (l.id) leasesById.set(String(l.id), l);
+        // fin_pdc_register.lease_id is the lease's database id; the lease's own id here is its lease number.
+        if ((l as any).reservationId) leasesById.set(String((l as any).reservationId), l);
       });
 
       const localHintsByChq = new Map<string, any[]>();
@@ -835,7 +837,7 @@ export function PdcManagement() {
 
       for (const p of rawPdcsTable) {
         const chq = String(p.cheque_number || p.id || "").trim();
-        const pDate = toYmd(p.maturity_date || p.deposit_date || p.created_at);
+        const pDate = toYmd(p.maturity_date || p.cheque_date || p.deposit_date || p.created_at);
         const pAmt = Number(p.amount) || 0;
         const sl = p.sl_no != null ? Number(p.sl_no) : null;
         const propName = (p.property_code || p.property_name || "").trim();
@@ -2102,7 +2104,7 @@ export function PdcManagement() {
           unit_ref: lease.unit,
           tenant_name: lease.tenantName,
           reference_number: refNo,
-        });
+        }, { skipDbPersist: true }); // collectSecurityDeposit above already booked it to the unit's accounts
 
         // Generate official payment receipt
         setReceiptData({
