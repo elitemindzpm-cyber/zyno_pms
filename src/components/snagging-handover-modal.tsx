@@ -200,16 +200,16 @@ export const SnaggingHandoverModal: React.FC<{
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl max-h-[90vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex items-center gap-2 min-w-0">
               <Building className="w-5 h-5 text-indigo-600" />
-              <DialogTitle className="text-xl">
+              <DialogTitle className="text-lg leading-snug">
                 {inspectionType === 'MOVE_IN' ? 'Move-In Snagging & Inventory Handover' : 'Move-Out Inspection & Deposit Settlement'}
               </DialogTitle>
             </div>
-            <Badge variant="outline" className="text-sm font-medium">
+            <Badge variant="outline" className="text-xs font-medium max-w-full truncate">
               Unit {unitCode} • {propertyName}
             </Badge>
           </div>
@@ -227,9 +227,9 @@ export const SnaggingHandoverModal: React.FC<{
           onChange={handlePhotoUpload}
         />
 
-        <div className="space-y-4 py-2">
+        <div className="space-y-4 py-2 min-w-0">
           {/* Header Configuration Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 bg-muted/40 rounded-lg border">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3 bg-muted/40 rounded-lg border [&>div]:min-w-0">
             <div>
               <Label className="text-xs font-semibold">Inspection Mode</Label>
               <Select value={inspectionType} onValueChange={(val: any) => setInspectionType(val)}>
@@ -255,7 +255,7 @@ export const SnaggingHandoverModal: React.FC<{
 
             <div>
               <Label className="text-xs font-semibold">Deposit Settlement Impact</Label>
-              <div className="flex items-center justify-between h-8 mt-1 px-3 bg-background border rounded-md text-xs">
+              <div className="flex items-center justify-between gap-2 h-8 mt-1 px-3 bg-background border rounded-md text-xs">
                 <span className="text-muted-foreground">Estimated Deductions:</span>
                 <span className={`font-bold ${totalDeductions > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                   QR {totalDeductions.toLocaleString()}
@@ -265,7 +265,7 @@ export const SnaggingHandoverModal: React.FC<{
           </div>
 
           {/* Room Selection Tabs */}
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex flex-wrap gap-1.5 pb-1">
             {DEFAULT_AREAS.map((room) => {
               const countIssues = items.filter((i) => i.room === room && i.status !== 'PASS').length;
               return (
@@ -302,13 +302,13 @@ export const SnaggingHandoverModal: React.FC<{
                     : 'bg-rose-50/40 border-rose-300 dark:bg-rose-950/20'
                 }`}
               >
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm text-foreground">{item.item}</span>
                   </div>
 
                   {/* Status buttons */}
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <Button
                       size="sm"
                       variant={item.status === 'PASS' ? 'default' : 'outline'}
@@ -338,7 +338,7 @@ export const SnaggingHandoverModal: React.FC<{
 
                 {/* Extended Details when not PASS */}
                 {item.status !== 'PASS' && (
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mt-3 pt-3 border-t">
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mt-3 pt-3 border-t [&>div]:min-w-0">
                     <div className="md:col-span-6">
                       <Label className="text-[11px] text-muted-foreground">Defect Notes & Snag Description</Label>
                       <Input

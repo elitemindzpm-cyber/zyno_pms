@@ -1198,33 +1198,46 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // 1. Pull existing fin_vouchers from Db
       const { data: vData, error: vError } = await db
         .from("fin_vouchers")
-        .select("*, fin_voucher_lines(account_code, account_name, debit_amount, credit_amount)")
+        .select("*, fin_voucher_lines(account_code, account_name, debit_amount, credit_amount, property_id, unit_id, customer_id)")
         .order("voucher_date", { ascending: false });
 
       // fin_vouchers has no property/unit/tenant columns; take them from the posting event (which carries
       // the lease, property, unit and customer ids) so ledgers can show them instead of "—".
       if (!vError && vData?.length) {
         try {
+          // Dimensions come from the posting event and, when it has none, from the voucher's own lines.
           const evIds = Array.from(new Set(vData.map((r: any) => r.accounting_event_id).filter(Boolean).map(String)));
-          if (evIds.length) {
-            const { data: evs } = await db.from("fin_accounting_events").select("id, property_id, unit_id, customer_id, tenant_id").in("id", evIds);
-            const ids = (k: string) => Array.from(new Set((evs || []).map((e: any) => e[k]).filter(Boolean).map(String)));
-            const [pr, un, cu] = await Promise.all([
-              db.from("properties").select("id, title, property_code").in("id", ids("property_id")),
-              db.from("units").select("id, unit_ref, unit_code").in("id", ids("unit_id")),
-              db.from("customers").select("*").in("id", [...ids("customer_id"), ...ids("tenant_id")]),
-            ]);
-            const mk = (r: any) => new Map<string, any>((r?.data || []).map((x: any) => [String(x.id), x]));
-            const pM = mk(pr), uM = mk(un), cM = mk(cu);
-            const eM = new Map<string, any>((evs || []).map((e: any) => [String(e.id), e]));
-            for (const r of vData as any[]) {
-              const e = eM.get(String(r.accounting_event_id));
-              if (!e) continue;
-              const p = pM.get(String(e.property_id)), u = uM.get(String(e.unit_id)), c = cM.get(String(e.customer_id)) || cM.get(String(e.tenant_id));
-              r.property_name = r.property_name || p?.title || p?.property_code;
-              r.unit_ref = r.unit_ref || u?.unit_ref || u?.unit_code;
-              r.tenant_name = r.tenant_name || c?.display_name || c?.full_name || c?.name;
-            }
+          const { data: evs } = evIds.length
+            ? await db.from("fin_accounting_events").select("id, property_id, unit_id, customer_id, tenant_id").in("id", evIds)
+            : { data: [] as any[] };
+          const lineDim = (r: any, k: string) => {
+            const l = (r.fin_voucher_lines || []).find((x: any) => x?.[k]);
+            return l ? String(l[k]) : "";
+          };
+          const eM = new Map<string, any>((evs || []).map((e: any) => [String(e.id), e]));
+          const dimsOf = (r: any) => {
+            const e = eM.get(String(r.accounting_event_id)) || {};
+            return {
+              property_id: e.property_id || lineDim(r, "property_id"),
+              unit_id: e.unit_id || lineDim(r, "unit_id"),
+              customer_id: e.customer_id || e.tenant_id || lineDim(r, "customer_id"),
+            };
+          };
+          const all = (vData as any[]).map(dimsOf);
+          const ids = (k: "property_id" | "unit_id" | "customer_id") => Array.from(new Set(all.map((d) => d[k]).filter(Boolean).map(String)));
+          const [pr, un, cu] = await Promise.all([
+            ids("property_id").length ? db.from("properties").select("id, title, property_code").in("id", ids("property_id")) : Promise.resolve({ data: [] as any[] }),
+            ids("unit_id").length ? db.from("units").select("id, unit_ref, unit_code").in("id", ids("unit_id")) : Promise.resolve({ data: [] as any[] }),
+            ids("customer_id").length ? db.from("customers").select("*").in("id", ids("customer_id")) : Promise.resolve({ data: [] as any[] }),
+          ]);
+          const mk = (r: any) => new Map<string, any>((r?.data || []).map((x: any) => [String(x.id), x]));
+          const pM = mk(pr), uM = mk(un), cM = mk(cu);
+          for (const r of vData as any[]) {
+            const d = dimsOf(r);
+            const p = pM.get(String(d.property_id)), u = uM.get(String(d.unit_id)), c = cM.get(String(d.customer_id));
+            r.property_name = r.property_name || p?.title || p?.property_code;
+            r.unit_ref = r.unit_ref || u?.unit_ref || u?.unit_code;
+            r.tenant_name = r.tenant_name || c?.display_name || c?.full_name || c?.name;
           }
         } catch { /* best-effort labels */ }
       }

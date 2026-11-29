@@ -665,11 +665,6 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="border-amber-400 text-amber-900 bg-amber-100/80 text-xs px-2.5 py-1 font-semibold">
-            Baladiya Registration Rate: 98.4%
-          </Badge>
-        </div>
       </div>
 
       {/* ── Main table card ──────────────────────────────────────────────── */}
@@ -728,12 +723,6 @@ export function LeasesModule({ role }: LeasesModuleProps) {
               <Download className="h-3.5 w-3.5" /> Export Excel
             </Button>
 
-            {/* New lease */}
-            {role !== 'owner' && (
-              <Button asChild size="sm" className="gap-1 text-xs h-8">
-                <Link to={`${basePath}/leases/new` as any}>+ New Lease</Link>
-              </Button>
-            )}
           </div>
         </div>
 
@@ -960,28 +949,6 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                           >
                             <CheckSquare className="h-3 w-3 text-indigo-600" /> Snagging
                           </Button>
-                          <Button
-                            variant="outline" size="sm" className="h-7 text-xs gap-1 border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/30"
-                            title="Delete duplicate or erroneous lease contract"
-                            onClick={async () => {
-                              const refNo = lease.lease_number || lease.id;
-                              if (!window.confirm(`Are you sure you want to delete contract ${refNo} for unit ${getUnitName(lease)}?`)) return;
-                              try {
-                                if (lease.lease_number) {
-                                  await db.from('leases').delete().eq('lease_number', lease.lease_number);
-                                }
-                                if (lease.id) {
-                                  await db.from('leases').delete().eq('id', lease.id);
-                                }
-                                setLeases(prev => prev.filter(l => l.id !== lease.id && l.lease_number !== lease.lease_number));
-                                toast.success(`Contract ${refNo} deleted successfully.`);
-                              } catch (err: any) {
-                                toast.error(err?.message || 'Failed to delete contract');
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete
-                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -1041,7 +1008,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             propertyName={getPropertyName(selectedLease)}
             tenantName={getTenantName(selectedLease)}
             leaseNo={selectedLease.lease_number || selectedLease.id}
-            securityDepositAmount={selectedLease.rental_amount ? Math.round((selectedLease.rental_amount / 12) * 100) / 100 : 5000}
+            securityDepositAmount={Number(selectedLease.security_deposit) || 0}
             defaultType={selectedLease.lease_status === 'ACTIVE' ? 'MOVE_OUT' : 'MOVE_IN'}
           />
         </>
