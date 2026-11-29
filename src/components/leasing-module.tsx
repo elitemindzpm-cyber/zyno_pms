@@ -4743,10 +4743,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     // Feed directly to authoritative FinanceStore vouchers for General Ledger and Reports
     newVouchers.forEach(v => {
+      // Deposits, PDCs, guarantee cheques and cash/bank rent were already posted above to the unit's own accounts
+      // (12100001, 12900001, 21400001 ..., with the unit/customer attached). Posting them again here wrote a second
+      // journal on the parent group codes (12100, 21100, 21400, 21500), doubling every balance.
+      const engineBooked = Boolean(persistLeaseId) && !(v.credit || "").includes("41201");
       const drCode = v.debit.includes("12900002") ? "12900" :
         v.debit.includes("12900") ? "12900" :
           v.debit.includes("21100001") ? "21100" :
-            v.debit.toLowerCase().includes("cash") ? "12100" : "12000";
+            v.debit.toLowerCase().includes("cash") ? "12100001" : "12000";
       const crCode = v.credit.includes("21400") ? "21400" :
         v.credit.includes("21500") ? "21500" :
           v.credit.includes("21100001") ? "21100" :
@@ -4771,7 +4775,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         property_name: lease.property,
         unit_ref: lease.unit,
         tenant_name: lease.tenantName,
-      });
+      }, { skipDbPersist: engineBooked });
     });
 
     // Cash Book Inflow Entries
