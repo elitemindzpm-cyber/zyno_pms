@@ -3904,7 +3904,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   async function submitAgreementTerms() {
     if (!selectedLeaseForTerms) return;
     const targetId = selectedLeaseForTerms;
-    try { localStorage.setItem(`lease_print_addl_terms:${targetId}`, printAddlTerms ? "1" : "0"); } catch { /* ignore */ }
+    try { kvStore.setItem(`lease_print_addl_terms:${targetId}`, printAddlTerms ? "1" : "0"); } catch { /* ignore */ }
     const patch = {
       ...agreementTermsForm,
       monthlyRent: Number(agreementTermsForm.monthlyRent) || 0,
@@ -4918,7 +4918,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   async function downloadLeaseAgreement(lease: Lease) {
     // The "Additional Terms" block prints only when ticked in Edit Agreement Terms. Off by default.
     let includeAdditionalTerms = false;
-    try { includeAdditionalTerms = localStorage.getItem(`lease_print_addl_terms:${lease.id}`) === "1"; } catch { /* default off */ }
+    try { includeAdditionalTerms = kvStore.getItem(`lease_print_addl_terms:${lease.id}`) === "1"; } catch { /* default off */ }
     try {
       const customer = (customers || []).find((c) => c.id === lease.customerId || (c.name && lease.tenantName && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim()));
 
@@ -10284,14 +10284,24 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             // Renewal / unit upgrade: show the cashier what is already held and what is still due.
                             // Information only; the amount collected is whatever the cashier enters.
                             const prevId = (signatureWorkflowLease as any)?.previousLeaseId;
-                            const prev = prevId ? leases.find((x: any) => x.reservationId === prevId || x.id === prevId) : null;
+                            let prev: any = prevId ? leases.find((x: any) => x.reservationId === prevId || x.id === prevId) : null;
+                            if (!prev && signatureWorkflowLease) {
+                              // Brand-new lease on another unit: the tenant's most recent earlier lease that still holds a deposit.
+                              prev = leases
+                                .filter((x: any) => x.id !== signatureWorkflowLease.id
+                                  && x.customerId && x.customerId === (signatureWorkflowLease as any).customerId
+                                  && ["closed", "checkout", "renewed", "active", "collection_completed", "fully_signed"].includes(String(x.status))
+                                  && (Number(x.securityDeposit) || 0) > 0
+                                  && String(x.startDate || "") <= String(signatureWorkflowLease.startDate || ""))
+                                .sort((a: any, b: any) => String(b.startDate || "").localeCompare(String(a.startDate || "")))[0] || null;
+                            }
                             if (!prev || !signatureWorkflowLease) return null;
                             const held = Number(prev.securityDeposit) || 0;
                             const required = Number(signatureWorkflowLease.securityDeposit) || 0;
                             const diff = Math.max(0, required - held);
                             return (
                               <p className="mt-1 text-[11px] text-muted-foreground">
-                                Deposit already held on the previous lease: <strong>{formatMoney(held)}</strong>. New deposit: {formatMoney(required)}.{" "}
+                                Deposit already held on the tenant's earlier lease ({prev.unit}): <strong>{formatMoney(held)}</strong>. New deposit: {formatMoney(required)}.{" "}
                                 {diff > 0 ? <span className="text-amber-700 font-semibold">Difference to collect: {formatMoney(diff)}</span> : <span className="text-emerald-700 font-semibold">Nothing more to collect.</span>}
                               </p>
                             );
@@ -16343,7 +16353,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           onClick={() => {
                             if (!lease?.id) return;
                             setSelectedLeaseForTerms(lease.id);
-                            try { setPrintAddlTerms(localStorage.getItem(`lease_print_addl_terms:${lease.id}`) === "1"); } catch { setPrintAddlTerms(false); }
+                            try { setPrintAddlTerms(kvStore.getItem(`lease_print_addl_terms:${lease.id}`) === "1"); } catch { setPrintAddlTerms(false); }
                             setAgreementTermsForm({
                               monthlyRent: Number(lease.monthlyRent) || 0,
                               annualRent: (Number(lease.monthlyRent) || 0) * 12,
