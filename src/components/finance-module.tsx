@@ -7943,21 +7943,21 @@ function getTrialBalanceForPeriod(
 }
 
 function summarizeTrialBalance(accounts: TrialBalanceAccount[]) {
-  const summary = { assets: 0, liabilities: 0, capital: 0, revenue: 0, expenses: 0 };
+  // Same basis as the detailed Trial Balance: every account's net balance goes to the debit or the credit side on its
+  // own (an overdrawn bank account is a credit even though it is an asset). The class rows are just those lines added
+  // up, so the grand totals of the two reports are always equal.
+  const empty = () => ({ debit: 0, credit: 0 });
+  const byClass = { assets: empty(), liabilities: empty(), capital: empty(), revenue: empty(), expenses: empty() };
   accounts.forEach(account => {
     const net = account.debit - account.credit;
-    if (account.type === "Assets") summary.assets += net;
-    else if (account.type === "Liabilities") summary.liabilities -= net;
-    else if (account.type === "Capital") summary.capital -= net;
-    else if (account.type === "Revenue") summary.revenue -= net;
-    else if (account.type === "Expenses") summary.expenses += net;
+    const key = account.type === "Liabilities" ? "liabilities" : account.type === "Capital" ? "capital"
+      : account.type === "Revenue" ? "revenue" : account.type === "Expenses" ? "expenses" : "assets";
+    if (net > 0) byClass[key].debit += net; else byClass[key].credit += -net;
   });
-  const totalDebit = Math.max(0, summary.assets) + Math.max(0, summary.expenses)
-    + Math.max(0, -summary.liabilities) + Math.max(0, -summary.capital) + Math.max(0, -summary.revenue);
-  const totalCredit = Math.max(0, summary.liabilities) + Math.max(0, summary.capital) + Math.max(0, summary.revenue)
-    + Math.max(0, -summary.assets) + Math.max(0, -summary.expenses);
+  const totalDebit = Object.values(byClass).reduce((s, c) => s + c.debit, 0);
+  const totalCredit = Object.values(byClass).reduce((s, c) => s + c.credit, 0);
   return {
-    ...summary,
+    ...byClass,
     totalDebit,
     totalCredit,
     isBalanced: Math.abs(totalDebit - totalCredit) < 0.01,
@@ -7969,7 +7969,7 @@ function TrialBalanceSimpleSubModule() {
   const [toDate, setToDate] = useState("");
   const { accounts: dbAccounts, error: tbError } = useTrialBalanceFromDb(fromDate, toDate);
   const trialBalanceSummary = useMemo(() => summarizeTrialBalance(dbAccounts), [dbAccounts]);
-  const { assets, liabilities, capital, revenue, expenses, totalDebit, totalCredit, isBalanced } = trialBalanceSummary;
+  const { totalDebit, totalCredit, isBalanced } = trialBalanceSummary;
 
   return (
     <div className="space-y-4">
@@ -8011,28 +8011,28 @@ function TrialBalanceSimpleSubModule() {
           <TableBody className="text-xs">
             <TableRow className="hover:bg-muted/30">
               <TableCell className="font-semibold text-emerald-700">1000 — Assets (Bank, Cash, Receivables, PDCs, Fixed Assets)</TableCell>
-              <TableCell className="text-right font-mono font-bold text-blue-600">{assets?.toLocaleString() ?? '0'}</TableCell>
-              <TableCell className="text-right font-mono text-muted-foreground">—</TableCell>
+              <TableCell className="text-right font-mono font-bold text-blue-600">{trialBalanceSummary.assets.debit ? trialBalanceSummary.assets.debit.toLocaleString() : "—"}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-emerald-600">{trialBalanceSummary.assets.credit ? trialBalanceSummary.assets.credit.toLocaleString() : "—"}</TableCell>
             </TableRow>
             <TableRow className="hover:bg-muted/30">
               <TableCell className="font-semibold text-amber-700">2000 — Liabilities (Security Deposits, AP, PDC Customer Liability)</TableCell>
-              <TableCell className="text-right font-mono text-muted-foreground">—</TableCell>
-              <TableCell className="text-right font-mono font-bold text-emerald-600">{liabilities?.toLocaleString() ?? '0'}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-blue-600">{trialBalanceSummary.liabilities.debit ? trialBalanceSummary.liabilities.debit.toLocaleString() : "—"}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-emerald-600">{trialBalanceSummary.liabilities.credit ? trialBalanceSummary.liabilities.credit.toLocaleString() : "—"}</TableCell>
             </TableRow>
             <TableRow className="hover:bg-muted/30">
               <TableCell className="font-semibold text-blue-700">3000 — Capital & Owner Equity (Retained Earnings)</TableCell>
-              <TableCell className="text-right font-mono text-muted-foreground">—</TableCell>
-              <TableCell className="text-right font-mono font-bold text-emerald-600">{capital.toLocaleString()}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-blue-600">{trialBalanceSummary.capital.debit ? trialBalanceSummary.capital.debit.toLocaleString() : "—"}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-emerald-600">{trialBalanceSummary.capital.credit ? trialBalanceSummary.capital.credit.toLocaleString() : "—"}</TableCell>
             </TableRow>
             <TableRow className="hover:bg-muted/30">
               <TableCell className="font-semibold text-indigo-700">4000 — Revenue (Rental, Commercial Lease, Service Income)</TableCell>
-              <TableCell className="text-right font-mono text-muted-foreground">—</TableCell>
-              <TableCell className="text-right font-mono font-bold text-emerald-600">{revenue.toLocaleString()}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-blue-600">{trialBalanceSummary.revenue.debit ? trialBalanceSummary.revenue.debit.toLocaleString() : "—"}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-emerald-600">{trialBalanceSummary.revenue.credit ? trialBalanceSummary.revenue.credit.toLocaleString() : "—"}</TableCell>
             </TableRow>
             <TableRow className="hover:bg-muted/30">
               <TableCell className="font-semibold text-rose-700">5000 — Expenses (Maintenance, Utility, Payroll, Cleaning)</TableCell>
-              <TableCell className="text-right font-mono font-bold text-blue-600">{expenses.toLocaleString()}</TableCell>
-              <TableCell className="text-right font-mono text-muted-foreground">—</TableCell>
+              <TableCell className="text-right font-mono font-bold text-blue-600">{trialBalanceSummary.expenses.debit ? trialBalanceSummary.expenses.debit.toLocaleString() : "—"}</TableCell>
+              <TableCell className="text-right font-mono font-bold text-emerald-600">{trialBalanceSummary.expenses.credit ? trialBalanceSummary.expenses.credit.toLocaleString() : "—"}</TableCell>
             </TableRow>
             <TableRow className="font-bold border-t-2 bg-muted/20">
               <TableCell className="font-bold">Total Trial Balance</TableCell>
@@ -11111,11 +11111,11 @@ function CashFlowSubModule() {
       <Card className="p-5 space-y-3 text-xs shadow-sm bg-card">
         <div className="space-y-2 border-b pb-3">
           <div className="flex justify-between font-semibold">
-            <span>Operating Cash Inflows (Rent Collections)</span>
+            <span>Operating Cash Inflows (Receipts)</span>
             <span className="text-emerald-600 font-mono">+QR {cf.operatingInflow.toLocaleString()}</span>
           </div>
           <div className="flex justify-between font-semibold">
-            <span>Operating Cash Outflows (Expenses, Payroll, Utilities)</span>
+            <span>Operating Cash Outflows (Payments)</span>
             <span className="text-rose-600 font-mono">-QR {cf.operatingOutflow.toLocaleString()}</span>
           </div>
           <div className="flex justify-between font-bold border-t pt-1.5">
