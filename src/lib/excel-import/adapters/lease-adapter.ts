@@ -380,7 +380,6 @@ export const leaseAdapter: EntityImportAdapter = {
           customer_id: data.customer_id,
           property_id: data.property_id,
           unit_id: data.unit_id,
-          tenant_name: data.tenant_name,
           lease_status: data.lease_status || 'DRAFT',
           commencement_date: data.commencement_date,
           expiry_date: data.expiry_date,

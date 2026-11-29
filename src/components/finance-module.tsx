@@ -9955,7 +9955,7 @@ function ProfitAndLossSubModule() {
 
 function BalanceSheetSubModule() {
   // The balance sheet is computed by the backend from posted voucher lines.
-  const emptyBs = { bankCashAssets: 0, pdcInHandAssets: 0, arReceivablesAssets: 0, legalReceivablesAssets: 0, fixedAssets: 0, totalAssets: 0, apLiabilities: 0, securityDepositLiabilities: 0, pdcCustomerLiabilities: 0, bankOverdraft: 0, totalLiabilities: 0, ownerCapital: 0, retainedNetProfit: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, isBalanced: true };
+  const emptyBs = { bankCashAssets: 0, pdcInHandAssets: 0, arReceivablesAssets: 0, legalReceivablesAssets: 0, fixedAssets: 0, totalAssets: 0, apLiabilities: 0, securityDepositLiabilities: 0, pdcCustomerLiabilities: 0, bankOverdraft: 0, customerAdvances: 0, totalLiabilities: 0, ownerCapital: 0, retainedNetProfit: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, isBalanced: true };
   const [bs, setBs] = useState<typeof emptyBs>(emptyBs);
   const [isSyncing, setIsSyncing] = useState(false);
   const [bsError, setBsError] = useState<string | null>(null);
@@ -9992,7 +9992,8 @@ function BalanceSheetSubModule() {
       ["Assets Subtotal", "TOTAL ASSETS", (bs.totalAssets ?? 0).toFixed(2)],
       [],
       ["Liabilities", "Accounts Payable (Vendors)", bs.apLiabilities.toFixed(2)],
-      ["Liabilities", "Bank Overdraft / Credit Balances", (bs.bankOverdraft || 0).toFixed(2)],
+      ["Liabilities", "Bank Overdraft", (bs.bankOverdraft || 0).toFixed(2)],
+      ["Liabilities", "Customer Advances (tenant overpayments)", (bs.customerAdvances || 0).toFixed(2)],
       ["Liabilities", "PDC Received — Customer Liability", bs.pdcCustomerLiabilities.toFixed(2)],
       ["Liabilities", "Tenant Security Deposits Held", bs.securityDepositLiabilities.toFixed(2)],
       ["Equity", "Owner Capital & Reserves", bs.ownerCapital.toFixed(2)],
@@ -10063,7 +10064,8 @@ function BalanceSheetSubModule() {
           </h4>
           <div className="space-y-1.5">
             <div className="flex justify-between"><span>Accounts Payable (Vendors)</span><span className="font-mono">QR {bs.apLiabilities.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Bank Overdraft / Credit Balances</span><span className="font-mono">QR {(bs.bankOverdraft || 0).toLocaleString()}</span></div>
+            <div className="flex justify-between"><span>Bank Overdraft</span><span className="font-mono">QR {(bs.bankOverdraft || 0).toLocaleString()}</span></div>
+            <div className="flex justify-between"><span>Customer Advances (tenant overpayments)</span><span className="font-mono">QR {(bs.customerAdvances || 0).toLocaleString()}</span></div>
             <div className="flex justify-between"><span>PDC Received — Customer Liability</span><span className="font-mono">QR {bs.pdcCustomerLiabilities.toLocaleString()}</span></div>
             <div className="flex justify-between"><span>Tenant Security Deposits Held</span><span className="font-mono">QR {bs.securityDepositLiabilities.toLocaleString()}</span></div>
             <div className="flex justify-between border-t pt-1.5"><span className="font-semibold">Owner Capital & Reserves</span><span className="font-mono">QR {bs.ownerCapital.toLocaleString()}</span></div>

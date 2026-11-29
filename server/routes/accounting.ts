@@ -1135,13 +1135,19 @@ router.get('/balance-sheet', async (req: Request, res: Response) => {
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view the balance sheet' });
     const accounts = await accountTotals(null);
     let bankCashAssets = 0, pdcInHandAssets = 0, arReceivablesAssets = 0, legalReceivablesAssets = 0, fixedAssets = 0, totalAssets = 0;
-    let apLiabilities = 0, securityDepositLiabilities = 0, pdcCustomerLiabilities = 0, totalLiabilities = 0, ownerCapital = 0, bankOverdraft = 0;
+    let apLiabilities = 0, securityDepositLiabilities = 0, pdcCustomerLiabilities = 0, totalLiabilities = 0, ownerCapital = 0, bankOverdraft = 0, customerAdvances = 0;
     for (const a of accounts) {
       if (a.type === 'Assets') {
         const net = a.debit - a.credit;
         // An asset account with a credit balance (for example an overdrawn bank account) is a liability, not a
         // negative asset: it is shown on the liabilities side, the same way the Trial Balance shows it as a credit.
-        if (net < -0.005) { bankOverdraft += -net; totalLiabilities += -net; continue; }
+        if (net < -0.005) {
+          // A tenant receivable with a credit balance is money received in advance; any other asset with a credit
+          // balance (an overdrawn bank account) is an overdraft.
+          if (a.code.startsWith('124')) customerAdvances += -net; else bankOverdraft += -net;
+          totalLiabilities += -net;
+          continue;
+        }
         totalAssets += net;
         if (a.code.startsWith('121') || a.code.startsWith('12000') || a.code === '10000') bankCashAssets += net;
         else if (a.code.startsWith('129')) pdcInHandAssets += net;
@@ -1166,7 +1172,7 @@ router.get('/balance-sheet', async (req: Request, res: Response) => {
     res.json({
       data: {
         bankCashAssets, pdcInHandAssets, arReceivablesAssets, legalReceivablesAssets, fixedAssets, totalAssets,
-        apLiabilities, securityDepositLiabilities, pdcCustomerLiabilities, bankOverdraft, totalLiabilities,
+        apLiabilities, securityDepositLiabilities, pdcCustomerLiabilities, bankOverdraft, customerAdvances, totalLiabilities,
         ownerCapital, retainedNetProfit: netProfit, totalEquity, totalLiabilitiesAndEquity,
         isBalanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.01,
       },

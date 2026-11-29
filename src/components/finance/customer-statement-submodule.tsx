@@ -715,6 +715,23 @@ export function CustomerStatementSubModule({
       }
     });
 
+    // A "Paid" invoice gets a synthetic settlement credit above. When the same money is already in the statement as a
+    // real receipt (a cleared cheque, or cash / bank transfer received in place of a cheque), counting both would
+    // credit the customer twice. Drop the synthetic credits that the real receipts already cover.
+    {
+      let covered = rows
+        .filter(r => (r.docType === "RECEIPT" && !r.description.startsWith("Settlement for Invoice")) || r.docType === "PDC_CLEARED")
+        .reduce((sum, r) => sum + r.credit, 0);
+      for (let i = 0; i < rows.length && covered > 0.005; i++) {
+        const r = rows[i];
+        if (r.docType === "RECEIPT" && r.description.startsWith("Settlement for Invoice") && covered + 0.005 >= r.credit) {
+          covered -= r.credit;
+          rows.splice(i, 1);
+          i--;
+        }
+      }
+    }
+
     // Reconcile invoices with receipts (mark invoice as Settled if receipt credits match/settle it)
     const totalReceiptCredits = rows
       .filter(r => r.docType === "RECEIPT" || r.docType === "PDC_CLEARED")
