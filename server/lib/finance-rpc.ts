@@ -483,6 +483,12 @@ export async function manualPdcStatusUpdate(args: {
           posting_date: now,
           source_type: 'PDC',
           source_id: String(pdc.id),
+          // The cheque's customer, property, unit and lease, so its ledger lines show up in the customer's statement.
+          lease_id: pdc.lease_id ?? null,
+          property_id: pdc.property_id ?? null,
+          unit_id: pdc.unit_id ?? null,
+          customer_id: pdc.tenant_id ?? null,
+          tenant_id: pdc.tenant_id ?? null,
           idempotency_key: `pdc:${pdc.id}:${target}:${eventId}`,
           description: `PDC ${pdc.cheque_number} ${target}`,
           total_debit: totalDebit,
@@ -504,6 +510,11 @@ export async function manualPdcStatusUpdate(args: {
             debit: line.debit,
             credit: line.credit,
             description: `PDC ${pdc.cheque_number} ${target}`,
+            lease_id: pdc.lease_id ?? null,
+            property_id: pdc.property_id ?? null,
+            unit_id: pdc.unit_id ?? null,
+            customer_id: pdc.tenant_id ?? null,
+            tenant_id: pdc.tenant_id ?? null,
           },
         });
       }
