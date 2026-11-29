@@ -1,3 +1,4 @@
+import { updateUnitForLease } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
 import { createFileRoute } from "@tanstack/react-router";
 import { createReservation as persistReservation, scheduleReservationExpiryNotification } from "@/lib/reservationService";
@@ -2381,27 +2382,21 @@ function LeasingPage() {
     const releasedStatus = (String(completeCheckoutForm.unitDisposition || "Available").toLowerCase().includes("maintenance")
       ? "Vacant - Under Maintenance"
       : "Available") as Unit["status"];
-    setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: releasedStatus } : item)));
-    void db
-      .from("units")
-      .update({
-        status: releasedStatus,
-        lease_status: "VACANT",
-        current_tenant: null,
-        contract_no: null,
-        contract_start_date: null,
-        contract_end_date: null,
-        current_rent: null,
-        updated_at: new Date().toISOString(),
-      } as any)
-      .or(`unit_ref.eq.${lease.unit},unit_code.eq.${lease.unit},unit_name.eq.${lease.unit}`)
-      .select("id")
-      .then(({ data, error }: { data: any; error: any }) => {
-        if (error || !data?.length) {
-          toast.error(`Unit ${lease.unit} could not be released in the database${error ? `: ${error.message}` : ""}. Update it from Units.`);
-        } else {
-          window.dispatchEvent(new Event("pms_data_updated"));
-        }
+    setUnits((items) => items.map((item) => (item.unit === lease.unit && String((item as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase() ? { ...item, status: releasedStatus } : item)));
+    // Exactly this lease's unit ("Flat02" exists in every property).
+    void updateUnitForLease({
+      status: releasedStatus,
+      lease_status: "VACANT",
+      current_tenant: null,
+      contract_no: null,
+      contract_start_date: null,
+      contract_end_date: null,
+      current_rent: null,
+      updated_at: new Date().toISOString(),
+    }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property })
+      .then((ok) => {
+        if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
+        else window.dispatchEvent(new Event("pms_data_updated"));
       });
     toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
 

@@ -10,7 +10,7 @@ import { postManualVoucher, postAccountingEvent, resolveUnitSl, refreshEventTota
 import { HttpError, sendDbError } from '../lib/errors';
 import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
-import { createLease, terminateLease, insertPdc, isTerminatedLease } from '../services/leases';
+import { createLease, terminateLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
@@ -20,6 +20,7 @@ const DOMAIN_INSERT: Record<string, (row: any) => Promise<any>> = {
   units: createUnit,
   customers: createCustomer,
   fin_pdc_register: insertPdc,   // the "pdcs" table name is an alias for fin_pdc_register
+  fin_deposits: insertDeposit,   // a receipt saved twice is still one deposit
 };
 import { isTenant, tenantLeaseWhere } from '../lib/tenant-policy';
 

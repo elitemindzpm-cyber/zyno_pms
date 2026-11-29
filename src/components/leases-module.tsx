@@ -1,3 +1,4 @@
+import { updateUnitForLease } from "@/lib/unit-lookup";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Button } from "@/components/ui/button";
@@ -332,18 +333,14 @@ export function LeasesModule({ role }: LeasesModuleProps) {
     // 3. Persist to DB units table (match on the unit columns the app reads elsewhere)
     if (editForm.unit_name && editForm.unit_name !== '—') {
       try {
-        const { data: uData, error } = await db
-          .from('units')
-          .update({
-            contract_start_date: editForm.commencement_date,
-            contract_end_date: editForm.expiry_date,
-            current_rent: mRent,
-            current_tenant: editForm.tenant_name,
-          })
-          .or(`unit_ref.eq.${editForm.unit_name},unit_code.eq.${editForm.unit_name},unit_name.eq.${editForm.unit_name}`)
-          .select('id');
-        if (error) dbErrors.push(`unit: ${error.message}`);
-        else if (!uData || uData.length === 0) dbErrors.push('unit: no database row was updated (blocked by permissions or unit not found)');
+        // Only the unit of this lease's property: a bare unit name ("Flat02") is the same in every property.
+        const ok = await updateUnitForLease({
+          contract_start_date: editForm.commencement_date,
+          contract_end_date: editForm.expiry_date,
+          current_rent: mRent,
+          current_tenant: editForm.tenant_name,
+        }, { unitName: editForm.unit_name, propertyName: editForm.property_name });
+        if (!ok) dbErrors.push('unit: the unit could not be matched to one row, so it was not updated');
       } catch (e: any) {
         dbErrors.push(`unit: ${e?.message || e}`);
       }

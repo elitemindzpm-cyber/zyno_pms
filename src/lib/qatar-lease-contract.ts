@@ -583,7 +583,8 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     securityDepositMonthsEn: raw.securityDepositMonthsEn || depositMonthsEn,
     securityDepositMonthsAr: raw.securityDepositMonthsAr || depositMonthsAr,
     securityDepositAmount: deposit,
-    depositReceivedAmount: Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? (deposit + utilDeposit)),
+    // Only money actually collected. The agreed deposit is not "received" until it is, so no default here.
+    depositReceivedAmount: Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? 0),
     electricityWaterDeposit: utilDeposit,
     electricityWaterDepositWordsEn: raw.electricityWaterDepositWordsEn || numberToEnglishWords(utilDeposit),
     electricityWaterDepositWordsAr: raw.electricityWaterDepositWordsAr || numberToArabicWords(utilDeposit),
@@ -1127,10 +1128,18 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
           <!-- Clause 12 -->
           <tr>
             <td class="col-en">
-              <span class="clause-num">12)</span> Electricity, water or any other consumption charges to be paid by the Tenant.
+              <span class="clause-num">12)</span> ${/^(owner|landlord)/i.test(String(d.utilityResponsibilityEn || '').trim())
+                ? 'Electricity and water consumption charges are borne by the Landlord. Any other consumption charges are to be paid by the Tenant.'
+                : /^shared/i.test(String(d.utilityResponsibilityEn || '').trim())
+                  ? 'Electricity, water and other consumption charges are shared between the Landlord and the Tenant as agreed.'
+                  : 'Electricity, water or any other consumption charges to be paid by the Tenant.'}
             </td>
             <td class="col-ar">
-              يلتزم المستأجر بسداد جميع المستحقات من فواتير الكهرباء والمياه المستخدمات الأخرى.
+              ${/^(owner|landlord)/i.test(String(d.utilityResponsibilityEn || '').trim())
+                ? 'يتحمل المؤجر رسوم استهلاك الكهرباء والمياه، ويلتزم المستأجر بسداد أي رسوم استهلاك أخرى.'
+                : /^shared/i.test(String(d.utilityResponsibilityEn || '').trim())
+                  ? 'يتم تقاسم رسوم استهلاك الكهرباء والمياه والخدمات الأخرى بين المؤجر والمستأجر حسب الاتفاق.'
+                  : 'يلتزم المستأجر بسداد جميع المستحقات من فواتير الكهرباء والمياه المستخدمات الأخرى.'}
             </td>
           </tr>
 

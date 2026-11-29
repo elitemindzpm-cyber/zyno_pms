@@ -1287,6 +1287,28 @@ router.get('/ar-invoices', async (req: Request, res: Response) => {
 });
 
 // Create one or more AR invoices. A unit already invoiced for the billing period is skipped (reported back).
+async function resolveInvoiceDims(tx: any, inv: any): Promise<{ lease_id: string | null; property_id: string | null; unit_id: string | null; customer_id: string | null }> {
+  const none = { lease_id: null, property_id: null, unit_id: null, customer_id: null };
+  const leaseRef = String(inv.leaseId || inv.lease_id || '').trim();
+  if (leaseRef) {
+    const rows = await tx.$queryRaw<any[]>`SELECT id, property_id, unit_id, customer_id FROM leases WHERE id = ${leaseRef} OR lease_number = ${leaseRef} LIMIT 1`;
+    if (rows.length) return { lease_id: rows[0].id, property_id: rows[0].property_id, unit_id: rows[0].unit_id, customer_id: rows[0].customer_id };
+  }
+  const unitName = String(inv.unit || '').trim();
+  const propName = String(inv.property || '').trim();
+  if (unitName && propName) {
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT u.id, u.property_id FROM units u JOIN properties p ON p.id = u.property_id
+       WHERE (u.unit_ref = ${unitName} OR u.unit_code = ${unitName} OR u.unit_name = ${unitName})
+         AND (p.title = ${propName} OR p.property_code = ${propName}) LIMIT 2`;
+    if (rows.length === 1) {
+      const lease = await tx.$queryRaw<any[]>`SELECT id, customer_id FROM leases WHERE unit_id = ${rows[0].id} AND UPPER(lease_status) IN ('ACTIVE','PENDING') ORDER BY created_at DESC LIMIT 1`;
+      return { lease_id: lease[0]?.id ?? null, property_id: rows[0].property_id, unit_id: rows[0].id, customer_id: lease[0]?.customer_id ?? null };
+    }
+  }
+  return none;
+}
+
 router.post('/ar-invoices', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
@@ -1307,6 +1329,10 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
         }
         const exists = await tx.$queryRaw<any[]>`SELECT id FROM fin_ar_invoices WHERE invoice_no = ${invoiceNo} LIMIT 1 FOR UPDATE`;
         if (exists.length) return { skipReason: 'Invoice number already exists' };
+        // The invoice's dimensions come from the lease (or, failing that, the property and unit names), so the
+        // revenue line belongs to a property, a unit and a tenant. Without them it showed in the company P&L but
+        // in no property's P&L, and the property report kept calling the rent "unbilled".
+        const dims = await resolveInvoiceDims(tx, inv);
         const posted = await postManualVoucher({
           voucher_date: date, voucher_type: 'Journal', reference_no: invoiceNo,
           idempotency_key: `AR_CREATE|${invoiceNo}`,
@@ -1315,7 +1341,10 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
             { account_code: AR_CONTROL_CODE, debit: amount, credit: 0 },
             { account_code: String(inv.account_code), debit: 0, credit: amount },
           ],
-          customer_id: inv.customerId || inv.customer_id || null, created_by: (req as any).user?.id ?? null,
+          customer_id: dims.customer_id ?? (inv.customerId || inv.customer_id || null),
+          property_id: dims.property_id, unit_id: dims.unit_id, lease_id: dims.lease_id, tenant_id: dims.customer_id,
+          source_type: 'RENT_INVOICE', source_id: dims.lease_id,
+          created_by: (req as any).user?.id ?? null,
         }, tx);
         const voucherNumber = posted?.[0]?.voucher_number ?? invoiceNo;
         await tx.$executeRaw`INSERT INTO fin_ar_invoices

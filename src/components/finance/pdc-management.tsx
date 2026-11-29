@@ -1976,8 +1976,16 @@ export function PdcManagement() {
     const lease = leases.find(l => l.id === selectedLeaseId);
     const rentAmt = String(lease?.monthlyRent || "6500");
     const defaultBank = "Qatar National Bank (QNB)";
-    // First maturity date applies to all checks by default, user can manually override
-    const maturityDateStr = genStartDate ? new Date(genStartDate).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
+    // The first maturity date is the start; each following cheque is one month later. The user can still override any row.
+    const maturityDateStr = genStartDate ? String(genStartDate).slice(0, 10) : new Date().toISOString().split("T")[0];
+    // One cheque per month: the n-th cheque matures n months after the first (same day of month, clamped to month end).
+    const monthlyDate = (baseYmd: string, n: number) => {
+      const [y, m, d] = baseYmd.split("-").map(Number);
+      const target = new Date(Date.UTC(y, (m - 1) + n, 1));
+      const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+      target.setUTCDate(Math.min(d || 1, lastDay));
+      return target.toISOString().slice(0, 10);
+    };
     const contractStartStr = lease?.startDate || maturityDateStr;
     const contractEndStr = lease?.endDate || maturityDateStr;
     const tenurePeriodStr = `${contractStartStr} to ${contractEndStr}`;
@@ -1989,7 +1997,7 @@ export function PdcManagement() {
         id: String(i + 1),
         chequeNo: chqNum,
         bank: defaultBank,
-        chequeDate: maturityDateStr,
+        chequeDate: monthlyDate(maturityDateStr, i),
         period: tenurePeriodStr,
         amount: rentAmt,
       });

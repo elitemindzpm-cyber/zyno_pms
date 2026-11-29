@@ -175,6 +175,9 @@ export function PropertyWiseProfitAndLossSubModule() {
 
       const activeTenantsSet = new Set<string>();
       let contractRentMonth = 0;
+      // Contract rent of the units that have NO invoice or ledger posting in the period. A unit that is invoiced
+      // is never unbilled, even when the ledger line could not be attributed to this property by name.
+      let unbilledFromUnits = 0;
       const tenancySchedules: PropertyPnlMetrics["tenancySchedules"] = [];
 
       // Helper to find matching generated invoice(s) or posted revenue transactions for a lease/unit in the selected period
@@ -235,6 +238,7 @@ export function PropertyWiseProfitAndLossSubModule() {
 
         if (selectedPeriod === "all") {
           contractRentMonth += baseMonthlyRent;
+          if (!invoicedInfo.isInvoiced) unbilledFromUnits += baseMonthlyRent;
           activeTenantsSet.add(l.unit);
           tenancySchedules.push({
             unit: l.unit,
@@ -261,6 +265,7 @@ export function PropertyWiseProfitAndLossSubModule() {
 
           if (proration && proration.applicableDays > 0) {
             contractRentMonth += proration.recognizedRevenue;
+            if (!invoicedInfo.isInvoiced) unbilledFromUnits += proration.recognizedRevenue;
             activeTenantsSet.add(l.unit);
             tenancySchedules.push({
               unit: l.unit,
@@ -325,7 +330,7 @@ export function PropertyWiseProfitAndLossSubModule() {
       // ONLY recognize revenue that has actually been invoiced / posted to the ledger (matching Trial Balance)
       const finalRentalRevenue = ledgerRentalRev;
       const totalRevenue = finalRentalRevenue + otherRevenue;
-      const uninvoicedContractRent = Math.max(0, contractRentMonth - finalRentalRevenue);
+      const uninvoicedContractRent = Math.max(0, Math.min(contractRentMonth - finalRentalRevenue, unbilledFromUnits));
       const totalExpenses = maintenanceExpense + payrollExpense + utilitiesExpense + cleaningExpense + otherExpense;
       const netProfit = totalRevenue - totalExpenses;
       const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;

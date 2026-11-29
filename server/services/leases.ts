@@ -79,6 +79,20 @@ export async function insertPdc(row: Record<string, any>) {
     const dup = await prisma.fin_pdc_register.findFirst({ where: { lease_id: leaseId, cheque_number: String(row.cheque_number) } });
     if (dup) return dup;
   }
+  // The same cheque saved twice under a different number (for example a second save that auto-numbers the
+  // cheques): same lease, same maturity date and amount while the first one is still live is a duplicate.
+  const maturityRaw = row.cheque_date ?? row.maturity_date;
+  if (leaseId && maturityRaw && num(row.amount) > 0) {
+    const twin = await prisma.fin_pdc_register.findFirst({
+      where: {
+        lease_id: leaseId,
+        cheque_date: toDate(maturityRaw),
+        amount: money(num(row.amount)),
+        status: { notIn: [SCHEDULED_SLOT, 'Cancelled', 'Returned', 'Bounced', 'Replaced'] },
+      },
+    });
+    if (twin) return twin;
+  }
   if (leaseId) {
     const slot = await prisma.fin_pdc_register.findFirst({
       where: { lease_id: leaseId, status: SCHEDULED_SLOT }, orderBy: { cheque_date: 'asc' },
@@ -92,7 +106,26 @@ export async function insertPdc(row: Record<string, any>) {
   return prisma.fin_pdc_register.create({ data: registerData(row, leaseId, explicitId) as any });
 }
 
-/** Creates a lease, its PDCs and its unit status in one transaction, then records the deposit. */
+/**
+ * Records one deposit row. The same receipt (lease, type, reference and amount) saved again returns the row that is
+ * already there instead of adding a second one, which doubled the deposit in the register and the ledgers.
+ */
+export async function insertDeposit(row: Record<string, any>) {
+  const leaseId = strOrNull(row.lease_id);
+  const ref = strOrNull(row.receipt_ref);
+  const amount = money(num(row.amount));
+  if (leaseId && ref) {
+    const same = await prisma.fin_deposits.findFirst({
+      where: { lease_id: leaseId, receipt_ref: ref, deposit_type: String(row.deposit_type ?? ''), amount },
+    });
+    if (same) return same;
+  }
+  const { id: _ignored, ...rest } = row;
+  const data: Record<string, any> = { ...rest, amount };
+  return prisma.fin_deposits.create({ data: data as any });
+}
+
+/** Creates a lease, its PDCs and its unit status in one transaction. */
 export async function createLease(input: Record<string, any>) {
   const { pdc_schedule, pdcs, ...raw } = input || {};
   const body = normaliseDates({ ...raw });
@@ -175,19 +208,9 @@ export async function createLease(input: Record<string, any>) {
     return created;
   });
 
-  // Security deposit received: Dr Bank / Cr Deposits liability.
-  const deposit = money(num(lease.security_deposit));
-  if (deposit > 0) {
-    await postGlEvent({
-      eventType: 'SECURITY_DEPOSIT_RECEIVED', sourceType: 'LEASE_DEPOSIT', sourceId: lease.id,
-      idempotencyKey: `deposit:${lease.id}`, description: `Security deposit received - ${lease.lease_number}`,
-      lines: [
-        { code: '12000', debit: deposit, credit: 0 },
-        { code: '21500', debit: 0, credit: deposit },
-      ],
-      leaseId: lease.id, unitId: lease.unit_id, customerId: lease.customer_id, propertyId: lease.property_id,
-    });
-  }
+  // The security deposit on the lease is the AGREED amount, not money received. It is booked (Dr Bank/Cash,
+  // Cr Deposits liability) when it is actually collected, through the collection flow. Posting it here as
+  // "received" put a deposit in the trial balance and the customer's statement for leases that had none.
   return lease;
 }
 

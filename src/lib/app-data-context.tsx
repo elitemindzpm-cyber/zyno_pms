@@ -600,6 +600,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             id: l.lease_number || l.id,
             customerId: l.customer_id || "",
             reservationId: l.id || "",
+            unitId: l.unit_id || "",
+            propertyId: l.property_id || "",
             property: l.properties?.title || propMap.get(l.property_id) || "Property",
             unit: uIdentifier || "Unit",
             tenantName: canonicalName(l.customers?.full_name || l.tenant_name || "Tenant"),
@@ -653,6 +655,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const usedFinIds = new Set<string>();
       const allRawPdcs: any[] = [];
 
+      // fin_pdc_register rows carry only ids (lease_id, unit_id, property_id, customer_id), no names. Resolve the
+      // property, unit and tenant from the lease so cheques created with a contract appear under their tenant and
+      // unit in the register, the vouchers screen and the customer statement instead of with blank names.
+      const leaseById = new Map<string, any>();
+      (leasesRes.data || []).forEach((l: any) => { if (l.id) leaseById.set(String(l.id), l); });
+      const pdcNames = (p: any) => {
+        const l = p.lease_id ? leaseById.get(String(p.lease_id)) : null;
+        return {
+          property: p.property_code || p.property_name || l?.properties?.title || propMap.get(p.property_id || l?.property_id) || "",
+          unit: p.unit_name || p.unit_ref || unitMap.get(p.unit_id || l?.unit_id) || "",
+          tenant: p.tenant_name || p.drawer_name || (l ? canonicalName(l.customers?.full_name || l.tenant_name || "") : ""),
+        };
+      };
+
       (altPdcsRes.data || []).forEach((p: any) => {
         const sl = p.sl_no != null ? Number(p.sl_no) : null;
         let matchedFin: any = null;
@@ -685,9 +701,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           ...p,
           id: String(p.id),
           fin_id: matchedFin?.id,
-          property_name: p.property_code || p.property_name || "",
-          unit_name: p.unit_name || p.unit_ref || "",
-          tenant_name: p.tenant_name || p.drawer_name || "",
+          property_name: pdcNames(p).property,
+          unit_name: pdcNames(p).unit,
+          tenant_name: pdcNames(p).tenant,
           bank: p.bank || matchedFin?.bank_name || matchedFin?.bank || "",
           status: finalStatus,
         });
@@ -695,13 +711,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
       // Also include any genuine standalone fin_pdc_register rows created in finance (must have unit/tenant)
       (pdcsRes.data || []).forEach((f: any) => {
-        if (!usedFinIds.has(String(f.id)) && f.original_pdc_id == null && (f.unit_name || f.unit_ref || f.tenant_name)) {
+        const nm = pdcNames(f);
+        if (!usedFinIds.has(String(f.id)) && f.original_pdc_id == null && (nm.unit || nm.tenant || f.lease_id)) {
           allRawPdcs.push({
             ...f,
             id: `fin-${f.id}`,
-            property_name: f.property_name || f.property_code || "",
-            unit_name: f.unit_name || f.unit_ref || "",
-            tenant_name: f.tenant_name || "",
+            property_name: nm.property,
+            unit_name: nm.unit,
+            tenant_name: nm.tenant,
             bank: f.bank_name || f.bank || "",
           });
         }

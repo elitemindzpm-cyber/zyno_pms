@@ -4,6 +4,29 @@ import { db } from "@/lib/db";
 // alone returns whichever unit comes first and files the lease or payment under the wrong property.
 // This picks the unit that belongs to the given property; with several matches and no property it returns
 // nothing rather than guessing.
+/**
+ * Updates exactly one unit. The unit is found by id, or by name WITHIN its property. A name alone ("Flat02") is the
+ * same in every property, so updating "every unit called Flat02" marked the unit Occupied in all of them. If the unit
+ * cannot be resolved to exactly one row, nothing is updated.
+ */
+export async function updateUnitForLease(
+  patch: Record<string, any>,
+  where: { unitId?: string | null; unitName?: string | null; propertyId?: string | null; propertyName?: string | null },
+): Promise<boolean> {
+  let id = where.unitId ? String(where.unitId) : "";
+  if (!id) {
+    const found = await findUnitByName(where.unitName, { propertyId: where.propertyId, propertyName: where.propertyName });
+    id = found?.id ?? "";
+  }
+  if (!id) {
+    console.warn("[updateUnitForLease] unit not resolved to one row; not updated:", where);
+    return false;
+  }
+  const { error } = await db.from("units").update(patch as any).eq("id", id);
+  if (error) console.warn("[updateUnitForLease] update failed:", error.message);
+  return !error;
+}
+
 export async function findUnitByName(
   unitName: string | null | undefined,
   scope: { propertyId?: string | null; propertyName?: string | null } = {},

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { BulkPdcDepositModal } from "@/components/leasing/bulk-pdc-deposit-modal";
 import { VoucherApprovalModal } from "@/components/leasing/voucher-approval-modal";
-import { findUnitByName } from "@/lib/unit-lookup";
+import { findUnitByName, updateUnitForLease } from "@/lib/unit-lookup";
 import { RevenueRecognitionModal } from "@/components/leasing/revenue-recognition-modal";
 import { LeaseRenewalStepperModal, type RenewalSubmitData } from "@/components/lease-renewal-stepper-modal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -3230,21 +3230,19 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             : item
         )
       );
-      setUnits((items) => items.map((u) => (u.unit === lease.unit ? { ...u, status: targetDisp } : u)));
-      setRealUnits((items) => items.map((u) => (u.unit === lease.unit ? { ...u, status: targetDisp } : u)));
-      void db
-        .from("units")
-        .update({
-          status: targetDisp,
-          lease_status: "VACANT",
-          current_tenant: null,
-          contract_no: null,
-          contract_start_date: null,
-          contract_end_date: null,
-          current_rent: null,
-          updated_at: new Date().toISOString(),
-        } as any)
-        .or(`unit_ref.eq.${lease.unit},unit_code.eq.${lease.unit},unit_name.eq.${lease.unit}`);
+      setUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
+      setRealUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
+      // Exactly this lease's unit: "Flat02" exists in every property.
+      void updateUnitForLease({
+        status: targetDisp,
+        lease_status: "VACANT",
+        current_tenant: null,
+        contract_no: null,
+        contract_start_date: null,
+        contract_end_date: null,
+        current_rent: null,
+        updated_at: new Date().toISOString(),
+      }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property });
     }
 
     recordAudit({
@@ -4069,7 +4067,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       startDate: form.startDate || reservation.startDate,
       endDate: form.endDate || computeOneYearEndDate(form.startDate || reservation.startDate, 12),
       monthlyRent: Number(form.monthlyRent) || reservation.rent,
-      securityDeposit: Number(form.securityDeposit) || reservation.rent,
+      // Only what the user entered. It used to fall back to a month's rent, so a lease created with no deposit
+      // still showed one on the agreement, the trial balance and the customer statement.
+      securityDeposit: Number(form.securityDeposit) || 0,
       pdcCount: Number(form.pdcCount) || 12,
       paymentFrequency: form.paymentFrequency,
       gracePeriodDays: Number(form.gracePeriodDays) || 5,
@@ -4088,7 +4088,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       // Lease record is persisted in DB above; no KV override cache needed.
       return next;
     });
-    setUnits((items) => items.map((u) => (u.unit === lease.unit || (u as any).unit_number === lease.unit) ? { ...u, status: "Occupied", tenant: lease.tenantName, rent: lease.monthlyRent } : u));
+    setUnits((items) => items.map((u) => ((u.unit === lease.unit || (u as any).unit_number === lease.unit) && String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: "Occupied", tenant: lease.tenantName, rent: lease.monthlyRent } : u));
     setReservations((items) => items.map((item) => (item.id === reservation.id ? { ...item, status: "converted" } : item)));
     setCreateLeaseOpen(false);
     setSelectedReservationForLease(null);
@@ -4131,24 +4131,28 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           // Cheques are entered and registered by the PDC flow below; do not create placeholder schedule rows.
           pdc_schedule: "none",
           payment_frequency: lease.paymentFrequency || "Monthly",
+          // The terms chosen in the form. They were never saved, so the agreement printed the defaults.
+          maintenance_responsibility: lease.maintenanceResponsibility || undefined,
+          utility_responsibility: lease.utilityResponsibility || undefined,
+          parking_details: lease.parkingDetails || undefined,
+          special_conditions: lease.specialConditions || undefined,
+          grace_period_days: lease.gracePeriodDays,
+          notice_period_days: lease.noticePeriodDays,
           unit_id: uRow?.id || undefined,
           property_id: uRow?.property_id || undefined,
           customer_id: customer?.id && customer.id.length === 36 ? customer.id : undefined,
         } as any);
         if (leaseInsertError) throw new Error(leaseInsertError.message || "Lease insert failed");
 
-        await db
-          .from("units")
-          .update({
-            status: "Occupied",
-            lease_status: "Leased",
-            current_tenant: lease.tenantName,
-            contract_no: `LS-${lease.id.toUpperCase()}`,
-            contract_start_date: lease.startDate,
-            contract_end_date: lease.endDate,
-            current_rent: lease.monthlyRent,
-          } as any)
-          .or(`unit_ref.eq.${lease.unit},unit_code.eq.${lease.unit},unit_name.eq.${lease.unit}`);
+        await updateUnitForLease({
+          status: "Occupied",
+          lease_status: "Leased",
+          current_tenant: lease.tenantName,
+          contract_no: `LS-${lease.id.toUpperCase()}`,
+          contract_start_date: lease.startDate,
+          contract_end_date: lease.endDate,
+          current_rent: lease.monthlyRent,
+        }, { unitId: uRow?.id, unitName: lease.unit, propertyId: uRow?.property_id, propertyName: lease.property });
 
         await db.from("reservations").update({ status: "converted" }).eq("id", reservation.id);
         window.dispatchEvent(new Event("pms_data_updated"));
@@ -4232,7 +4236,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setTenantSignOpen(false);
   }
 
+  // One collection at a time. A second click (or Enter) while the first is still posting used to save the same
+  // PDCs and security deposit again, doubling them in the registers and the ledgers.
+  const collectInFlightRef = useRef(false);
   async function submitCollect() {
+    if (collectInFlightRef.current) return;
+    collectInFlightRef.current = true;
+    try {
+      await submitCollectOnce();
+    } finally {
+      collectInFlightRef.current = false;
+    }
+  }
+
+  async function submitCollectOnce() {
     if (!signatureWorkflowLease) return;
     const lease = signatureWorkflowLease;
     const scope = collectForm.collectionScope || "both";
@@ -4839,11 +4856,26 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     try {
       const customer = (customers || []).find((c) => c.id === lease.customerId || (c.name && lease.tenantName && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim()));
 
-      // Look up unit master data to get bedrooms, furnishing, meter numbers
-      const unitObj = (units || []).find((u: any) =>
-        String(u.unit || u.unit_ref || u.unit_code || u.unitCode || "").toUpperCase().trim() ===
-        String(lease.unit || "").toUpperCase().trim()
-      ) as any;
+      // The unit and property master records, read from the database for THIS lease's unit (a name like "Flat02"
+      // exists in every property). The in-memory unit list does not carry bedrooms, furnishing, meters or the
+      // property's zone / street / building, which is why the agreement printed dashes.
+      let unitObj: any = null;
+      let propObj: any = null;
+      try {
+        const found = await findUnitByName(lease.unit, { propertyId: (lease as any).propertyId, propertyName: lease.property });
+        const uid = (lease as any).unitId || found?.id;
+        if (uid) {
+          const { data: u } = await db.from("units").select("*").eq("id", uid).limit(1);
+          unitObj = (u || [])[0] || null;
+        }
+        const pid = (lease as any).propertyId || unitObj?.property_id || found?.property_id;
+        if (pid) {
+          const { data: p } = await db.from("properties").select("*").eq("id", pid).limit(1);
+          propObj = (p || [])[0] || null;
+        }
+      } catch (e) {
+        console.warn("[downloadLeaseAgreement] unit/property lookup failed", e);
+      }
 
       // Loaded on demand so the lease contract and its letterhead image stay out of the leasing page bundle.
       const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
@@ -4856,22 +4888,25 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         tenantPoBox: customer?.poBox || undefined,
         tenantAddressEn: customer?.address || `${lease.property} - Unit ${lease.unit}, Doha - Qatar`,
         propertyAddressEn: lease.property,
-        zoneEn: (lease as any).zone || lease.property,
-        zoneAr: (lease as any).zoneAr || lease.property,
+        zoneEn: propObj?.area_zone || (lease as any).zone || lease.property,
+        zoneAr: (lease as any).zoneAr || propObj?.area_zone || lease.property,
+        streetNumber: propObj?.street_building_name || (lease as any).streetNumber || undefined,
+        buildingNumber: propObj?.plot_building_no || (lease as any).buildingNumber || undefined,
         propertyUnitNumber: lease.unit,
         monthlyRent: Number(lease.monthlyRent) || 0,
-        securityDepositAmount: Number(lease.securityDeposit) || Number(lease.monthlyRent) || 0,
+        // Exactly what was agreed on the lease. No fallback to a month's rent.
+        securityDepositAmount: Number(lease.securityDeposit) || 0,
         // Dates — use raw ISO strings so buildContractData can calculate month span
         startDate: lease.startDate,
         endDate: lease.endDate,
         leaseStartDate: lease.startDate,
         leaseEndDate: lease.endDate,
         // Bedroom & furnishing from unit master (overrides fallback)
-        bedroomCount: unitObj?.bedrooms ?? unitObj?.bedroom_count ?? (lease as any).bedroomCount ?? undefined,
-        furnishingStatusEn: unitObj?.furnishing ?? unitObj?.furnishing_type ?? (lease as any).furnishingStatusEn ?? undefined,
+        bedroomCount: unitObj?.bedrooms ?? (lease as any).bedroomCount ?? undefined,
+        furnishingStatusEn: unitObj?.furnishing || (lease as any).furnishingStatusEn || undefined,
         // Meter numbers from unit master
-        electricityNumber: unitObj?.electricity_meter_no ?? unitObj?.kahramaa_electricity_no ?? (lease as any).electricityNumber ?? undefined,
-        waterNumber: unitObj?.water_meter_no ?? unitObj?.kahramaa_water_no ?? (lease as any).waterNumber ?? undefined,
+        electricityNumber: unitObj?.electricity_meter_no || (lease as any).electricityNumber || undefined,
+        waterNumber: unitObj?.water_meter_no || (lease as any).waterNumber || undefined,
         pdcCount: lease.pdcCount || 12,
         paymentFrequency: lease.paymentFrequency || "monthly",
         gracePeriodDays: lease.gracePeriodDays,
@@ -6709,28 +6744,22 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const releasedStatus = (String(completeCheckoutForm.unitDisposition || "Available").toLowerCase().includes("maintenance")
       ? "Vacant - Under Maintenance"
       : "Available") as Unit["status"];
-    setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: releasedStatus } : item)));
-    setRealUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: releasedStatus } : item)));
-    void db
-      .from("units")
-      .update({
-        status: releasedStatus,
-        lease_status: "VACANT",
-        current_tenant: null,
-        contract_no: null,
-        contract_start_date: null,
-        contract_end_date: null,
-        current_rent: null,
-        updated_at: new Date().toISOString(),
-      } as any)
-      .or(`unit_ref.eq.${lease.unit},unit_code.eq.${lease.unit},unit_name.eq.${lease.unit}`)
-      .select("id")
-      .then(({ data, error }: { data: any; error: any }) => {
-        if (error || !data?.length) {
-          toast.error(`Unit ${lease.unit} could not be released in the database${error ? `: ${error.message}` : ""}. Update it from Units.`);
-        } else {
-          window.dispatchEvent(new Event("pms_data_updated"));
-        }
+    const sameProperty = (it: any) => String(it.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase();
+    setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
+    setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
+    void updateUnitForLease({
+      status: releasedStatus,
+      lease_status: "VACANT",
+      current_tenant: null,
+      contract_no: null,
+      contract_start_date: null,
+      contract_end_date: null,
+      current_rent: null,
+      updated_at: new Date().toISOString(),
+    }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property })
+      .then((ok) => {
+        if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
+        else window.dispatchEvent(new Event("pms_data_updated"));
       });
     toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
 
