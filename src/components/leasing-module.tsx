@@ -2302,6 +2302,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
   const [editTermsOpen, setEditTermsOpen] = useState(false);
   const [selectedLeaseForTerms, setSelectedLeaseForTerms] = useState<string | null>(null);
+  const [printAddlTerms, setPrintAddlTerms] = useState(false);
   const [agreementTermsForm, setAgreementTermsForm] = useState({
     monthlyRent: 0,
     annualRent: 0,
@@ -3903,6 +3904,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   async function submitAgreementTerms() {
     if (!selectedLeaseForTerms) return;
     const targetId = selectedLeaseForTerms;
+    try { localStorage.setItem(`lease_print_addl_terms:${targetId}`, printAddlTerms ? "1" : "0"); } catch { /* ignore */ }
     const patch = {
       ...agreementTermsForm,
       monthlyRent: Number(agreementTermsForm.monthlyRent) || 0,
@@ -4914,11 +4916,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   }
 
   async function downloadLeaseAgreement(lease: Lease) {
-    // The "Additional Terms" block is optional in the printout. Ask only when the lease actually has such terms.
-    const hasAdditionalTerms = Boolean(lease.penalties || lease.maintenanceResponsibility || lease.utilityResponsibility || lease.parkingDetails || lease.specialConditions);
-    const includeAdditionalTerms = hasAdditionalTerms
-      ? window.confirm("Include the 'Additional Terms Agreed' section in the printed agreement? OK = include, Cancel = leave it out.")
-      : false;
+    // The "Additional Terms" block prints only when ticked in Edit Agreement Terms. Off by default.
+    let includeAdditionalTerms = false;
+    try { includeAdditionalTerms = localStorage.getItem(`lease_print_addl_terms:${lease.id}`) === "1"; } catch { /* default off */ }
     try {
       const customer = (customers || []).find((c) => c.id === lease.customerId || (c.name && lease.tenantName && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim()));
 
@@ -9727,6 +9727,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <Field label="Parking & Facilities">
                 <Input value={agreementTermsForm.parkingDetails} onChange={(e) => setAgreementTermsForm((f) => ({ ...f, parkingDetails: e.target.value }))} placeholder="e.g. 1 covered bay, gate remote #12" className="bg-background" />
               </Field>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" className="h-4 w-4 rounded accent-primary" checked={printAddlTerms} onChange={(e) => setPrintAddlTerms(e.target.checked)} />
+                Show "Additional Terms Agreed" in the printed agreement
+              </label>
               <Field label="Special Clauses & Covenants">
                 <Textarea rows={2} value={agreementTermsForm.specialConditions} onChange={(e) => setAgreementTermsForm((f) => ({ ...f, specialConditions: e.target.value }))} placeholder="Any specific covenants or permissions..." className="bg-background text-xs" />
               </Field>
@@ -10276,6 +10280,22 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </Field>
                         <Field label="Unit Deposit Amount (QAR)">
                           <Input type="number" value={collectForm.depositAmount} onChange={(e) => setCollectForm((f) => ({ ...f, depositAmount: e.target.value }))} placeholder={`${signatureWorkflowLease?.securityDeposit || 5600}`} />
+                          {(() => {
+                            // Renewal / unit upgrade: show the cashier what is already held and what is still due.
+                            // Information only; the amount collected is whatever the cashier enters.
+                            const prevId = (signatureWorkflowLease as any)?.previousLeaseId;
+                            const prev = prevId ? leases.find((x: any) => x.reservationId === prevId || x.id === prevId) : null;
+                            if (!prev || !signatureWorkflowLease) return null;
+                            const held = Number(prev.securityDeposit) || 0;
+                            const required = Number(signatureWorkflowLease.securityDeposit) || 0;
+                            const diff = Math.max(0, required - held);
+                            return (
+                              <p className="mt-1 text-[11px] text-muted-foreground">
+                                Deposit already held on the previous lease: <strong>{formatMoney(held)}</strong>. New deposit: {formatMoney(required)}.{" "}
+                                {diff > 0 ? <span className="text-amber-700 font-semibold">Difference to collect: {formatMoney(diff)}</span> : <span className="text-emerald-700 font-semibold">Nothing more to collect.</span>}
+                              </p>
+                            );
+                          })()}
                         </Field>
                       </div>
                       {collectForm.depositMode === "Bank Transfer" && (
@@ -16323,6 +16343,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           onClick={() => {
                             if (!lease?.id) return;
                             setSelectedLeaseForTerms(lease.id);
+                            try { setPrintAddlTerms(localStorage.getItem(`lease_print_addl_terms:${lease.id}`) === "1"); } catch { setPrintAddlTerms(false); }
                             setAgreementTermsForm({
                               monthlyRent: Number(lease.monthlyRent) || 0,
                               annualRent: (Number(lease.monthlyRent) || 0) * 12,
