@@ -110,6 +110,18 @@ export function ArApAgingReportSubModule() {
   const [selectedPartyRow, setSelectedPartyRow] = useState<PartyAgingRow | null>(null);
   const [serverAgeingItems, setServerAgeingItems] = useState<AgingItem[] | null>(null);
 
+  // The tab counts come from the same server ageing the table shows (not from the browser's own invoice list),
+  // so "AR Tenant Aging (4)" can never sit above a table that lists a different number.
+  const [serverCounts, setServerCounts] = useState<{ ar: number | null; ap: number | null }>({ ar: null, ap: null });
+  useEffect(() => {
+    let cancelled = false;
+    const count = (res: any) => (res?.data || []).reduce((n: number, p: any) => n + ((p.items || []).length), 0);
+    Promise.all([ageingApi.get("ar", asOfDate), ageingApi.get("ap", asOfDate)])
+      .then(([ar, ap]) => { if (!cancelled) setServerCounts({ ar: count(ar), ap: count(ap) }); })
+      .catch(() => { if (!cancelled) setServerCounts({ ar: null, ap: null }); });
+    return () => { cancelled = true; };
+  }, [asOfDate, receivableInvoices, payableInvoices]);
+
   // D8: Fetch authoritative SQL-backed ageing buckets from /api/accounting/ageing
   useEffect(() => {
     let cancelled = false;
@@ -139,17 +151,18 @@ export function ArApAgingReportSubModule() {
     if (asOfDate && allLedgerTransactions && allLedgerTransactions.length > 0) {
       const txs = allLedgerTransactions.filter(
         (tx) =>
-          (tx.account_code === "12413001" || tx.account_code === "12413") &&
+          String(tx.account_code || "").startsWith("12413") &&
           (!tx.date || tx.date.split("T")[0] <= asOfDate)
       );
       if (txs.length > 0) {
         const net = txs.reduce((sum, tx) => sum + (tx.debit || 0) - (tx.credit || 0), 0);
-        return Math.max(0, Math.round(net * 100) / 100);
+        // All tenant-receivable accounts (the control account and every unit ledger under it); an advance shows negative.
+        return Math.round(net * 100) / 100;
       }
     }
-    const tbAcc = trialBalanceDetailed?.find((a) => a.code === "12413001" || a.code === "12413");
-    if (tbAcc) {
-      return Math.max(0, Math.round((tbAcc.debit - tbAcc.credit) * 100) / 100);
+    const tbRows = (trialBalanceDetailed || []).filter((a) => String(a.code || "").startsWith("12413"));
+    if (tbRows.length) {
+      return Math.round(tbRows.reduce((s, a) => s + (a.debit - a.credit), 0) * 100) / 100;
     }
     return 0;
   }, [allLedgerTransactions, trialBalanceDetailed, asOfDate]);
@@ -728,11 +741,11 @@ export function ArApAgingReportSubModule() {
               <TabsList className="grid grid-cols-2 w-full sm:w-[380px]">
                 <TabsTrigger value="ar" className="gap-1.5 text-xs font-semibold">
                   <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600" />
-                  AR Tenant Aging ({arAgingItems.length})
+                  AR Tenant Aging ({serverCounts.ar ?? arAgingItems.length})
                 </TabsTrigger>
                 <TabsTrigger value="ap" className="gap-1.5 text-xs font-semibold">
                   <ArrowUpRight className="h-3.5 w-3.5 text-rose-600" />
-                  AP Vendor Aging ({apAgingItems.length})
+                  AP Vendor Aging ({serverCounts.ap ?? apAgingItems.length})
                 </TabsTrigger>
               </TabsList>
             </Tabs>
