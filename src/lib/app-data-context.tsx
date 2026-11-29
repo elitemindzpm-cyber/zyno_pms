@@ -624,6 +624,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             // Collection progress is saved in leases.collection_status when Collect posts successfully.
             collectionStatus: l.collection_status || null,
             // Signature details saved by the Signatures workflow.
+            previousLeaseId: l.previous_lease_id || undefined,
             tenantSignedAt: l.tenant_signature_date ? String(l.tenant_signature_date).slice(0, 10) : undefined,
             landlordSignedAt: l.landlord_signature_date ? String(l.landlord_signature_date).slice(0, 10) : undefined,
             signedDocument: l.landlord_signed_doc_url || l.tenant_signed_doc_url || undefined,

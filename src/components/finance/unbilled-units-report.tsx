@@ -399,6 +399,10 @@ export function UnbilledUnitsReportSubModule() {
       });
     };
 
+    // Units whose lease is not running in the selected period (it starts later, or has already ended). They are not
+    // part of this period's billing at all, so they are left out instead of being listed as "unbilled".
+    const outOfPeriodUnits: Array<{ prop: string; unit: string }> = [];
+
     // 1. Process all active leases first (authoritative for occupied units, rent, contract dates)
     leases.forEach((l, idx) => {
       if (l.status === "closed" || l.status === "checkout" || (l as any).status === "cancelled")
@@ -412,6 +416,10 @@ export function UnbilledUnitsReportSubModule() {
       const leaseStart = l.startDate ? l.startDate.split("T")[0] : "2020-01-01";
       const leaseEnd = l.endDate ? l.endDate.split("T")[0] : "2099-12-31";
       const overlapsPeriod = leaseStart <= effectivePeriod.end && leaseEnd >= effectivePeriod.start;
+      if (!overlapsPeriod) {
+        outOfPeriodUnits.push({ prop: propName, unit: unitName });
+        return;
+      }
 
       const baseRent = Number(l.monthlyRent) || 0;
       const concession = getConcessionStatusForPeriod(l, effectivePeriod.start);
@@ -474,6 +482,8 @@ export function UnbilledUnitsReportSubModule() {
       }
 
       if (existingKey) return; // Already populated from active lease
+      // Its lease is not running in this period: not billable now, so not listed.
+      if (outOfPeriodUnits.some((o) => isSameProperty(o.prop, propName) && isSameUnit(o.unit, unitName))) return;
 
       const isOccupied =
         u.status === "Occupied" || Boolean(u.currentTenant && u.currentTenant.trim());

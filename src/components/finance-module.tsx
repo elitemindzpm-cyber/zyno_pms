@@ -181,9 +181,7 @@ const FINANCE_NAV = [
       { key: "customer_statement", label: "Customer Statement of Account", icon: FileText },
       { key: "vendor_statement", label: "Vendor Statement of Account", icon: Users },
       { key: "pdc_maturity_report", label: "PDC Maturity & Bounce Forecast", icon: FileCheck },
-      { key: "lease_expiry_report", label: "Lease Expiry & Vacancy Loss", icon: Calendar },
-      { key: "utility_recharge_report", label: "Utility Recharge & Recovery", icon: Activity },
-      { key: "deposit_reconciliation_report", label: "Deposit & Snagging Reconciliation", icon: ShieldCheck },
+      // Hidden for the management presentation (vacancy loss needs per-unit base rent; utility recharge and deposit/snagging figures were misleading). Re-add the three entries to show them again.
       { key: "property_pnl", label: "Property wise Profit and Loss", icon: Building2 },
       { key: "vehicle_expense_report", label: "Vehicle-Wise Expense Report", icon: Layers },
       { key: "revenue_generation", label: "Revenue Generation", icon: TrendingUp },
@@ -8165,6 +8163,8 @@ function RevenueGenerationSubModule() {
   const [asOfTenant, setAsOfTenant] = useState<string>("all");
   const [asOfStatusFilter, setAsOfStatusFilter] = useState<string>("all");
   const [asOfSearch, setAsOfSearch] = useState<string>("");
+  // Month / period of the schedule to show ("all" or YYYY-MM): only the rental periods that start in that month.
+  const [asOfPeriod, setAsOfPeriod] = useState<string>("all");
   const [savedBatches, setSavedBatches] = useState<RevenueGenerationBatchSummary[]>(() => {
     try {
       const stored = kvStore.getItem("fin_revenue_generation_batches_v2");
@@ -8268,6 +8268,7 @@ function RevenueGenerationSubModule() {
       if (asOfUnit !== "all" && rec.unitRef !== asOfUnit) return false;
       if (asOfTenant !== "all" && rec.tenantName !== asOfTenant) return false;
       if (asOfStatusFilter !== "all" && rec.status !== asOfStatusFilter) return false;
+      if (asOfPeriod !== "all" && String(rec.periodStart || "").slice(0, 7) !== asOfPeriod) return false;
       if (asOfSearch) {
         const q = asOfSearch.toLowerCase();
         const str = [rec.tenantName, rec.propertyName, rec.unitRef, rec.periodStart, rec.periodEnd, rec.reasonCode].join(" ").toLowerCase();
@@ -8275,7 +8276,13 @@ function RevenueGenerationSubModule() {
       }
       return true;
     });
-  }, [activeBatchPreview, asOfProperty, asOfUnit, asOfTenant, asOfStatusFilter, asOfSearch]);
+  }, [activeBatchPreview, asOfProperty, asOfUnit, asOfTenant, asOfStatusFilter, asOfPeriod, asOfSearch]);
+
+  const availablePeriods = useMemo(() => {
+    const set = new Set<string>();
+    activeBatchPreview.records.forEach((r) => { const m = String(r.periodStart || "").slice(0, 7); if (m) set.add(m); });
+    return Array.from(set).sort();
+  }, [activeBatchPreview]);
 
   const previewRecognizedSum = useMemo(() => {
     return filteredPreviewRecords.reduce((sum, r) => sum + r.netRecognizedRevenue, 0);
@@ -8790,6 +8797,7 @@ function RevenueGenerationSubModule() {
     asOfUnit !== "all",
     asOfTenant !== "all",
     asOfStatusFilter !== "all",
+    asOfPeriod !== "all",
     !!asOfSearch,
   ].filter(Boolean).length;
 
@@ -8798,6 +8806,7 @@ function RevenueGenerationSubModule() {
     setAsOfUnit("all");
     setAsOfTenant("all");
     setAsOfStatusFilter("all");
+    setAsOfPeriod("all");
     setAsOfSearch("");
   };
 
@@ -9014,6 +9023,24 @@ function RevenueGenerationSubModule() {
                       <SelectItem value="all" className="text-xs">All Statuses</SelectItem>
                       <SelectItem value="RECOGNIZED" className="text-xs">Recognized (Earned)</SelectItem>
                       <SelectItem value="DEFERRED" className="text-xs">Deferred (Unearned)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Month / period filter */}
+                <div>
+                  <Label className="text-[10px] text-muted-foreground mb-0.5 block">Month / Period</Label>
+                  <Select value={asOfPeriod} onValueChange={setAsOfPeriod}>
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder="All Periods" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">All Periods</SelectItem>
+                      {availablePeriods.map((m) => (
+                        <SelectItem key={m} value={m} className="text-xs">
+                          {new Date(`${m}-01T00:00:00`).toLocaleString("en-GB", { month: "long", year: "numeric" })}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

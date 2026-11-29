@@ -124,6 +124,12 @@ export interface LeaseContractData {
   petPolicyEn?: string;
   petPolicyAr?: string;
   specialConditionsAr?: string;
+  /** Print the "Additional Terms" block. Defaults to true. */
+  showAdditionalTerms?: boolean;
+  /** Deposit already held (renewal / carried forward): printed as "already received". */
+  depositAlreadyReceived?: boolean;
+  /** Extra deposit still to collect, e.g. when the tenant moves to a higher-rent unit. */
+  depositBalanceDue?: number;
 
   // Rent-Free Concession & 13-Month Term Support
   hasRentFree?: boolean;
@@ -135,6 +141,15 @@ export interface LeaseContractData {
   landlordSignatureDateAr?: string;
   tenantSignatureDate?: string;
   tenantSignatureDateAr?: string;
+}
+
+// Landlord / Tenant responsibility wording in Arabic, so the Arabic column follows the English choice.
+function responsibilityAr(v: string): string {
+  const t = String(v || "").trim().toLowerCase();
+  if (t === "landlord") return "المؤجر";
+  if (t === "tenant") return "المستأجر";
+  if (t === "shared" || t === "both") return "مشتركة بين المؤجر والمستأجر";
+  return String(v);
 }
 
 // Convert numbers to Arabic currency words (Qatari Riyals)
@@ -584,6 +599,9 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     securityDepositMonthsAr: raw.securityDepositMonthsAr || depositMonthsAr,
     securityDepositAmount: deposit,
     // Only money actually collected. The agreed deposit is not "received" until it is, so no default here.
+    showAdditionalTerms: raw.showAdditionalTerms !== false,
+    depositAlreadyReceived: Boolean(raw.depositAlreadyReceived),
+    depositBalanceDue: Number(raw.depositBalanceDue ?? 0),
     depositReceivedAmount: Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? 0),
     electricityWaterDeposit: utilDeposit,
     electricityWaterDepositWordsEn: raw.electricityWaterDepositWordsEn || numberToEnglishWords(utilDeposit),
@@ -984,14 +1002,14 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
               <div>Contract is made on ${longDateEnHtml(d.contractDate || "")}</div>
               <div>This contract has been made between :</div>
               <div><strong>${d.landlordNameEn}</strong>, P.O.Box: ${d.landlordPoBox}, ${d.landlordAddressEn} (herein after called LANDLORD) and</div>
-              <div><strong>${upperNameKeepTitle(d.tenantNameEn || "")}</strong>, ID No: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? `, P.O. Box: ${d.tenantPoBox}` : ""}, ${d.tenantAddressEn}, Mob : ${d.tenantMobile}.<br/>(herein after called TENANT).</div>
+              <div><strong>${upperNameKeepTitle(d.tenantNameEn || "")}</strong>, ID No: ${d.tenantQid}, Mob : ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? `, Email : ${d.tenantEmail}` : ""}.<br/>(herein after called TENANT).</div>
               <div class="note-text"><strong>(Note: - ${d.occupancyConditionEn})</strong></div>
             </td>
             <td class="col-ar">
               <div>ابرمت هذا العقد بتاريخ ${longDateAr(d.contractDate || "")} م</div>
               <div>تم ابرام هذا العقد بين كلا من:</div>
               <div><strong>${d.landlordNameAr}</strong> ص .ب رقم: ${d.landlordPoBox} ${d.landlordAddressAr} (ويشار اليها فيما يلي بعبارة المؤجر) و</div>
-              <div><strong>${d.tenantNameAr}</strong> بطاقة الشخصية رقم: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? ` ص.ب رقم ${d.tenantPoBox}` : ""} ${d.tenantAddressAr} ، رقم الجوال ${d.tenantMobile} (ويشار اليها فيما يلي بعبارة المستأجر)</div>
+              <div><strong>${d.tenantNameAr}</strong> بطاقة الشخصية رقم: ${d.tenantQid} ، رقم الجوال ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? ` ، البريد الإلكتروني ${d.tenantEmail}` : ""} (ويشار اليها فيما يلي بعبارة المستأجر)</div>
               <div class="note-text"><strong>(ملاحظة : ${d.occupancyConditionAr})</strong></div>
             </td>
           </tr>
@@ -999,10 +1017,10 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
           <!-- Clause 1 (Flat details, meter numbers, and address) -->
           <tr>
             <td class="col-en">
-              <span class="clause-num">1)</span>The LANDLORD hereby leases to the TENANT the premises <strong>${d.bedroomCount || ""} Bedrooms ${d.furnishingStatusEn || ""} Flat No: ${d.propertyUnitNumber || ""}, Electricity No. ${d.electricityNumber || ""}</strong>, Water No. ${d.waterNumber || ""} located at <strong>${d.zoneEn || ""}, ${d.streetNameEn ? `Street Name ${d.streetNameEn} No. ${d.streetNumber || ""}` : `Street No. ${d.streetNumber || ""}`} and Building No.${d.buildingNumber || ""}.</strong>
+              <span class="clause-num">1)</span>The LANDLORD hereby leases to the TENANT the premises <strong>${d.bedroomCount || ""} Bedrooms ${d.furnishingStatusEn || ""} Flat No: ${d.propertyUnitNumber || ""}, Electricity No. ${d.electricityNumber || ""}</strong>, Water No. ${d.waterNumber || ""} located at <strong>Zone ${d.zoneEn || ""}, Street ${d.streetNameEn ? `${d.streetNameEn} ` : ""}${d.streetNumber || ""}, Building ${d.buildingNumber || ""}.</strong>
             </td>
             <td class="col-ar">
-              اجر المؤجر إلى المستأجر شقة ${d.furnishingStatusAr || ""} عدد(<strong>${d.bedroomCountAr || ""}</strong>) غرف النوم. <strong>رقم الشقة: ${d.propertyUnitNumber || ""} رقم الكهرباء: ${d.electricityNumber || ""}</strong> رقم الماء: ${d.waterNumber || ""} يقع في <strong>${d.zoneAr || ""} ، ${d.streetNameAr ? `اسم الشارع ${d.streetNameAr} رقم ${d.streetNumber || ""}` : `شارع رقم ${d.streetNumber || ""}`} ومبنى رقم ${d.buildingNumber || ""}.</strong>
+              اجر المؤجر إلى المستأجر شقة ${d.furnishingStatusAr || ""} عدد(<strong>${d.bedroomCountAr || ""}</strong>) غرف النوم. <strong>رقم الشقة: ${d.propertyUnitNumber || ""} رقم الكهرباء: ${d.electricityNumber || ""}</strong> رقم الماء: ${d.waterNumber || ""} يقع في <strong>منطقة ${d.zoneAr || ""} ، شارع ${d.streetNameAr ? `${d.streetNameAr} ` : ""}رقم ${d.streetNumber || ""} ، مبنى رقم ${d.buildingNumber || ""}.</strong>
             </td>
           </tr>
 
@@ -1029,10 +1047,10 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
           <!-- Clause 4 -->
           <tr>
             <td class="col-en">
-              <span class="clause-num">4)</span> In addition, ${d.securityDepositMonthsEn} rent for security deposit${(d.electricityWaterDeposit || 0) > 0 ? ` and Qr ${d.electricityWaterDeposit}/- for Electricity / water deposit` : ""} to be paid by the Tenant, which are refundable at the end of Tenancy${(d.depositReceivedAmount || 0) > 0 ? ` (received Qr ${d.depositReceivedAmount}/- as deposit)` : ""}.
+              <span class="clause-num">4)</span> In addition, ${d.securityDepositMonthsEn} rent for security deposit${(d.electricityWaterDeposit || 0) > 0 ? ` and Qr ${d.electricityWaterDeposit}/- for Electricity / water deposit` : ""} to be paid by the Tenant, which are refundable at the end of Tenancy${(d.depositReceivedAmount || 0) > 0 ? ` (${d.depositAlreadyReceived ? "already received" : "received"} Qr ${d.depositReceivedAmount}/- as deposit${(d.depositBalanceDue || 0) > 0 ? `; balance to be collected Qr ${d.depositBalanceDue}/-` : ""})` : ""}.
             </td>
             <td class="col-ar">
-              بالإضافة الى مبلغ إيجار ${d.securityDepositMonthsAr} كضمان${(d.electricityWaterDeposit || 0) > 0 ? ` و ${d.electricityWaterDeposit} ريال قطري كتأمين للكهرباء/المياه` : ""} التي يتم دفعها على المستأجر. وهذا المبلغ قابلة للاسترداد في نهاية فترة الايجار${(d.depositReceivedAmount || 0) > 0 ? `(تم استلام ${d.depositReceivedAmount} ريال قطري كوديعة)` : ""}.
+              بالإضافة الى مبلغ إيجار ${d.securityDepositMonthsAr} كضمان${(d.electricityWaterDeposit || 0) > 0 ? ` و ${d.electricityWaterDeposit} ريال قطري كتأمين للكهرباء/المياه` : ""} التي يتم دفعها على المستأجر. وهذا المبلغ قابلة للاسترداد في نهاية فترة الايجار${(d.depositReceivedAmount || 0) > 0 ? `(${d.depositAlreadyReceived ? "تم استلامه مسبقاً" : "تم استلام"} ${d.depositReceivedAmount} ريال قطري كوديعة${(d.depositBalanceDue || 0) > 0 ? `؛ الرصيد المطلوب تحصيله ${d.depositBalanceDue} ريال قطري` : ""})` : ""}.
             </td>
           </tr>
 
@@ -1273,7 +1291,7 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
           </tr>
 
           <!-- Additional terms agreed on the lease record -->
-          ${(d.penaltiesEn || d.maintenanceResponsibilityEn || d.utilityResponsibilityEn || d.parkingDetailsEn || d.specialConditionsEn) ? `
+          ${(d.showAdditionalTerms !== false && (d.penaltiesEn || d.maintenanceResponsibilityEn || d.utilityResponsibilityEn || d.parkingDetailsEn || d.specialConditionsEn)) ? `
           <tr>
             <td class="col-en">
               <strong>Additional Terms Agreed:</strong>
@@ -1285,7 +1303,9 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
             </td>
             <td class="col-ar">
               <strong>شروط إضافية متفق عليها:</strong>
-              <div style="direction:ltr; text-align:left;">See English column / انظر العمود الإنجليزي</div>
+              ${d.maintenanceResponsibilityEn ? `<div>مسؤولية الصيانة: ${responsibilityAr(d.maintenanceResponsibilityEn)}</div>` : ''}
+              ${d.utilityResponsibilityEn ? `<div>مسؤولية المرافق (الكهرباء والماء): ${responsibilityAr(d.utilityResponsibilityEn)}</div>` : ''}
+              ${(d.parkingDetailsEn || d.penaltiesEn || d.specialConditionsEn) ? `<div style="direction:ltr; text-align:left;">See English column / انظر العمود الإنجليزي</div>` : ''}
             </td>
           </tr>` : ''}
 

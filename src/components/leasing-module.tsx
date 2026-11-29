@@ -4293,13 +4293,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   // One collection at a time. A second click (or Enter) while the first is still posting used to save the same
   // PDCs and security deposit again, doubling them in the registers and the ledgers.
   const collectInFlightRef = useRef(false);
+  const [collectSubmitting, setCollectSubmitting] = useState(false);
   async function submitCollect() {
     if (collectInFlightRef.current) return;
     collectInFlightRef.current = true;
+    setCollectSubmitting(true);
     try {
       await submitCollectOnce();
     } finally {
       collectInFlightRef.current = false;
+      setCollectSubmitting(false);
     }
   }
 
@@ -4911,6 +4914,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   }
 
   async function downloadLeaseAgreement(lease: Lease) {
+    // The "Additional Terms" block is optional in the printout. Ask only when the lease actually has such terms.
+    const hasAdditionalTerms = Boolean(lease.penalties || lease.maintenanceResponsibility || lease.utilityResponsibility || lease.parkingDetails || lease.specialConditions);
+    const includeAdditionalTerms = hasAdditionalTerms
+      ? window.confirm("Include the 'Additional Terms Agreed' section in the printed agreement? OK = include, Cancel = leave it out.")
+      : false;
     try {
       const customer = (customers || []).find((c) => c.id === lease.customerId || (c.name && lease.tenantName && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim()));
 
@@ -4944,7 +4952,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         tenantQid: (customer as any)?.qatarId || customer?.qid || (customer as any)?.crNumber || (lease as any).tenantQid || "—",
         tenantMobile: customer?.mobile || customer?.phone || (lease as any).tenantMobile || "—",
         tenantPoBox: customer?.poBox || undefined,
-        tenantAddressEn: customer?.address || `${lease.property} - Unit ${lease.unit}, Doha - Qatar`,
+        tenantEmail: (customer as any)?.email || (lease as any).email || "",
+        tenantAddressEn: customer?.address || "",
         propertyAddressEn: lease.property,
         zoneEn: propObj?.area_zone || (lease as any).zone || lease.property,
         zoneAr: (lease as any).zoneAr || propObj?.area_zone || lease.property,
@@ -4974,6 +4983,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         parkingDetailsEn: lease.parkingDetails,
         specialConditionsEn: lease.specialConditions,
         noticePeriodDays: lease.noticePeriodDays,
+        // Deposit already held on this lease (collected, or carried from the lease it renews): printed from the
+        // system, never retyped. Only the shortfall is shown as still to collect.
+        depositReceivedAmount: (lease as any).depositCollected || (lease as any).previousLeaseId ? Number(lease.securityDeposit) || 0 : 0,
+        depositAlreadyReceived: Boolean((lease as any).previousLeaseId),
+        showAdditionalTerms: includeAdditionalTerms,
       });
     } catch (error) {
       console.error(error);
@@ -6198,15 +6212,29 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     // This reverses the portion of revenue that was NOT earned due to early vacate.
     if (unusedRentRefund > 0) {
       const jvUnusedNo = `JV-UNR-${Date.now().toString().slice(-6)}`;
+      // Book to the unit's own deposit account (e.g. 21500243), never the parent group code 21500.
+      let unusedCreditCode = "21500";
+      let unusedCreditName = "Security Deposit Liability";
+      try {
+        const unitIdForSl = String((leaseForFinance as any).unitId || "");
+        const propIdForSl = String((leaseForFinance as any).propertyId || "");
+        if (unitIdForSl && propIdForSl) {
+          const { data: slRows } = await db.rpc("fin_resolve_unit_sl", {
+            p_unit_id: unitIdForSl, p_property_id: propIdForSl, p_gl_code: "21500", p_unit_name: unitRef,
+          });
+          const row = Array.isArray(slRows) ? slRows[0] : null;
+          if (row?.sl_code) { unusedCreditCode = String(row.sl_code); unusedCreditName = String(row.sl_name || unusedCreditName); }
+        }
+      } catch { /* keep the group code when the unit account cannot be resolved */ }
       addFinanceStoreVoucher({
         voucher_no: jvUnusedNo,
         voucher_type: "Journal Voucher",
         date: settlementDate,
         name: `Unearned Rent Reversal (Unused Days Refund) – ${tenantName} (${unitRef})`,
         debit: "Rental Revenue",
-        debit_code: "41100",
-        credit: "Security Deposit Liability",
-        credit_code: "21500",
+        debit_code: "41100001",
+        credit: unusedCreditName,
+        credit_code: unusedCreditCode,
         amount: unusedRentRefund,
         method: "Journal Adjustment",
         property_name: propName,
@@ -10506,8 +10534,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCollectOpen(false)}>Cancel</Button>
-            <Button onClick={submitCollect}>
-              <Banknote className="mr-2 h-4 w-4" />
+            <Button onClick={submitCollect} disabled={collectSubmitting}>
+              {collectSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Banknote className="mr-2 h-4 w-4" />}
               {collectForm.collectionScope === "deposit_only"
                 ? "Confirm Security Deposit Collection"
                 : collectForm.collectionScope === "rent_only"

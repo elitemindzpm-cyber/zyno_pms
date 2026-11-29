@@ -1,6 +1,6 @@
 import { findUnitByName } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearch } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1278,7 +1278,19 @@ export function PdcManagement() {
   }
 
   // ── Execute Confirmed Action & Persist to DB ────────────────────────────────
+  const actionInFlightRef = useRef(false);
   async function executeConfirmedAction() {
+    if (!pendingActionPdc || !pendingAction) return;
+    // A double-click on Confirm must run the action once, not twice.
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    try {
+      await executeConfirmedActionOnce();
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  }
+  async function executeConfirmedActionOnce() {
     if (!pendingActionPdc || !pendingAction) return;
     const pdc = pendingActionPdc;
     const action = pendingAction;
