@@ -1250,7 +1250,9 @@ router.get('/cash-flow', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view the cash flow' });
-    const CASH = new Set(['10100', '12000', '12000001', '12000002', '12000003', '12000004', '12000005', '12000006', '12001', '12100', '12100001', '12100002']);
+    // Cash and bank accounts by prefix, so per-property sub-accounts (e.g. 121001201) are included.
+    const CASH_PREFIXES = ['10100', '12000', '12001', '12100'];
+    const CASH = { has: (code: unknown) => CASH_PREFIXES.some((p) => String(code).startsWith(p)) };
     const rows = await prisma.$queryRaw<any[]>`
       SELECT v.id AS vid, l.account_code AS code, COALESCE(l.description, v.description) AS description,
              l.debit_amount AS debit, l.credit_amount AS credit
