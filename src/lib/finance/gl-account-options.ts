@@ -19,6 +19,7 @@ export const EXPENSE_GL_OPTIONS: Array<{ value: string; label: string }> = [];
 export const REVENUE_GL_OPTIONS: Array<{ value: string; label: string }> = [];
 
 let loadPromise: Promise<void> | null = null;
+let lastLoadedAt = 0;
 const listeners = new Set<() => void>();
 
 function replace(target: GlAccountOption[], next: GlAccountOption[]) {
@@ -27,6 +28,7 @@ function replace(target: GlAccountOption[], next: GlAccountOption[]) {
 
 export function loadGlAccountOptions(force = false): Promise<void> {
   if (loadPromise && !force) return loadPromise;
+  lastLoadedAt = Date.now();
   loadPromise = (async () => {
     const { data, error } = await db
       .from("fin_coa_accounts")
@@ -87,7 +89,8 @@ export function useGlAccountOptions() {
   useEffect(() => {
     const fn = () => bump((n) => n + 1);
     listeners.add(fn);
-    void loadGlAccountOptions(COMMON_GL_ACCOUNTS.length === 0);
+    // Reload when the list is empty or stale, so accounts created since (new bank accounts, ledgers) appear.
+    void loadGlAccountOptions(COMMON_GL_ACCOUNTS.length === 0 || Date.now() - lastLoadedAt > 20000);
     return () => { listeners.delete(fn); };
   }, []);
   return { common: COMMON_GL_ACCOUNTS, bank: BANK_GL_ACCOUNTS };

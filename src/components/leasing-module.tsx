@@ -6875,7 +6875,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         unitDisposition: completeCheckoutForm.unitDisposition,
         approval: "pending_approval",
       },
-      ...items,
+      ...items.filter((x) => x.leaseId !== lease.id),
     ]);
 
     // Release the vacated unit for a new lease now. The deposit settlement stays open
@@ -7087,7 +7087,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
                         // Check if active reservation exists
                         const isReserved = reservations.some(
-                          r => (r.property?.toLowerCase().trim() === propB || propA === r.property?.toLowerCase().trim()) && r.unit === u.unit && (r.status === "reserved" || r.status === "converted")
+                          r => (r.property?.toLowerCase().trim() === propB || propA === r.property?.toLowerCase().trim()) && r.unit === u.unit && r.status === "reserved"
                         );
                         if (isReserved) return false;
 
@@ -7106,6 +7106,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           const matchLeaseProp = l.property?.toLowerCase().trim() === propB || propA === l.property?.toLowerCase().trim();
                           if (!matchLeaseProp || l.unit !== u.unit) return false;
                           if (l.status === "closed" || l.status === "checkout") return false;
+                          // A lease that has been checked out (move-out recorded) no longer holds the unit.
+                          if ((checkouts || []).some((c) => c.leaseId === l.id) || (l as any).actualVacateDate || (l as any).plannedVacateDate) return false;
                           if (l.endDate) {
                             const end = new Date(l.endDate);
                             return !isNaN(end.getTime()) && end > in60;
@@ -18089,7 +18091,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     checkout.comparisonSummary,
                     <StatusBadge key="status" value={checkout.status} />,
                     <div key="action" className="flex items-center justify-end gap-1.5">
-                      {lease && (
+                      {lease && getUnpresentedPdcsForLease(lease, checkout.moveOutDate, true).matchingPdcs.length > 0 && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -18163,7 +18165,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             <CardContent className="space-y-4 px-4 pb-4">
               <DataTable
                 columns={["Lease", "Deposit Received", "Total Deductions", "Refund Amount", "Approval Status", "Actions"]}
-                rows={settlements.filter(settlement => {
+                rows={settlements.filter((settlement, idx, all) => all.findIndex((x) => x.leaseId === settlement.leaseId) === idx).filter(settlement => {
                   const lease = leases.find((item) => item.id === settlement.leaseId);
                   if (checkoutPropertyFilter !== "all" && lease?.property !== checkoutPropertyFilter) return false;
                   if (checkoutUnitFilter !== "all" && lease?.unit !== checkoutUnitFilter) return false;

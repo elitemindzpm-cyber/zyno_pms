@@ -310,7 +310,7 @@ const PDC_STATUS: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
-export const PDC_GL = { bank: '12000', pdcInHand: '12900', tenantAr: '12413', bounceIncome: '41201' };
+export const PDC_GL = { bank: '12000001', pdcInHand: '12900', tenantAr: '12413', bounceIncome: '41201' };
 const PDC_BOUNCE_CHARGE = Number(process.env.PDC_BOUNCE_CHARGE ?? 50);
 
 const PDC_TRANSITIONS: Record<string, string[]> = {
