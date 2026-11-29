@@ -623,6 +623,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             status: (l.lease_status?.toLowerCase() as LeaseStatus) || "active",
             // Collection progress is saved in leases.collection_status when Collect posts successfully.
             collectionStatus: l.collection_status || null,
+            // Signature details saved by the Signatures workflow.
+            tenantSignedAt: l.tenant_signature_date ? String(l.tenant_signature_date).slice(0, 10) : undefined,
+            landlordSignedAt: l.landlord_signature_date ? String(l.landlord_signature_date).slice(0, 10) : undefined,
+            signedDocument: l.landlord_signed_doc_url || l.tenant_signed_doc_url || undefined,
+            receivedBy: l.signed_by_receiver || undefined,
+            sharedWithTenant: Boolean(l.landlord_signed_doc_url),
             depositCollected: l.collection_status === "deposit_collected" || l.collection_status === "collection_completed",
             rentCollected: l.collection_status === "rent_collected" || l.collection_status === "collection_completed",
             collectionCompleted: l.collection_status === "collection_completed",

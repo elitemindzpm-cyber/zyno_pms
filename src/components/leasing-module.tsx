@@ -4213,6 +4213,43 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setSelectedReservationForRelease(null);
   }
 
+  // Signed lease documents: the chosen files are kept here until the dialog is submitted, then uploaded to the
+  // server and the resulting URL, dates and status are saved on the lease row so they survive a refresh.
+  const signFilesRef = useRef<{ tenant?: File; landlord?: File; agreement?: File }>({});
+
+  async function uploadSignedDoc(file?: File): Promise<string | null> {
+    if (!file) return null;
+    const dataUrl: string = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error("Could not read the selected file"));
+      reader.readAsDataURL(file);
+    });
+    const out = await apiRequest<{ url: string }>("/api/lease-docs", {
+      method: "POST",
+      body: JSON.stringify({ fileName: file.name, dataUrl }),
+    });
+    return out.url;
+  }
+
+  async function persistLeaseSignature(lease: Lease, columns: Record<string, unknown>): Promise<boolean> {
+    const ref = String(lease.id);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ref);
+    const { data: row } = await (isUuid
+      ? db.from("leases").select("id").eq("id", ref).maybeSingle()
+      : db.from("leases").select("id").eq("lease_number", ref).maybeSingle());
+    if (!row?.id) {
+      toast.error("This lease is not saved in the database yet, so the signature could not be stored.");
+      return false;
+    }
+    const { error } = await db.from("leases").update(columns).eq("id", row.id);
+    if (error) {
+      toast.error("Could not save the signature details: " + error.message);
+      return false;
+    }
+    return true;
+  }
+
   function advanceLease(lease: Lease, status: LeaseStatus, patch: Partial<Lease> = {}) {
     const fullPatch: Partial<Lease> = { status, ...patch };
     setLeases((items) => items.map((item) => (item.id === lease.id ? { ...item, ...fullPatch } : item)));
@@ -4226,14 +4263,31 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     });
   }
 
-  function submitTenantSign() {
+  async function submitTenantSign() {
     if (!signatureWorkflowLease) return;
-    advanceLease(signatureWorkflowLease, "tenant_signed_pending_collection", {
+    const lease = signatureWorkflowLease;
+    let url: string | null = null;
+    try {
+      url = await uploadSignedDoc(signFilesRef.current.tenant);
+    } catch (e: any) {
+      toast.error("Upload failed: " + (e?.message || "please try again"));
+      return;
+    }
+    const saved = await persistLeaseSignature(lease, {
+      lease_status: "tenant_signed_pending_collection",
+      tenant_signature_date: tenantSignForm.signedAt || null,
+      signed_by_receiver: tenantSignForm.receivedBy || null,
+      ...(url ? { tenant_signed_doc_url: url } : {}),
+    });
+    if (!saved) return;
+    advanceLease(lease, "tenant_signed_pending_collection", {
       tenantSignedAt: tenantSignForm.signedAt,
-      signedDocument: tenantSignForm.signedDocument || `tenant-signed-${signatureWorkflowLease.id}.pdf`,
+      signedDocument: url || tenantSignForm.signedDocument || `tenant-signed-${lease.id}.pdf`,
       receivedBy: tenantSignForm.receivedBy,
     });
+    signFilesRef.current.tenant = undefined;
     setTenantSignOpen(false);
+    toast.success("Tenant signature saved.");
   }
 
   // One collection at a time. A second click (or Enter) while the first is still posting used to save the same
@@ -4923,11 +4977,30 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
   }
 
-  function submitUploadAgreement() {
+  async function submitUploadAgreement() {
     if (!signatureWorkflowLease) return;
-    advanceLease(signatureWorkflowLease, "fully_signed", {
-      landlordSignedAt: today.toISOString().split("T")[0],
-      signedDocument: uploadAgreementForm.fileName || uploadAgreementForm.file,
+    const lease = signatureWorkflowLease;
+    let url: string | null = null;
+    try {
+      url = await uploadSignedDoc(signFilesRef.current.agreement);
+    } catch (e: any) {
+      toast.error("Upload failed: " + (e?.message || "please try again"));
+      return;
+    }
+    if (!url) {
+      toast.error("Please choose the agreement file to upload.");
+      return;
+    }
+    const signedOn = today.toISOString().split("T")[0];
+    const saved = await persistLeaseSignature(lease, {
+      lease_status: "fully_signed",
+      landlord_signature_date: signedOn,
+      landlord_signed_doc_url: url,
+    });
+    if (!saved) return;
+    advanceLease(lease, "fully_signed", {
+      landlordSignedAt: signedOn,
+      signedDocument: url,
       sharedWithTenant: true,
     });
     recordAudit({
@@ -4938,17 +5011,35 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       status: "fully_signed",
       output: uploadAgreementForm.remarks || "Lease agreement uploaded and recorded.",
     });
+    signFilesRef.current.agreement = undefined;
     setUploadAgreementOpen(false);
+    toast.success("Agreement uploaded and saved.");
   }
 
-  function submitLandlordSign() {
+  async function submitLandlordSign() {
     if (!signatureWorkflowLease) return;
-    advanceLease(signatureWorkflowLease, "fully_signed", {
+    const lease = signatureWorkflowLease;
+    let url: string | null = null;
+    try {
+      url = await uploadSignedDoc(signFilesRef.current.landlord);
+    } catch (e: any) {
+      toast.error("Upload failed: " + (e?.message || "please try again"));
+      return;
+    }
+    const saved = await persistLeaseSignature(lease, {
+      lease_status: "fully_signed",
+      landlord_signature_date: landlordSignForm.signedAt || null,
+      ...(url ? { landlord_signed_doc_url: url } : {}),
+    });
+    if (!saved) return;
+    advanceLease(lease, "fully_signed", {
       landlordSignedAt: landlordSignForm.signedAt,
-      signedDocument: landlordSignForm.signedDocument || `fully-signed-${signatureWorkflowLease.id}.pdf`,
+      signedDocument: url || landlordSignForm.signedDocument || `fully-signed-${lease.id}.pdf`,
       sharedWithTenant: landlordSignForm.sharedWithTenant,
     });
+    signFilesRef.current.landlord = undefined;
     setLandlordSignOpen(false);
+    toast.success("Landlord signature saved.");
   }
 
   async function addVoucher() {
@@ -9649,7 +9740,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-4 text-center">
               <Upload className="mx-auto h-7 w-7 text-primary/60 mb-2" />
               <Field label="Upload Signed Document">
-                <Input type="file" className="cursor-pointer bg-background" onChange={e => setTenantSignForm(f => ({ ...f, signedDocument: e.target.files?.[0]?.name || "" }))} />
+                <Input type="file" className="cursor-pointer bg-background" onChange={e => { signFilesRef.current.tenant = e.target.files?.[0]; setTenantSignForm(f => ({ ...f, signedDocument: e.target.files?.[0]?.name || "" })); }} />
               </Field>
               {tenantSignForm.signedDocument && <p className="text-xs text-primary font-medium mt-1">Selected: {tenantSignForm.signedDocument}</p>}
             </div>
@@ -10489,7 +10580,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-4 text-center">
               <Upload className="mx-auto h-7 w-7 text-primary/60 mb-2" />
               <Field label="Upload Agreement PDF / Document *">
-                <Input type="file" className="cursor-pointer bg-background" onChange={e => setUploadAgreementForm(f => ({ ...f, file: e.target.files?.[0]?.name || "" }))} />
+                <Input type="file" className="cursor-pointer bg-background" onChange={e => { signFilesRef.current.agreement = e.target.files?.[0]; setUploadAgreementForm(f => ({ ...f, file: e.target.files?.[0]?.name || "" })); }} />
               </Field>
               {uploadAgreementForm.file && <p className="text-xs text-primary font-medium mt-1">Selected: {uploadAgreementForm.file}</p>}
             </div>
@@ -10533,7 +10624,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-4 text-center">
               <Upload className="mx-auto h-7 w-7 text-primary/60 mb-2" />
               <Field label="Upload Counter-Signed Document">
-                <Input type="file" className="cursor-pointer bg-background" onChange={e => setLandlordSignForm(f => ({ ...f, signedDocument: e.target.files?.[0]?.name || "" }))} />
+                <Input type="file" className="cursor-pointer bg-background" onChange={e => { signFilesRef.current.landlord = e.target.files?.[0]; setLandlordSignForm(f => ({ ...f, signedDocument: e.target.files?.[0]?.name || "" })); }} />
               </Field>
               {landlordSignForm.signedDocument && <p className="text-xs text-primary font-medium mt-1">Selected: {landlordSignForm.signedDocument}</p>}
             </div>

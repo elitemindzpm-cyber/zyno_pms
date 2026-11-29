@@ -152,3 +152,5 @@ scratch/
 
 # Local DB backups (contain personal data and password hashes)
 backups/
+
+uploads/

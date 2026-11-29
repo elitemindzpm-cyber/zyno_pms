@@ -61,12 +61,14 @@ import { requireSession } from './lib/require-session';
 import { tenantPolicy } from './lib/tenant-policy';
 import paymentsRouter from './routes/payments';
 import documentsRouter from './routes/documents';
+import leaseDocsRouter from './routes/lease-docs';
 import featuresRouter from './routes/features';
 import { startScheduler } from './services/scheduler';
 app.use(requireSession);
 // Tenants may call only the endpoints in tenant-policy.ts; everything else answers 403.
 app.use(tenantPolicy);
 app.use(documentsRouter);
+app.use(leaseDocsRouter);
 app.use('/api/payments', paymentsRouter);
 app.use(featuresRouter);
 
