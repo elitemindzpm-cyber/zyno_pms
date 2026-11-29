@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useAppData } from "@/lib/app-data-context";
 import { useFinanceStore, isPostingPeriodClosed, type ReceivableInvoice } from "@/lib/finance/finance-store";
 import { getDayBasedRentFreeDays, calculateContractPeriodMonthlyRevenue, parseDateFlexible } from "@/lib/finance/revenue-engine";
+import { REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
 
@@ -122,8 +123,6 @@ function getConcessionBillingStatus(
 
   return { isFree: false };
 }
-
-const REVENUE_STREAMS: Array<{ code: string; label: string }> = [];
 
 function formatQarAmount(amount: number): string {
   return amount.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -250,6 +249,9 @@ export function BulkInvoiceDialog({
   }, [units, leases]);
 
   const [selectedProperty, setSelectedProperty] = useState<string>(initialProperty || propertiesList[0] || "");
+  // Revenue stream choices come from the chart of accounts (all 4xxxx revenue ledgers).
+  useGlAccountOptions();
+  const REVENUE_STREAMS = REVENUE_GL_OPTIONS.map((o) => ({ code: o.value, label: o.label }));
   const [propertyStream, setPropertyStream] = useState<string>("");
   const [propertyPricingMode, setPropertyPricingMode] = useState<"lease" | "fixed">("lease");
   const [propertyFixedAmount, setPropertyFixedAmount] = useState<string>("350");
@@ -264,6 +266,14 @@ export function BulkInvoiceDialog({
   const [customerStream, setCustomerStream] = useState<string>("");
   const [customerPricingMode, setCustomerPricingMode] = useState<"lease" | "fixed">("lease");
   const [customerFixedAmount, setCustomerFixedAmount] = useState<string>("500");
+
+  // Default both selectors to the rental revenue ledger (411…) once the chart of accounts has loaded.
+  const defaultStream = (REVENUE_STREAMS.find((s) => s.code.startsWith("411")) || REVENUE_STREAMS[0])?.label || "";
+  useEffect(() => {
+    if (!defaultStream) return;
+    setPropertyStream((v) => v || defaultStream);
+    setCustomerStream((v) => v || defaultStream);
+  }, [defaultStream]);
   const [customerBatchItems, setCustomerBatchItems] = useState<BatchItem[]>([]);
 
   // Batch Result modal
