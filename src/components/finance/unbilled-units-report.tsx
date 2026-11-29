@@ -297,6 +297,8 @@ export function UnbilledUnitsReportSubModule() {
     return Array.from(set).sort();
   }, [units, leases, receivableInvoices]);
 
+  const [periodSearch, setPeriodSearch] = useState("");
+
   // ── Combine All Invoices for the Selected Period ──────────────────────────
   const allSystemInvoices = useMemo(() => {
     const list: ReceivableInvoice[] = [...receivableInvoices];
@@ -842,11 +844,22 @@ export function UnbilledUnitsReportSubModule() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {monthOptions.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
-                        {opt.label} ({opt.ym})
-                      </SelectItem>
-                    ))}
+                    <div className="p-1.5 sticky top-0 bg-popover z-10" onKeyDown={(e) => e.stopPropagation()}>
+                      <Input
+                        autoFocus
+                        placeholder="Search month or year…"
+                        value={periodSearch}
+                        onChange={(e) => setPeriodSearch(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    {monthOptions
+                      .filter((opt) => `${opt.label} ${opt.ym}`.toLowerCase().includes(periodSearch.trim().toLowerCase()))
+                      .map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
+                          {opt.label} ({opt.ym})
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
