@@ -159,7 +159,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
       monthlyRent: String(mRent),
       rental_amount: String(annRent),
       securityDeposit: String(mRent),
-      pdc_count: lease.pdc_count || 12,
+      pdc_count: lease.pdc_count ?? 12,
       paymentFrequency: 'monthly',
     });
     setRenewModalOpen(true);
@@ -177,7 +177,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
       // The monthly rent is what the user typed; the total follows from the new term.
       const annRent = mRent > 0 ? Math.round(mRent * renewMonths * 100) / 100 : (parseFloat(renewForm.rental_amount) || 0);
       const secDep = parseFloat(renewForm.securityDeposit) || mRent;
-      const pdcs = parseInt(String(renewForm.pdc_count), 10) || 12;
+      const pdcsParsed = parseInt(String(renewForm.pdc_count), 10);
+      const pdcs = Number.isNaN(pdcsParsed) ? 12 : Math.max(0, pdcsParsed); // 0 = renewing without PDCs (rent paid by bank transfer)
 
       const newRenewedLease = {
         id: renewForm.newLeaseNumber,
@@ -273,7 +274,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
       has_rent_free: Boolean(lease.has_rent_free || lease.rent_free_period_days),
       rent_free_days: lease.rent_free_period_days || lease.rent_free_days || 30,
       rent_free_position: lease.rent_free_position || 'FIRST_MONTH',
-      pdc_count: lease.pdc_count || lease.number_of_pdc || 12,
+      pdc_count: lease.pdc_count ?? lease.number_of_pdc ?? 12,
     });
     setEditModalOpen(true);
   }
@@ -283,7 +284,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
     const mRent = parseFloat(editForm.monthlyRent) || 0;
     const editMonths = leaseTermMonths(editForm.commencement_date, editForm.expiry_date);
     const annRent = mRent > 0 ? Math.round(mRent * editMonths * 100) / 100 : (parseFloat(editForm.rental_amount) || 0);
-    const pdcCount = parseInt(String(editForm.pdc_count), 10) || 12;
+    const pdcParsed = parseInt(String(editForm.pdc_count), 10);
+    const pdcCount = Number.isNaN(pdcParsed) ? 12 : Math.max(0, pdcParsed); // 0 = no PDCs
 
     // Persist directly to DB leases table (E1: no KV overrides)
     const dbErrors: string[] = [];
@@ -1148,7 +1150,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                       value={editForm.rent_free_days}
                       onChange={e => setEditForm({ ...editForm, rent_free_days: parseInt(e.target.value, 10) || 0 })}
                       className="h-7 text-xs font-mono"
-                      min={1}
+                      min={0}
                       max={90}
                     />
                   </div>
@@ -1168,9 +1170,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                     <Input
                       type="number"
                       value={editForm.pdc_count}
-                      onChange={e => setEditForm({ ...editForm, pdc_count: parseInt(e.target.value, 10) || 12 })}
+                      onChange={e => { const v = parseInt(e.target.value, 10); setEditForm({ ...editForm, pdc_count: Number.isNaN(v) ? 0 : v }); }}
                       className="h-7 text-xs font-mono"
-                      min={1}
+                      min={0}
                       max={24}
                     />
                   </div>
@@ -1308,9 +1310,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                 <Input
                   type="number"
                   value={renewForm.pdc_count}
-                  onChange={e => setRenewForm({ ...renewForm, pdc_count: parseInt(e.target.value, 10) || 12 })}
+                  onChange={e => { const v = parseInt(e.target.value, 10); setRenewForm({ ...renewForm, pdc_count: Number.isNaN(v) ? 0 : v }); }}
                   className="h-8 font-mono"
-                  min={1}
+                  min={0}
                   max={24}
                 />
               </div>
