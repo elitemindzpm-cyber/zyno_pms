@@ -503,7 +503,15 @@ export function CustomerStatementSubModule({
       if (p.leaseId && customerLeases.some(l => l.id === p.leaseId || (l as any).contractNumber === p.leaseId || (l as any).contract_number === p.leaseId)) {
         return true;
       }
-      // 2. Unit match: if the PDC specifies a unit, it MUST match one of this customer's units
+      // A cheque tied to another lease, or to another tenant, belongs to that tenant even if the unit is the same
+      // (a unit is re-let, so earlier tenants' PDCs must not appear on the new tenant's statement).
+      if (p.leaseId) return false;
+      const ownerName = (p.tenantName || p.payerName || (p as any).tenant_name || (p as any).drawer_name || "").trim().toLowerCase();
+      if (ownerName) {
+        const normOwner = ownerName.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").trim();
+        return ownerName === custName || (!!normOwner && normOwner === normCust);
+      }
+      // 2. Unit match (only for cheques with no lease and no tenant recorded)
       const pUnit = (p.unit || p.unitName || (p as any).unit_name || (p as any).unit_ref || "").trim().toLowerCase();
       if (pUnit && pUnit !== "unit" && pUnit !== "—") {
         if (customerUnitsList.some(u => u.trim().toLowerCase() === pUnit)) {
@@ -886,7 +894,7 @@ export function CustomerStatementSubModule({
       const vUnitUpper = (v.unit_ref || "").trim().toUpperCase();
       const matchesCust =
         (vTenant && (vTenant === custNameLower || (currentCustomer.customerId && vTenant.includes(currentCustomer.customerId.toLowerCase())))) ||
-        (vUnitUpper && custUnitsUpper.has(vUnitUpper));
+        (!vTenant && vUnitUpper && custUnitsUpper.has(vUnitUpper));
       if (!matchesCust) return;
 
       const vNameLower = (v.name || "").toLowerCase();
