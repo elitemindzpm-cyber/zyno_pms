@@ -58,11 +58,11 @@ function registerData(row: Record<string, any>, leaseId: string | null, id?: big
   };
   if (id !== undefined && id !== null) data.id = id;
   if (row.deposit_date) data.deposit_date = toDate(row.deposit_date);
-  const customer = strOrNull(row.customer_id);
+  const tenant = strOrNull(row.tenant_id);
   const property = strOrNull(row.property_id);
   const unit = strOrNull(row.unit_id);
   const bank = numericOrNull(row.bank_id);
-  if (customer !== null) data.customer_id = customer;
+  if (tenant !== null) data.tenant_id = tenant;
   if (property !== null) data.property_id = property;
   if (unit !== null) data.unit_id = unit;
   if (bank !== null) data.bank_id = bank;
@@ -78,7 +78,7 @@ export async function insertPdc(row: Record<string, any>) {
   if (!leaseId) {
     // A cheque must belong to a lease. When the caller did not name one, accept it only if the customer + unit
     // identify exactly one live lease; otherwise refuse rather than store a cheque that belongs to nobody.
-    const unitId = strOrNull(row.unit_id), custId = strOrNull(row.customer_id);
+    const unitId = strOrNull(row.unit_id), custId = strOrNull(row.tenant_id);
     const found = unitId && custId
       ? await prisma.leases.findMany({ where: { unit_id: unitId, customer_id: custId, lease_status: { in: ACTIVE_LEASE_STATUSES } }, select: { id: true }, take: 2 })
       : [];
@@ -90,7 +90,7 @@ export async function insertPdc(row: Record<string, any>) {
     // A cheque on a lease always belongs to that lease's customer, property and unit, whatever the caller sent.
     const lease = await prisma.leases.findUnique({ where: { id: leaseId }, select: { customer_id: true, property_id: true, unit_id: true } });
     if (lease) {
-      row = { ...row, customer_id: lease.customer_id ?? row.customer_id, property_id: lease.property_id ?? row.property_id, unit_id: lease.unit_id ?? row.unit_id };
+      row = { ...row, tenant_id: lease.customer_id ?? row.tenant_id, property_id: lease.property_id ?? row.property_id, unit_id: lease.unit_id ?? row.unit_id };
     }
   }
   if (leaseId && row.cheque_number) {
@@ -243,7 +243,7 @@ export async function createLease(input: Record<string, any>) {
       const data = registerData(
         {
           ...row,
-          customer_id: row.customer_id ?? created.customer_id,
+          tenant_id: row.tenant_id ?? created.customer_id,
           property_id: row.property_id ?? created.property_id,
           unit_id: row.unit_id ?? created.unit_id,
         },
