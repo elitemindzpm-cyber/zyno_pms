@@ -197,12 +197,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
 
       // Persist renewal directly to leases & units tables (E1)
       try {
+        // The server creates the renewal and marks the old lease RENEWED in one transaction.
         const isOldUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(renewForm.oldLeaseId);
-        if (isOldUUID) {
-          await db.from('leases').update({ lease_status: 'renewed' }).eq('id', renewForm.oldLeaseId);
-        } else if (renewForm.oldLeaseNumber) {
-          await db.from('leases').update({ lease_status: 'renewed' }).eq('lease_number', renewForm.oldLeaseNumber);
-        }
 
         const { data: uMatch } = await db
           .from('units')
@@ -211,7 +207,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
           .maybeSingle();
 
         if (uMatch?.id) {
-          await db.from('leases').insert({
+          const { error: renewErr } = await db.from('leases').insert({
+            previous_lease_id: isOldUUID ? renewForm.oldLeaseId : undefined,
+            previous_lease_number: isOldUUID ? undefined : renewForm.oldLeaseNumber,
             lease_number: newRenewedLease.lease_number,
             commencement_date: newRenewedLease.commencement_date,
             expiry_date: newRenewedLease.expiry_date,
@@ -223,6 +221,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             unit_id: uMatch.id,
             property_id: uMatch.property_id,
           });
+          if (renewErr) throw new Error(`Renewal was not saved: ${renewErr.message || 'the server refused it'}. The original lease is unchanged.`);
 
           await db.from('units').update({
             contract_no: newRenewedLease.lease_number,
@@ -236,6 +235,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         }
       } catch (dbErr) {
         console.warn('DB lease renewal sync notice:', dbErr);
+        throw dbErr;
       }
 
       window.dispatchEvent(new CustomEvent('pms_data_updated'));

@@ -50,6 +50,9 @@ interface BatchItem {
   concessionNote?: string;
   alreadyBilled?: boolean;
   existingInvoiceNo?: string;
+  /** Set when this lease runs during the billing month (used to combine a renewal with the lease it replaces). */
+  inMonth?: boolean;
+  startDate?: string;
 }
 
 function getConcessionBillingStatus(
@@ -155,6 +158,41 @@ export function extractTargetMonthKey(billingPeriodStr?: string, issueDateStr?: 
     if (/^\d{4}-\d{2}$/.test(clean)) return clean;
   }
   return new Date().toISOString().slice(0, 7);
+}
+
+/**
+ * A unit can have two leases in one month (a renewal starts mid-month, so the old lease covers the first days and
+ * the renewal the rest). The tenant gets one invoice for the unit and month that adds the parts together; the
+ * leases that do not touch the month are dropped so the unit is not listed twice.
+ */
+function combineLeasesPerUnit(items: BatchItem[]): BatchItem[] {
+  const byUnit = new Map<string, BatchItem[]>();
+  for (const it of items) {
+    const k = it.unit.trim().toLowerCase();
+    byUnit.set(k, [...(byUnit.get(k) || []), it]);
+  }
+  const out: BatchItem[] = [];
+  const done = new Set<string>();
+  for (const it of items) {
+    const k = it.unit.trim().toLowerCase();
+    const group = byUnit.get(k) || [it];
+    if (group.length < 2 || group.every((g) => g.leaseId === undefined)) { out.push(it); continue; }
+    if (done.has(k)) continue;
+    done.add(k);
+    const live = group.filter((g) => g.inMonth);
+    if (live.length === 0) { out.push(group[group.length - 1]); continue; }
+    if (live.length === 1) { out.push(live[0]); continue; }
+    // Latest lease first: its tenant, lease number and rent lead the combined row.
+    const sorted = [...live].sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
+    const lead = sorted[0];
+    out.push({
+      ...lead,
+      amount: Math.round(live.reduce((s, g) => s + g.amount, 0) * 100) / 100,
+      selected: live.every((g) => !g.alreadyBilled),
+      concessionNote: `Renewal in month: ${sorted.map((g) => `${g.leaseNumber} ${g.concessionNote || ""}`.trim()).reverse().join(" + ")}`,
+    });
+  }
+  return out;
 }
 
 export function BulkInvoiceDialog({
@@ -353,6 +391,8 @@ export function BulkInvoiceDialog({
       items.push({
         id: `prop-batch-${l.id || idx}`,
         selected: Boolean(proration) && !alreadyBilled,
+        inMonth: Boolean(proration),
+        startDate: l.startDate,
         unit: l.unit,
         tenant: l.tenantName || "Occupied Tenant",
         customerId: l.customerId,
@@ -401,7 +441,7 @@ export function BulkInvoiceDialog({
       }
     });
 
-    setPropertyBatchItems(items);
+    setPropertyBatchItems(combineLeasesPerUnit(items));
   }, [selectedProperty, units, leases, propertyStream, propertyPricingMode, propertyFixedAmount, billingPeriod, issueDate, receivableInvoices, findExistingInvoiceForUnitPeriod]);
 
   // ──────────────────────────────────────────────────────────────────────────

@@ -556,6 +556,13 @@ const initialPdcs: Pdc[] = [];
 const initialVouchers: Voucher[] = [];
 
 
+/** Whole months in a lease term (a 25 Oct - 24 Oct renewal is 12), at least 1. */
+function renewalMonths(start: string, end: string): number {
+  const a = new Date(start), b = new Date(end);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 12;
+  return Math.max(1, Math.round((b.getTime() - a.getTime() + 86400000) / (30.4375 * 86400000)));
+}
+
 function addDays(date: Date, days: number) {
   const next = new Date(date);
   next.setDate(next.getDate() + days);
@@ -5475,14 +5482,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     void (async () => {
       try {
         const isOldUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(oldLease.id);
-        const oldFilter = isOldUUID
-          ? `id.eq.${oldLease.id},lease_number.eq.${oldLease.id},lease_number.eq.${oldLease.contractNumber || ''}`
-          : `lease_number.eq.${oldLease.id},lease_number.eq.${oldLease.contractNumber || ''}`;
-
-        await db
-          .from("leases")
-          .update({ lease_status: "renewed" })
-          .or(oldFilter);
+        // The server creates the renewal and marks the old lease RENEWED in one transaction; nothing is
+        // changed on the old lease here, so a refused renewal leaves it untouched.
 
         const uRow = await findUnitByName(oldLease.unit, { propertyName: oldLease.property });
 
@@ -5490,7 +5491,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           lease_number: contractNo,
           commencement_date: newStartDate,
           expiry_date: newEndDate,
-          rental_amount: agreedRent * 12,
+          rental_amount: agreedRent * renewalMonths(newStartDate, newEndDate),
+          lease_period_months: renewalMonths(newStartDate, newEndDate),
           lease_status: "ACTIVE",
           security_deposit: newSecurityDeposit,
           number_of_pdc: data.pdcs.length,
@@ -5499,11 +5501,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           grace_period_days: data.gracePeriodDays || 5,
           notice_period_days: data.noticePeriodDays || 60,
           previous_lease_id: isOldUUID ? oldLease.id : undefined,
+          previous_lease_number: isOldUUID ? undefined : (oldLease.contractNumber || oldLease.id),
           unit_id: uRow?.id || undefined,
           property_id: uRow?.property_id || undefined,
           customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
         };
-        await db.from("leases").insert(leasePayload);
+        const { error: renewErr } = await db.from("leases").insert(leasePayload);
+        if (renewErr) throw renewErr;
 
         if (uRow?.id) {
           await db.from("units").update({
@@ -5519,7 +5523,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("pms_data_updated"));
         }
-      } catch (dbErr) {
+      } catch (dbErr: any) {
+        // The renewal was not saved: undo it on screen and say so, instead of leaving a lease that exists only here.
+        setLeases((items) => items.filter((item) => item.id !== renewedId).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+        toast.error(`Renewal was not saved: ${dbErr?.message || "the server refused it"}. The original lease is unchanged.`);
         console.warn("Database lease renewal persistence notice:", dbErr);
       }
     })();
@@ -5758,11 +5765,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       void (async () => {
         try {
           const isOldUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(oldLease.id);
-          const oldFilter = isOldUUID
-            ? `id.eq.${oldLease.id},lease_number.eq.${oldLease.id},lease_number.eq.${oldLease.contractNumber || ''}`
-            : `lease_number.eq.${oldLease.id},lease_number.eq.${oldLease.contractNumber || ''}`;
-
-          await db.from("leases").update({ lease_status: "renewed" }).or(oldFilter);
+          // The server creates the renewal and marks the old lease RENEWED in one transaction.
 
           const uRow = await findUnitByName(oldLease.unit, { propertyName: oldLease.property });
 
@@ -5770,7 +5773,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             lease_number: contractNo,
             commencement_date: newStartDate,
             expiry_date: newEndDate,
-            rental_amount: agreedRent * 12,
+            rental_amount: agreedRent * renewalMonths(newStartDate, newEndDate),
+            lease_period_months: renewalMonths(newStartDate, newEndDate),
             lease_status: "ACTIVE",
             security_deposit: newSecurityDeposit,
             number_of_pdc: pdcCount,
@@ -5779,11 +5783,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             grace_period_days: Number(renewalResponseForm.gracePeriodDays) || 5,
             notice_period_days: Number(renewalResponseForm.noticePeriodDays) || 60,
             previous_lease_id: isOldUUID ? oldLease.id : undefined,
+            previous_lease_number: isOldUUID ? undefined : (oldLease.contractNumber || oldLease.id),
             unit_id: uRow?.id || undefined,
             property_id: uRow?.property_id || undefined,
             customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
           };
-          await db.from("leases").insert(leasePayload);
+          const { error: renewErr } = await db.from("leases").insert(leasePayload);
+          if (renewErr) throw renewErr;
 
           if (uRow?.id) {
             await db.from("units").update({
@@ -5800,7 +5806,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("pms_data_updated"));
           }
-        } catch (dbErr) {
+        } catch (dbErr: any) {
+          setLeases((items) => items.filter((item) => item.id !== renewed!.id).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+          toast.error(`Renewal was not saved: ${dbErr?.message || "the server refused it"}. The original lease is unchanged.`);
           console.warn("Database lease renewal persistence notice:", dbErr);
         }
       })();

@@ -609,8 +609,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             tenantName: canonicalName(l.customers?.full_name || l.tenant_name || "Tenant"),
             startDate: startDate,
             endDate: endDate,
+            // The rent on a lease is for its whole term, so the monthly rent is that amount over the lease period
+            // (the lease list, revenue recognition and the portal already work this way). Dividing by 12 gave half
+            // the rent for a 6-month lease, and every invoice built from it was wrong.
             monthlyRent: Number(l.rental_amount || 0) > 0
-              ? Math.round((Number(l.rental_amount) / 12) * 100) / 100
+              ? Math.round((Number(l.rental_amount) / (Number(l.lease_period_months) > 0
+                  ? Number(l.lease_period_months)
+                  : Math.max(1, Math.round((new Date(l.expiry_date).getTime() - new Date(l.commencement_date).getTime()) / (30.4375 * 86400000))) || 12)) * 100) / 100
               : 0,
             securityDeposit: Number(l.security_deposit || 0),
             pdcCount: Number(l.number_of_pdc) || defaultPdcCount(l.lease_period_months, l.payment_frequency),

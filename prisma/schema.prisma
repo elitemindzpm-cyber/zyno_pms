@@ -12,6 +12,8 @@ model amenities {
   label              String               @db.Text
   icon               String?              @db.VarChar(255)
   property_amenities property_amenities[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_amenities_tenant")
 }
 
 model assets {
@@ -69,6 +71,8 @@ model assets {
   @@index([assigned_property_id], map: "assets_assigned_property_id_fkey")
   @@index([assigned_unit_id], map: "assets_assigned_unit_id_fkey")
   @@index([department_id], map: "assets_department_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_assets_tenant")
 }
 
 model bookings {
@@ -88,6 +92,8 @@ model bookings {
 
   @@index([guest_id], map: "bookings_guest_id_fkey")
   @@index([property_id], map: "bookings_property_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_bookings_tenant")
 }
 
 model coa_classes {
@@ -108,6 +114,8 @@ model coa_classes {
 
   @@index([group_id], map: "coa_classes_group_id_fkey")
   @@index([type_id], map: "coa_classes_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_coa_classes_tenant")
 }
 
 model coa_gl {
@@ -145,6 +153,8 @@ model coa_gl {
   @@index([class_id], map: "coa_gl_class_id_fkey")
   @@index([group_id], map: "coa_gl_group_id_fkey")
   @@index([type_id], map: "coa_gl_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_coa_gl_tenant")
 }
 
 model coa_groups {
@@ -162,6 +172,8 @@ model coa_groups {
   coa_sl      coa_sl[]
 
   @@index([type_id], map: "coa_groups_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_coa_groups_tenant")
 }
 
 model coa_sl {
@@ -205,6 +217,8 @@ model coa_sl {
   @@index([gl_id], map: "coa_sl_gl_id_fkey")
   @@index([group_id], map: "coa_sl_group_id_fkey")
   @@index([type_id], map: "coa_sl_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_coa_sl_tenant")
 }
 
 model coa_types {
@@ -220,6 +234,8 @@ model coa_types {
   coa_gl         coa_gl[]
   coa_groups     coa_groups[]
   coa_sl         coa_sl[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_coa_types_tenant")
 }
 
 model collection_receipts {
@@ -248,6 +264,8 @@ model collection_receipts {
   other_collection_receipts collection_receipts[] @relation("collection_receiptsTocollection_receipts")
 
   @@index([original_receipt_id], map: "collection_receipts_original_receipt_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_collection_receipts_tenant")
 }
 
 model customers {
@@ -315,6 +333,8 @@ model customers {
   leases                    leases[]
 
   @@index([verified_by], map: "customers_verified_by_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_customers_tenant")
 }
 
 model departments {
@@ -341,6 +361,8 @@ model departments {
 
   @@index([business_unit_id], map: "departments_business_unit_id_fkey")
   @@index([company_id], map: "departments_company_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_departments_tenant")
 }
 
 model designations {
@@ -361,6 +383,8 @@ model designations {
 
   @@index([department_id], map: "designations_department_id_fkey")
   @@index([grade_id], map: "designations_grade_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_designations_tenant")
 }
 
 model employees {
@@ -486,6 +510,8 @@ model employees {
   @@index([hr_manager_id], map: "employees_hr_manager_id_fkey")
   @@index([reporting_manager_id], map: "employees_reporting_manager_id_fkey")
   @@index([sub_department_id], map: "employees_sub_department_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_employees_tenant")
 }
 
 model erp_chart_of_accounts {
@@ -509,6 +535,8 @@ model erp_chart_of_accounts {
   erp_journal_entries         erp_journal_entries[]
 
   @@index([gl_code], map: "erp_coa_gl_code_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_erp_chart_of_accounts_tenant")
 }
 
 model erp_chart_of_accounts_backup_20260823 {
@@ -527,6 +555,8 @@ model erp_chart_of_accounts_backup_20260823 {
   gl_name    String?   @db.Text
   sl_code    String?   @db.Text
   sl_name    String?   @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_erp_chart_of_accounts_backup_20260823_tenant")
 }
 
 model erp_journal_entries {
@@ -554,6 +584,8 @@ model erp_journal_entries {
   @@index([lease_id], map: "idx_erp_journal_entries_lease")
   @@index([property_id], map: "idx_erp_journal_entries_property")
   @@index([unit_id], map: "idx_erp_journal_entries_unit")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_erp_journal_entries_tenant")
 }
 
 model erp_vouchers {
@@ -576,6 +608,8 @@ model erp_vouchers {
   @@index([accounting_event_id], map: "idx_erp_vouchers_accounting_event")
   @@index([posting_status], map: "idx_erp_vouchers_posting_status")
   @@index([source_type, source_id], map: "idx_erp_vouchers_source")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_erp_vouchers_tenant")
 }
 
 model fin_account_mappings {
@@ -598,6 +632,8 @@ model fin_account_mappings {
   @@unique([mapping_key, is_active], map: "ux_fin_account_mappings_global")
   @@unique([mapping_key, property_id, is_active], map: "ux_fin_account_mappings_property")
   @@unique([mapping_key, unit_id, is_active], map: "ux_fin_account_mappings_unit")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_account_mappings_tenant")
 }
 
 model fin_accounting_event_lines {
@@ -688,6 +724,8 @@ model fin_bank_accounts {
   fin_banks       fin_banks? @relation(fields: [bank_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([bank_id], map: "fin_bank_accounts_bank_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_bank_accounts_tenant")
 }
 
 model fin_bank_reconciliations {
@@ -697,6 +735,8 @@ model fin_bank_reconciliations {
   statement_balance Decimal? @default(0.0000) @db.Decimal(18, 4)
   book_balance      Decimal? @default(0.0000) @db.Decimal(18, 4)
   status            String?  @default("Pending") @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_bank_reconciliations_tenant")
 }
 
 model fin_banks {
@@ -706,6 +746,8 @@ model fin_banks {
   swift_code        String?             @db.Text
   status            String              @default("Active") @db.VarChar(20)
   fin_bank_accounts fin_bank_accounts[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_banks_tenant")
 }
 
 model fin_coa_accounts {
@@ -735,6 +777,8 @@ model fin_coa_accounts {
   @@index([account_type], map: "idx_fin_coa_accounts_type")
   @@index([account_level], map: "idx_fin_coa_level")
   @@index([parent_account_id], map: "idx_fin_coa_parent")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_coa_accounts_tenant")
 }
 
 model fin_contracts {
@@ -747,6 +791,8 @@ model fin_contracts {
   start_date      DateTime @db.Date
   end_date        DateTime @db.Date
   status          String?  @default("Active") @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_contracts_tenant")
 }
 
 model fin_cost_centers {
@@ -757,6 +803,8 @@ model fin_cost_centers {
   proc_purchase_orders   proc_purchase_orders[]
   proc_purchase_requests proc_purchase_requests[]
   proc_rfx               proc_rfx[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_cost_centers_tenant")
 }
 
 model fin_customers {
@@ -767,6 +815,8 @@ model fin_customers {
   email        String?  @db.VarChar(255)
   phone        String?  @db.VarChar(255)
   credit_limit Decimal? @default(0.0000) @db.Decimal(18, 4)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_customers_tenant")
 }
 
 model fin_deposits {
@@ -790,6 +840,8 @@ model fin_financial_years {
   start_date DateTime @db.Date
   end_date   DateTime @db.Date
   status     String   @default("Active") @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_financial_years_tenant")
 }
 
 model fin_legal_receivables {
@@ -841,6 +893,8 @@ model fin_payroll_syncs {
   total_amount   Decimal? @db.Decimal(18, 4)
   error_details  String?  @db.Text
   created_at     DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_payroll_syncs_tenant")
 }
 
 model fin_pdc_register {
@@ -874,6 +928,8 @@ model fin_posting_periods {
   year        String @db.Text
   month       Int
   status      String @default("Open") @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_posting_periods_tenant")
 }
 
 model fin_regions {
@@ -881,6 +937,8 @@ model fin_regions {
   code     String  @unique @db.VarChar(255)
   name     String  @db.VarChar(255)
   currency String? @default("QAR") @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_regions_tenant")
 }
 
 model fin_transaction_account_rules {
@@ -899,6 +957,8 @@ model fin_transaction_account_rules {
 
   @@unique([transaction_type, payment_method, deposit_type, pdc_type, is_active], map: "fin_transaction_account_rules_active_uniq")
   @@unique([transaction_type, payment_method, deposit_type, pdc_type], map: "fin_txn_rules_uq")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_transaction_account_rules_tenant")
 }
 
 model fin_unit_sl_accounts {
@@ -919,6 +979,8 @@ model fin_unit_sl_accounts {
   @@index([gl_code], map: "idx_fin_unit_sl_gl")
   @@index([property_id], map: "idx_fin_unit_sl_property")
   @@index([unit_id], map: "idx_fin_unit_sl_unit")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_unit_sl_accounts_tenant")
 }
 
 model fin_vendors {
@@ -951,6 +1013,8 @@ model fin_vendors {
   proc_rfx_vendors     proc_rfx_vendors[]
   proc_shipments       proc_shipments[]
   proc_vendor_quotes   proc_vendor_quotes[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_vendors_tenant")
 }
 
 model fin_voucher_lines {
@@ -1013,6 +1077,8 @@ model fin_vouchers {
 
   @@index([source_type, source_id], map: "idx_fin_vouchers_source")
   @@index([approval_status], map: "idx_fin_vouchers_approval_status")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_vouchers_tenant")
 }
 
 model fixed_assets {
@@ -1029,6 +1095,8 @@ model fixed_assets {
   status            String    @default("active") @db.VarChar(255)
   created_at        DateTime  @default(now()) @db.DateTime(6)
   updated_at        DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fixed_assets_tenant")
 }
 
 model hrms_announcements {
@@ -1045,6 +1113,8 @@ model hrms_announcements {
 
   @@index([posted_by], map: "hrms_announcements_posted_by_fkey")
   @@index([target_department_id], map: "hrms_announcements_target_department_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_announcements_tenant")
 }
 
 model hrms_appraisal_cycles {
@@ -1056,6 +1126,8 @@ model hrms_appraisal_cycles {
   status                   String?                    @default("Active") @db.VarChar(255)
   created_at               DateTime?                  @default(now()) @db.DateTime(6)
   hrms_employee_appraisals hrms_employee_appraisals[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_appraisal_cycles_tenant")
 }
 
 model hrms_asset_allocations {
@@ -1075,6 +1147,8 @@ model hrms_asset_allocations {
 
   @@index([asset_id], map: "hrms_asset_allocations_asset_id_fkey")
   @@index([employee_id], map: "hrms_asset_allocations_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_asset_allocations_tenant")
 }
 
 model hrms_attendance_daily {
@@ -1099,6 +1173,8 @@ model hrms_attendance_daily {
 
   @@unique([employee_id, attendance_date])
   @@index([shift_id], map: "hrms_attendance_daily_shift_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_attendance_daily_tenant")
 }
 
 model hrms_attendance_raw_events {
@@ -1114,6 +1190,8 @@ model hrms_attendance_raw_events {
   employees      employees? @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([employee_id], map: "hrms_attendance_raw_events_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_attendance_raw_events_tenant")
 }
 
 model hrms_attendance_regularizations {
@@ -1132,6 +1210,8 @@ model hrms_attendance_regularizations {
 
   @@index([employee_id], map: "hrms_attendance_regularizations_employee_id_fkey")
   @@index([reviewed_by], map: "hrms_attendance_regularizations_reviewed_by_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_attendance_regularizations_tenant")
 }
 
 model hrms_branches {
@@ -1150,6 +1230,8 @@ model hrms_branches {
   hrms_companies hrms_companies? @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([company_id], map: "hrms_branches_company_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_branches_tenant")
 }
 
 model hrms_business_units {
@@ -1166,6 +1248,8 @@ model hrms_business_units {
   hrms_companies   hrms_companies? @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([company_id], map: "hrms_business_units_company_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_business_units_tenant")
 }
 
 model hrms_companies {
@@ -1191,6 +1275,8 @@ model hrms_companies {
   hrms_entities        hrms_entities[]
   hrms_payroll_cycles  hrms_payroll_cycles[]
   hrms_shifts          hrms_shifts[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_companies_tenant")
 }
 
 model hrms_employee_appraisals {
@@ -1214,6 +1300,8 @@ model hrms_employee_appraisals {
   @@unique([appraisal_cycle_id, employee_id])
   @@index([employee_id], map: "hrms_employee_appraisals_employee_id_fkey")
   @@index([manager_id], map: "hrms_employee_appraisals_manager_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_appraisals_tenant")
 }
 
 model hrms_employee_documents {
@@ -1230,6 +1318,8 @@ model hrms_employee_documents {
   employees           employees? @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([employee_id], map: "hrms_employee_documents_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_documents_tenant")
 }
 
 model hrms_employee_fines {
@@ -1246,6 +1336,8 @@ model hrms_employee_fines {
 
   @@index([deducted_in_payroll_id], map: "hrms_employee_fines_deducted_in_payroll_id_fkey")
   @@index([employee_id], map: "hrms_employee_fines_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_fines_tenant")
 }
 
 model hrms_employee_loans {
@@ -1262,6 +1354,8 @@ model hrms_employee_loans {
   employees         employees? @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([employee_id], map: "hrms_employee_loans_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_loans_tenant")
 }
 
 model hrms_employee_salaries {
@@ -1281,6 +1375,8 @@ model hrms_employee_salaries {
   employees           employees? @relation(fields: [employee_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([employee_id], map: "hrms_employee_salaries_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_salaries_tenant")
 }
 
 model hrms_employee_transfers {
@@ -1300,6 +1396,8 @@ model hrms_employee_transfers {
 
   @@index([approved_by], map: "hrms_employee_transfers_approved_by_fkey")
   @@index([employee_id], map: "hrms_employee_transfers_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_employee_transfers_tenant")
 }
 
 model hrms_entities {
@@ -1314,6 +1412,8 @@ model hrms_entities {
   hrms_companies hrms_companies? @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([company_id, code])
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_entities_tenant")
 }
 
 model hrms_exit_clearances {
@@ -1333,6 +1433,8 @@ model hrms_exit_clearances {
   @@index([cleared_by], map: "hrms_exit_clearances_cleared_by_fkey")
   @@index([employee_id], map: "hrms_exit_clearances_employee_id_fkey")
   @@index([resignation_id], map: "hrms_exit_clearances_resignation_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_exit_clearances_tenant")
 }
 
 model hrms_expense_claims {
@@ -1355,6 +1457,8 @@ model hrms_expense_claims {
   @@index([approved_by], map: "hrms_expense_claims_approved_by_fkey")
   @@index([employee_id], map: "hrms_expense_claims_employee_id_fkey")
   @@index([expense_type_id], map: "hrms_expense_claims_expense_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_expense_claims_tenant")
 }
 
 model hrms_expense_types {
@@ -1364,6 +1468,8 @@ model hrms_expense_types {
   is_active           Boolean?              @default(true)
   created_at          DateTime?             @default(now()) @db.DateTime(6)
   hrms_expense_claims hrms_expense_claims[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_expense_types_tenant")
 }
 
 model hrms_fnf_settlements {
@@ -1395,6 +1501,8 @@ model hrms_fnf_settlements {
   @@index([approved_by], map: "hrms_fnf_settlements_approved_by_fkey")
   @@index([employee_id], map: "hrms_fnf_settlements_employee_id_fkey")
   @@index([resignation_id], map: "hrms_fnf_settlements_resignation_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_fnf_settlements_tenant")
 }
 
 model hrms_grades {
@@ -1410,6 +1518,8 @@ model hrms_grades {
   updated_at   DateTime?      @default(now()) @db.DateTime(6)
   designations designations[]
   employees    employees[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_grades_tenant")
 }
 
 model hrms_helpdesk_tickets {
@@ -1430,6 +1540,8 @@ model hrms_helpdesk_tickets {
 
   @@index([assigned_to], map: "hrms_helpdesk_tickets_assigned_to_fkey")
   @@index([employee_id], map: "hrms_helpdesk_tickets_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_helpdesk_tickets_tenant")
 }
 
 model hrms_kpa_templates {
@@ -1447,6 +1559,8 @@ model hrms_kpa_templates {
 
   @@index([department_id], map: "hrms_kpa_templates_department_id_fkey")
   @@index([designation_id], map: "hrms_kpa_templates_designation_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_kpa_templates_tenant")
 }
 
 model hrms_leave_applications {
@@ -1469,6 +1583,8 @@ model hrms_leave_applications {
   @@index([employee_id], map: "hrms_leave_applications_employee_id_fkey")
   @@index([leave_type_id], map: "hrms_leave_applications_leave_type_id_fkey")
   @@index([reviewed_by], map: "hrms_leave_applications_reviewed_by_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_leave_applications_tenant")
 }
 
 model hrms_leave_balances {
@@ -1487,6 +1603,8 @@ model hrms_leave_balances {
 
   @@unique([employee_id, leave_type_id, year])
   @@index([leave_type_id], map: "hrms_leave_balances_leave_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_leave_balances_tenant")
 }
 
 model hrms_leave_encashments {
@@ -1502,6 +1620,8 @@ model hrms_leave_encashments {
 
   @@index([employee_id], map: "hrms_leave_encashments_employee_id_fkey")
   @@index([leave_type_id], map: "hrms_leave_encashments_leave_type_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_leave_encashments_tenant")
 }
 
 model hrms_leave_types {
@@ -1517,6 +1637,8 @@ model hrms_leave_types {
   hrms_leave_applications hrms_leave_applications[]
   hrms_leave_balances     hrms_leave_balances[]
   hrms_leave_encashments  hrms_leave_encashments[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_leave_types_tenant")
 }
 
 model hrms_overtime_requests {
@@ -1533,6 +1655,8 @@ model hrms_overtime_requests {
 
   @@index([approved_by], map: "hrms_overtime_requests_approved_by_fkey")
   @@index([employee_id], map: "hrms_overtime_requests_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_overtime_requests_tenant")
 }
 
 model hrms_payroll_cycles {
@@ -1559,6 +1683,8 @@ model hrms_payroll_cycles {
 
   @@unique([company_id, cycle_month, cycle_year])
   @@index([approved_by], map: "hrms_payroll_cycles_approved_by_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_payroll_cycles_tenant")
 }
 
 model hrms_payroll_payslips {
@@ -1589,6 +1715,8 @@ model hrms_payroll_payslips {
 
   @@index([employee_id], map: "hrms_payroll_payslips_employee_id_fkey")
   @@index([payroll_cycle_id], map: "hrms_payroll_payslips_payroll_cycle_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_payroll_payslips_tenant")
 }
 
 model hrms_resignations {
@@ -1610,6 +1738,8 @@ model hrms_resignations {
 
   @@index([accepted_by], map: "hrms_resignations_accepted_by_fkey")
   @@index([employee_id], map: "hrms_resignations_employee_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_resignations_tenant")
 }
 
 model hrms_salary_components {
@@ -1623,6 +1753,8 @@ model hrms_salary_components {
   default_amount   Decimal?  @default(0.0000) @db.Decimal(18, 4)
   is_active        Boolean?  @default(true)
   created_at       DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_salary_components_tenant")
 }
 
 model hrms_salary_structures {
@@ -1631,6 +1763,8 @@ model hrms_salary_structures {
   description String?   @db.Text
   is_active   Boolean?  @default(true)
   created_at  DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_salary_structures_tenant")
 }
 
 model hrms_shift_allocations {
@@ -1646,6 +1780,8 @@ model hrms_shift_allocations {
 
   @@index([employee_id], map: "hrms_shift_allocations_employee_id_fkey")
   @@index([shift_id], map: "hrms_shift_allocations_shift_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_shift_allocations_tenant")
 }
 
 model hrms_shifts {
@@ -1665,6 +1801,8 @@ model hrms_shifts {
   hrms_companies         hrms_companies?          @relation(fields: [company_id], references: [id], onUpdate: Restrict)
 
   @@index([company_id], map: "hrms_shifts_company_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_shifts_tenant")
 }
 
 model hrms_sub_departments {
@@ -1679,6 +1817,8 @@ model hrms_sub_departments {
   departments   departments? @relation(fields: [department_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([department_id], map: "hrms_sub_departments_department_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_sub_departments_tenant")
 }
 
 model inspection_reports {
@@ -1704,6 +1844,8 @@ model inspection_reports {
   leases_leases_check_out_report_idToinspection_reports leases[]  @relation("leases_check_out_report_idToinspection_reports")
 
   @@index([lease_id], map: "inspection_reports_lease_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_inspection_reports_tenant")
 }
 
 model inventory_parts {
@@ -1714,6 +1856,8 @@ model inventory_parts {
   unit_cost        Decimal?         @db.Decimal(18, 4)
   created_at       DateTime         @default(now()) @db.DateTime(6)
   material_usage   material_usage[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_inventory_parts_tenant")
 }
 
 model key_handovers {
@@ -1732,6 +1876,8 @@ model key_handovers {
 
   @@index([lease_id], map: "key_handovers_lease_id_fkey")
   @@index([staff_id], map: "key_handovers_staff_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_key_handovers_tenant")
 }
 
 model leases {
@@ -1791,6 +1937,8 @@ model leases {
   @@index([customer_id], map: "leases_customer_id_fkey")
   @@index([previous_lease_id], map: "leases_previous_lease_id_fkey")
   @@index([property_id], map: "leases_property_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_leases_tenant")
 }
 
 model material_usage {
@@ -1803,32 +1951,44 @@ model material_usage {
   inventory_parts inventory_parts? @relation(fields: [part_id], references: [id], onUpdate: Restrict)
 
   @@index([part_id], map: "material_usage_part_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_material_usage_tenant")
 }
 
 model modules {
   id               String             @id @db.VarChar(255)
   role_permissions role_permissions[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_modules_tenant")
 }
 
 model mst_asset_categories {
   id                      Int                       @id @default(autoincrement())
   name                    String                    @unique @db.VarChar(255)
   mst_asset_subcategories mst_asset_subcategories[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_asset_categories_tenant")
 }
 
 model mst_asset_conditions {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_asset_conditions_tenant")
 }
 
 model mst_asset_ownership_types {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_asset_ownership_types_tenant")
 }
 
 model mst_asset_statuses {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_asset_statuses_tenant")
 }
 
 model mst_asset_subcategories {
@@ -1839,26 +1999,36 @@ model mst_asset_subcategories {
 
   @@unique([name, category_id])
   @@index([category_id], map: "mst_asset_subcategories_category_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_asset_subcategories_tenant")
 }
 
 model mst_departments {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_departments_tenant")
 }
 
 model mst_designations {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_designations_tenant")
 }
 
 model mst_employee_statuses {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_employee_statuses_tenant")
 }
 
 model mst_employment_types {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_employment_types_tenant")
 }
 
 model mst_facilities {
@@ -1867,32 +2037,44 @@ model mst_facilities {
   capacity   Int       @default(1)
   paid       Boolean   @default(false)
   created_at DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_facilities_tenant")
 }
 
 model mst_furnishing {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_furnishing_tenant")
 }
 
 model mst_genders {
   id         Int    @id @default(autoincrement())
   name       String @unique @db.VarChar(255)
   sort_order Int?   @default(0)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_genders_tenant")
 }
 
 model mst_lease_statuses {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_lease_statuses_tenant")
 }
 
 model mst_maintenance_responsibilities {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_maintenance_responsibilities_tenant")
 }
 
 model mst_ownership_types {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_ownership_types_tenant")
 }
 
 model mst_payment_modes {
@@ -1900,32 +2082,44 @@ model mst_payment_modes {
   code       String    @unique @db.VarChar(255)
   name       String    @db.VarChar(255)
   created_at DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_payment_modes_tenant")
 }
 
 model mst_property_categories {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_property_categories_tenant")
 }
 
 model mst_property_codes {
   id             Int              @id @default(autoincrement())
   code           String           @unique @db.VarChar(255)
   mst_unit_codes mst_unit_codes[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_property_codes_tenant")
 }
 
 model mst_property_types {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_property_types_tenant")
 }
 
 model mst_rent_frequencies {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_rent_frequencies_tenant")
 }
 
 model mst_security_deposit_types {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_security_deposit_types_tenant")
 }
 
 model mst_ticket_categories {
@@ -1934,6 +2128,8 @@ model mst_ticket_categories {
   sla_hours  Int       @default(24)
   priority   String    @default("medium") @db.Text
   created_at DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_ticket_categories_tenant")
 }
 
 model mst_unit_codes {
@@ -1944,26 +2140,36 @@ model mst_unit_codes {
 
   @@unique([code, property_code_id])
   @@index([property_code_id], map: "mst_unit_codes_property_code_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_unit_codes_tenant")
 }
 
 model mst_unit_usages {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_unit_usages_tenant")
 }
 
 model mst_vat_treatments {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_vat_treatments_tenant")
 }
 
 model mst_view_types {
   id    String  @id @db.VarChar(255)
   label String? @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_view_types_tenant")
 }
 
 model mst_work_locations {
   id   Int    @id @default(autoincrement())
   name String @unique @db.VarChar(255)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_mst_work_locations_tenant")
 }
 
 model pdcs {
@@ -1987,6 +2193,8 @@ model pdcs {
   rent_to_date     String?   @db.Text
   sl_no            Int?
   status_pdc       String?   @default("In Hand") @db.Text
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_pdcs_tenant")
 }
 
 model platform_subscription_plans {
@@ -2007,6 +2215,8 @@ model platform_subscription_plans {
   display_order     Int      @default(1)
   created_at        DateTime @default(now()) @db.DateTime(6)
   updated_at        DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_platform_subscription_plans_tenant")
 }
 
 model pricing_rules {
@@ -2022,6 +2232,8 @@ model pricing_rules {
   units           units?    @relation(fields: [unit_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([unit_id], map: "pricing_rules_unit_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_pricing_rules_tenant")
 }
 
 model proc_customs_clearances {
@@ -2043,6 +2255,8 @@ model proc_customs_clearances {
 
   @@index([shipment_id], map: "idx_proc_customs_shipment")
   @@index([cha_id], map: "proc_customs_cha_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_customs_clearances_tenant")
 }
 
 model proc_document_sequences {
@@ -2055,6 +2269,8 @@ model proc_document_sequences {
   fiscal_year    Int
 
   @@id([document_type, fiscal_year])
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_document_sequences_tenant")
 }
 
 model proc_gate_inwards {
@@ -2082,6 +2298,8 @@ model proc_gate_inwards {
   @@index([purchase_order_id], map: "idx_proc_gate_po")
   @@index([shipment_id], map: "idx_proc_gate_shipment")
   @@index([received_by], map: "proc_gate_received_by_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_gate_inwards_tenant")
 }
 
 model proc_goods_receipts {
@@ -2123,6 +2341,8 @@ model proc_goods_receipts {
   @@index([inspected_by], map: "proc_grn_inspected_by_fk")
   @@index([received_by], map: "proc_grn_received_by_fk")
   @@index([shipment_id], map: "proc_grn_shipment_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_goods_receipts_tenant")
 }
 
 model proc_grn_lines {
@@ -2159,6 +2379,8 @@ model proc_grn_lines {
   @@index([purchase_order_line_id], map: "idx_proc_grn_lines_po_line")
   @@index([property_id], map: "proc_grn_line_property_fk")
   @@index([unit_id], map: "proc_grn_line_unit_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_grn_lines_tenant")
 }
 
 model proc_imports {
@@ -2182,6 +2404,8 @@ model proc_imports {
   proc_shipments       proc_shipments      @relation(fields: [shipment_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "proc_import_shipment_fk")
 
   @@index([shipment_id], map: "idx_proc_imports_shipment")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_imports_tenant")
 }
 
 model proc_logistics_partners {
@@ -2205,6 +2429,8 @@ model proc_logistics_partners {
   proc_shipments_proc_shipments_forwarder_idToproc_logistics_partners   proc_shipments[]                     @relation("proc_shipments_forwarder_idToproc_logistics_partners")
   proc_shipments_proc_shipments_transporter_idToproc_logistics_partners proc_shipments[]                     @relation("proc_shipments_transporter_idToproc_logistics_partners")
   proc_transports                                                       proc_transports[]
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_logistics_partners_tenant")
 }
 
 model proc_negotiations {
@@ -2227,6 +2453,8 @@ model proc_negotiations {
   @@unique([vendor_quote_id, round_no], map: "ux_proc_negotiation_round")
   @@index([negotiated_by], map: "fk_proc_negotiation_employee")
   @@index([vendor_quote_id], map: "idx_proc_negotiation_quote")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_negotiations_tenant")
 }
 
 model proc_purchase_order_lines {
@@ -2276,6 +2504,8 @@ model proc_purchase_order_lines {
   @@index([source_rfx_line_id], map: "idx_proc_po_lines_rfx")
   @@index([property_id], map: "proc_po_line_property_fk")
   @@index([unit_id], map: "proc_po_line_unit_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchase_order_lines_tenant")
 }
 
 model proc_purchase_orders {
@@ -2337,6 +2567,8 @@ model proc_purchase_orders {
   @@index([approved_by], map: "proc_po_approved_by_fk")
   @@index([created_by], map: "proc_po_created_by_fk")
   @@index([department_id], map: "proc_po_department_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchase_orders_tenant")
 }
 
 model proc_purchase_request_lines {
@@ -2367,6 +2599,8 @@ model proc_purchase_request_lines {
   @@unique([purchase_request_id, line_no], map: "ux_proc_pr_line")
   @@index([property_id], map: "fk_proc_pr_line_property")
   @@index([unit_id], map: "fk_proc_pr_line_unit")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchase_request_lines_tenant")
 }
 
 model proc_purchase_requests {
@@ -2403,6 +2637,8 @@ model proc_purchase_requests {
   @@index([property_id], map: "idx_proc_pr_property")
   @@index([requester_id], map: "idx_proc_pr_requester")
   @@index([status], map: "idx_proc_pr_status")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchase_requests_tenant")
 }
 
 model proc_rfx {
@@ -2436,6 +2672,8 @@ model proc_rfx {
   @@index([property_id], map: "fk_proc_rfx_property")
   @@index([status], map: "idx_proc_rfx_status")
   @@index([rfx_type], map: "idx_proc_rfx_type")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_rfx_tenant")
 }
 
 model proc_rfx_lines {
@@ -2460,6 +2698,8 @@ model proc_rfx_lines {
   proc_vendor_quote_lines   proc_vendor_quote_lines[]
 
   @@unique([rfx_id, line_no], map: "ux_proc_rfx_line")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_rfx_lines_tenant")
 }
 
 model proc_rfx_vendors {
@@ -2477,6 +2717,8 @@ model proc_rfx_vendors {
 
   @@unique([rfx_id, vendor_id], map: "ux_proc_rfx_vendor")
   @@index([vendor_id], map: "idx_proc_rfx_vendor_vendor")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_rfx_vendors_tenant")
 }
 
 model proc_shipments {
@@ -2523,6 +2765,8 @@ model proc_shipments {
   @@index([created_by], map: "proc_shipment_created_by_fk")
   @@index([forwarder_id], map: "proc_shipment_forwarder_fk")
   @@index([transporter_id], map: "proc_shipment_transporter_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_shipments_tenant")
 }
 
 model proc_transports {
@@ -2548,6 +2792,8 @@ model proc_transports {
 
   @@index([shipment_id], map: "idx_proc_transports_shipment")
   @@index([transporter_id], map: "proc_transport_partner_fk")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_transports_tenant")
 }
 
 model proc_vendor_quote_lines {
@@ -2578,6 +2824,8 @@ model proc_vendor_quote_lines {
 
   @@unique([vendor_quote_id, line_no], map: "ux_proc_quote_line")
   @@index([rfx_line_id], map: "fk_proc_quote_line_rfx")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_vendor_quote_lines_tenant")
 }
 
 model proc_vendor_quotes {
@@ -2610,6 +2858,8 @@ model proc_vendor_quotes {
   @@index([rfx_id], map: "idx_proc_quote_rfx")
   @@index([status], map: "idx_proc_quote_status")
   @@index([vendor_id], map: "idx_proc_quote_vendor")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_vendor_quotes_tenant")
 }
 
 model profiles {
@@ -2625,6 +2875,8 @@ model profiles {
   properties                          properties[]
   reviews_reviews_author_idToprofiles reviews[]    @relation("reviews_author_idToprofiles")
   reviews_reviews_target_idToprofiles reviews[]    @relation("reviews_target_idToprofiles")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_profiles_tenant")
 }
 
 model properties {
@@ -2694,6 +2946,8 @@ model properties {
   units                       units[]
 
   @@index([host_id], map: "properties_host_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_properties_tenant")
 }
 
 model property_amenities {
@@ -2704,6 +2958,8 @@ model property_amenities {
 
   @@id([property_id, amenity_id])
   @@index([amenity_id], map: "property_amenities_amenity_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_property_amenities_tenant")
 }
 
 model property_coa_mapping {
@@ -2730,6 +2986,8 @@ model property_coa_mapping {
   created_at                      DateTime   @default(now()) @db.DateTime(6)
   updated_at                      DateTime   @default(now()) @db.DateTime(6)
   properties                      properties @relation(fields: [property_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_property_coa_mapping_tenant")
 }
 
 model property_images {
@@ -2742,6 +3000,8 @@ model property_images {
   properties    properties? @relation(fields: [property_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([property_id], map: "property_images_property_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_property_images_tenant")
 }
 
 model reservations {
@@ -2763,6 +3023,8 @@ model reservations {
   users                  users?    @relation(fields: [marketing_agent_id], references: [id], onUpdate: Restrict)
 
   @@index([marketing_agent_id], map: "reservations_marketing_agent_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_reservations_tenant")
 }
 
 model reviews {
@@ -2780,6 +3042,8 @@ model reviews {
   @@index([author_id], map: "reviews_author_id_fkey")
   @@index([booking_id], map: "reviews_booking_id_fkey")
   @@index([target_id], map: "reviews_target_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_reviews_tenant")
 }
 
 model role_permissions {
@@ -2812,6 +3076,8 @@ model security_audit_logs {
   @@index([event_type], map: "idx_security_audit_event_type")
   @@index([timestamp], map: "idx_security_audit_timestamp")
   @@index([user_id], map: "idx_security_audit_user_id")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_security_audit_logs_tenant")
 }
 
 model system_configurations {
@@ -2829,6 +3095,8 @@ model system_configurations {
   @@index([category], map: "idx_system_configurations_cat")
   @@index([config_key], map: "idx_system_configurations_key")
   @@index([updated_by], map: "system_configurations_updated_by_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_system_configurations_tenant")
 }
 
 model system_notifications {
@@ -2854,6 +3122,8 @@ model system_notifications {
   @@index([created_at], map: "idx_sys_notif_created")
   @@index([target_role, target_user, is_read], map: "idx_sys_notif_target")
   @@index([target_user], map: "system_notifications_target_user_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_system_notifications_tenant")
 }
 
 model tenant_organisations {
@@ -2947,6 +3217,8 @@ model unit_amenities {
 
   @@index([room_id], map: "unit_amenities_room_id_fkey")
   @@index([unit_id], map: "unit_amenities_unit_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_unit_amenities_tenant")
 }
 
 model unit_coa_mapping {
@@ -2979,6 +3251,8 @@ model unit_coa_mapping {
   @@index([pdc_sl_id], map: "unit_coa_mapping_pdc_sl_id_fkey")
   @@index([property_id], map: "unit_coa_mapping_property_id_fkey")
   @@index([receivable_sl_id], map: "unit_coa_mapping_receivable_sl_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_unit_coa_mapping_tenant")
 }
 
 model unit_coas {
@@ -2992,6 +3266,8 @@ model unit_coas {
   receivables_code String?   @db.Text
   receivables_name String?   @db.Text
   created_at       DateTime? @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_unit_coas_tenant")
 }
 
 model unit_rooms {
@@ -3010,6 +3286,8 @@ model unit_rooms {
   units          units?           @relation(fields: [unit_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([unit_id], map: "unit_rooms_unit_id_fkey")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_unit_rooms_tenant")
 }
 
 model units {
@@ -3085,6 +3363,8 @@ model units {
   properties                  properties?                   @relation(fields: [property_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([property_id, unit_number(length: 100)], map: "uq_units_property_unit")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_units_tenant")
 }
 
 model users {
@@ -3103,6 +3383,8 @@ model users {
   system_notifications                                           system_notifications[]
   tenant_organisations_tenant_organisations_admin_user_idTousers tenant_organisations[]  @relation("tenant_organisations_admin_user_idTousers")
   tenant_organisations_tenant_organisations_onboarded_byTousers  tenant_organisations[]  @relation("tenant_organisations_onboarded_byTousers")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_users_tenant")
 }
 
 model maintenance_tickets {
@@ -3136,6 +3418,8 @@ model approval_requests {
   notes            String?  @db.Text
   created_at       DateTime @default(now()) @db.DateTime(6)
   updated_at       DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_approval_requests_tenant")
 }
 
 model approval_steps {
@@ -3147,6 +3431,8 @@ model approval_steps {
   decision_at DateTime? @db.DateTime(6)
   comment     String?   @db.Text
   created_at  DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_approval_steps_tenant")
 }
 
 model ar_ledgers {
@@ -3160,6 +3446,8 @@ model ar_ledgers {
   balance     Decimal?  @db.Decimal(18, 4)
   status      String    @default("open") @db.VarChar(20)
   created_at  DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_ar_ledgers_tenant")
 }
 
 model asset_assignments {
@@ -3177,6 +3465,8 @@ model asset_assignments {
   status                String    @default("assigned") @db.VarChar(20)
   created_at            DateTime  @default(now()) @db.DateTime(6)
   updated_at            DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_asset_assignments_tenant")
 }
 
 model fin_transaction_receipts {
@@ -3221,6 +3511,8 @@ model hrms_payroll_overrides {
   updated_at       DateTime @default(now()) @db.DateTime(6)
 
   @@unique([payroll_cycle_id, employee_id], map: "uq_hrms_payroll_overrides")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_payroll_overrides_tenant")
 }
 
 model journal_entries {
@@ -3254,6 +3546,8 @@ model lease_reservations {
   status                 String    @default("Active") @db.VarChar(20)
   created_at             DateTime  @default(now()) @db.DateTime(6)
   updated_at             DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_lease_reservations_tenant")
 }
 
 model payments {
@@ -3274,6 +3568,8 @@ model pms_app_state {
   id         String   @id @db.VarChar(255)
   data       String?  @db.LongText
   updated_at DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_pms_app_state_tenant")
 }
 
 model proc_ap_invoices {
@@ -3291,6 +3587,8 @@ model proc_ap_invoices {
   remarks        String?   @db.Text
   created_at     DateTime  @default(now()) @db.DateTime(6)
   updated_at     DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_ap_invoices_tenant")
 }
 
 model proc_landed_costs {
@@ -3308,6 +3606,8 @@ model proc_landed_costs {
   accounting_event_id String?  @db.VarChar(36)
   created_at          DateTime @default(now()) @db.DateTime(6)
   updated_at          DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_landed_costs_tenant")
 }
 
 model proc_payable_invoice_lines {
@@ -3324,6 +3624,8 @@ model proc_payable_invoice_lines {
   expense_account_code String?  @db.VarChar(100)
   asset_category       String?  @db.VarChar(100)
   created_at           DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_payable_invoice_lines_tenant")
 }
 
 model proc_payable_invoices {
@@ -3348,6 +3650,8 @@ model proc_payable_invoices {
   accounting_event_id String?   @db.VarChar(36)
   created_at          DateTime  @default(now()) @db.DateTime(6)
   updated_at          DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_payable_invoices_tenant")
 }
 
 model proc_po_lines {
@@ -3363,6 +3667,8 @@ model proc_po_lines {
   asset_category       String?  @db.VarChar(100)
   uom                  String?  @db.VarChar(30)
   created_at           DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_po_lines_tenant")
 }
 
 model proc_purchase_lines {
@@ -3383,6 +3689,8 @@ model proc_purchase_lines {
   account_name         String?  @db.VarChar(255)
   is_active            Boolean  @default(true)
   created_at           DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchase_lines_tenant")
 }
 
 model proc_purchases {
@@ -3401,6 +3709,8 @@ model proc_purchases {
   accounting_event_id String?   @db.VarChar(36)
   created_at          DateTime  @default(now()) @db.DateTime(6)
   updated_at          DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_purchases_tenant")
 }
 
 model proc_three_way_matches {
@@ -3413,6 +3723,8 @@ model proc_three_way_matches {
   amount_variance    Decimal? @db.Decimal(18, 4)
   created_at         DateTime @default(now()) @db.DateTime(6)
   updated_at         DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_three_way_matches_tenant")
 }
 
 model proc_trade_categories {
@@ -3421,6 +3733,8 @@ model proc_trade_categories {
   sort_order Int      @default(0)
   is_active  Boolean  @default(true)
   created_at DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_proc_trade_categories_tenant")
 }
 
 model procurement_approval_delegations {
@@ -3436,6 +3750,8 @@ model procurement_approval_delegations {
   reason            String?   @db.Text
   status            String    @default("ACTIVE") @db.VarChar(20)
   created_at        DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_procurement_approval_delegations_tenant")
 }
 
 model procurement_items {
@@ -3452,6 +3768,8 @@ model procurement_items {
   active          Boolean  @default(true)
   created_at      DateTime @default(now()) @db.DateTime(6)
   updated_at      DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_procurement_items_tenant")
 }
 
 model procurement_policy_rules {
@@ -3465,6 +3783,8 @@ model procurement_policy_rules {
   sla_hours         Int?
   escalation_role   String?  @db.VarChar(100)
   created_at        DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_procurement_policy_rules_tenant")
 }
 
 model procurement_policy_versions {
@@ -3478,6 +3798,8 @@ model procurement_policy_versions {
   notes            String?   @db.Text
   created_at       DateTime  @default(now()) @db.DateTime(6)
   updated_at       DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_procurement_policy_versions_tenant")
 }
 
 model provisions {
@@ -3487,6 +3809,8 @@ model provisions {
   period        String?  @db.VarChar(7)
   gl_account_id String?  @db.VarChar(36)
   created_at    DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_provisions_tenant")
 }
 
 model receipts {
@@ -3495,6 +3819,8 @@ model receipts {
   receipt_no String?  @db.VarChar(100)
   amount     Decimal? @db.Decimal(18, 4)
   created_at DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_receipts_tenant")
 }
 
 model rent_schedules {
@@ -3505,6 +3831,8 @@ model rent_schedules {
   status     String    @default("unpaid") @db.VarChar(30)
   created_at DateTime  @default(now()) @db.DateTime(6)
   updated_at DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_rent_schedules_tenant")
 }
 
 model revenue_recognition_logs {
@@ -3517,6 +3845,8 @@ model revenue_recognition_logs {
   status                   String?  @db.VarChar(30)
   details                  String?  @db.LongText
   created_at               DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_revenue_recognition_logs_tenant")
 }
 
 model vendor_bank_details {
@@ -3529,6 +3859,8 @@ model vendor_bank_details {
   swift_code     String?  @db.VarChar(50)
   currency       String?  @db.VarChar(10)
   created_at     DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_vendor_bank_details_tenant")
 }
 
 model vendor_contacts {
@@ -3540,6 +3872,8 @@ model vendor_contacts {
   email      String?  @db.VarChar(255)
   is_primary Boolean?
   created_at DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_vendor_contacts_tenant")
 }
 
 model vendor_qualifications {
@@ -3551,6 +3885,8 @@ model vendor_qualifications {
   status        String?   @db.VarChar(30)
   notes         String?   @db.Text
   created_at    DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_vendor_qualifications_tenant")
 }
 
 model hrms_master_items {
@@ -3565,6 +3901,8 @@ model hrms_master_items {
   updated_at  DateTime @default(now()) @db.DateTime(6)
 
   @@index([category], map: "idx_hrms_master_items_category")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_hrms_master_items_tenant")
 }
 
 model app_kv_store {
@@ -3579,6 +3917,8 @@ model app_kv_store {
 model app_sequences {
   name          String @id @db.VarChar(64)
   current_value BigInt @default(0)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_app_sequences_tenant")
 }
 
 model fin_ar_invoices {
@@ -3604,6 +3944,8 @@ model fin_ar_invoices {
   updated_at             DateTime  @default(now()) @db.DateTime(6)
 
   @@index([unit, billing_period], map: "idx_fin_ar_invoices_unit_period")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_ar_invoices_tenant")
 }
 
 model fin_ap_invoices {
@@ -3625,6 +3967,8 @@ model fin_ap_invoices {
   payment_voucher_number String?   @db.VarChar(255)
   created_at             DateTime  @default(now()) @db.DateTime(6)
   updated_at             DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_ap_invoices_tenant")
 }
 
 model fin_legal_cases {
@@ -3641,6 +3985,8 @@ model fin_legal_cases {
   voucher_number      String?  @db.VarChar(255)
   created_at          DateTime @default(now()) @db.DateTime(6)
   updated_at          DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_legal_cases_tenant")
 }
 
 model fin_payroll_runs {
@@ -3659,6 +4005,8 @@ model fin_payroll_runs {
   error_details  String?  @db.Text
   voucher_number String?  @db.VarChar(255)
   created_at     DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_payroll_runs_tenant")
 }
 
 model fin_bank_clearances {
@@ -3670,6 +4018,8 @@ model fin_bank_clearances {
   clearance_date DateTime @db.Date
   status         String   @default("Pending Clearance") @db.VarChar(30)
   created_at     DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_bank_clearances_tenant")
 }
 
 model fin_bank_recon_records {
@@ -3681,6 +4031,8 @@ model fin_bank_recon_records {
   difference        Decimal  @default(0.0000) @db.Decimal(18, 4)
   status            String   @default("Reconciled") @db.VarChar(30)
   created_at        DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_bank_recon_records_tenant")
 }
 
 model fin_recon_statements {
@@ -3690,6 +4042,8 @@ model fin_recon_statements {
   balance    String?  @db.VarChar(100)
   auditor    String?  @db.VarChar(255)
   created_at DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_recon_statements_tenant")
 }
 
 model fin_tax_configs {
@@ -3702,6 +4056,8 @@ model fin_tax_configs {
   is_default     Boolean  @default(false)
   is_active      Boolean  @default(true)
   created_at     DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_tax_configs_tenant")
 }
 
 model fin_credit_debit_notes {
@@ -3724,6 +4080,8 @@ model fin_credit_debit_notes {
   updated_at       DateTime @default(now()) @db.DateTime(6)
 
   @@index([note_type, status], map: "idx_fin_cdn_type_status")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_credit_debit_notes_tenant")
 }
 
 model fin_payment_receipts {
@@ -3745,6 +4103,8 @@ model fin_payment_receipts {
   created_at     DateTime @default(now()) @db.DateTime(6)
 
   @@index([invoice_number], map: "idx_fin_payment_receipts_inv")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_payment_receipts_tenant")
 }
 
 model fin_budget_heads {
@@ -3757,6 +4117,8 @@ model fin_budget_heads {
   fiscal_year      Int      @default(2026)
   is_active        Boolean  @default(true)
   created_at       DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_budget_heads_tenant")
 }
 
 model maintenance_work_orders {
@@ -3779,6 +4141,8 @@ model maintenance_work_orders {
   updated_at     DateTime  @default(now()) @db.DateTime(6)
 
   @@index([status], map: "idx_mwo_status")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_maintenance_work_orders_tenant")
 }
 
 model maintenance_technicians {
@@ -3791,6 +4155,8 @@ model maintenance_technicians {
   rating      Decimal  @default(5.00) @db.Decimal(4, 2)
   active_jobs Int      @default(0)
   created_at  DateTime @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_maintenance_technicians_tenant")
 }
 
 model maintenance_ppm_schedules {
@@ -3805,6 +4171,8 @@ model maintenance_ppm_schedules {
   assigned_to         String?   @db.VarChar(255)
   status              String    @default("scheduled") @db.VarChar(30)
   created_at          DateTime  @default(now()) @db.DateTime(6)
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_maintenance_ppm_schedules_tenant")
 }
 
 model maintenance_comments {
@@ -3818,6 +4186,8 @@ model maintenance_comments {
   created_at       DateTime @default(now()) @db.DateTime(6)
 
   @@index([entity_type, entity_id], map: "idx_mc_entity")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_maintenance_comments_tenant")
 }
 
 model asset_lifecycle_records {
@@ -3828,6 +4198,8 @@ model asset_lifecycle_records {
   created_at   DateTime @default(now()) @db.DateTime(6)
 
   @@index([record_type], map: "idx_alr_type")
+  tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_asset_lifecycle_records_tenant")
 }
 
 enum fin_accounting_events_event_type {

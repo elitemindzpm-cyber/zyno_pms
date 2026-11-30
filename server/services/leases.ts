@@ -145,7 +145,7 @@ export async function insertDeposit(row: Record<string, any>) {
 
 /** Creates a lease, its PDCs and its unit status in one transaction. */
 export async function createLease(input: Record<string, any>) {
-  const { pdc_schedule, pdcs, ...raw } = input || {};
+  const { pdc_schedule, pdcs, previous_lease_number, ...raw } = input || {};
   const body = normaliseDates({ ...raw });
   const start = body.commencement_date ? new Date(body.commencement_date) : null;
   const end = body.expiry_date ? new Date(body.expiry_date) : null;
@@ -174,6 +174,18 @@ export async function createLease(input: Record<string, any>) {
     }
   }
   const lease = await txn(async (tx) => {
+    // A renewal names the lease it replaces by id or by lease number. The new lease is created and the old one
+    // marked RENEWED in this one transaction, so a refused renewal leaves the old lease exactly as it was.
+    const prevRef = String(body.previous_lease_id || previous_lease_number || '').trim();
+    if (prevRef) {
+      const prev = await tx.leases.findFirst({ where: { OR: [{ id: prevRef }, { lease_number: prevRef }] } });
+      if (!prev) throw new HttpError(404, `The lease being renewed (${prevRef}) was not found`);
+      body.previous_lease_id = prev.id;
+      // The renewal belongs to the same customer, property and unit unless the caller says otherwise.
+      body.unit_id = body.unit_id || prev.unit_id;
+      body.property_id = body.property_id || prev.property_id;
+      body.customer_id = body.customer_id || prev.customer_id;
+    }
     if (body.customer_id) {
       const customer = await tx.customers.findUnique({ where: { id: body.customer_id } });
       if (customer && String(customer.customer_status || '').toLowerCase() === 'blacklisted') {
