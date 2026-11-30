@@ -318,7 +318,8 @@ export function CustomerStatementSubModule({
           if (l.unit) leaseByUnit.set(String(l.unit).trim().toLowerCase(), l);
         }
 
-        const rawFin = finRes.data || [];
+        // SCHEDULED rows are empty placeholder slots from the lease, not cheques received.
+        const rawFin = (finRes.data || []).filter((f: any) => String(f.status || "").trim().toUpperCase() !== "SCHEDULED");
         const rawPdcs = pdcsRes.data || [];
 
         const finByOrig = new Map<number, any>();

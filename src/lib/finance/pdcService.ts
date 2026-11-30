@@ -483,6 +483,25 @@ export async function receivePdc(payload: {
           .eq('id', activeExisting.id);
         activeExisting.bank_id = Number(targetBankId);
       }
+      // A register row can exist without its ledger entry (it was saved by another path, or its posting failed).
+      // Post the missing "PDC Received" entry now so the cheque is in the TB, without ever posting one twice.
+      try {
+        const { data: posted } = await db
+          .from('fin_vouchers')
+          .select('id')
+          .eq('reference_no', payload.cheque_number)
+          .like('description', 'PDC Received%')
+          .limit(1);
+        if (!(posted && posted.length)) {
+          await postPdcCollection(
+            payload.amount, payload.tenant_id as any, payload.property_id as any, payload.unit_id as any,
+            payload.cheque_number, payload.unitCode, (payload as any).pdcType || 'RENT', payload.lease_id,
+          );
+        }
+      } catch (postErr: any) {
+        if (payload.strict) throw postErr;
+        console.warn('[receivePdc] missing GL posting notice:', postErr?.message || postErr);
+      }
       return activeExisting;
     }
   } catch (dedupErr: any) {

@@ -170,16 +170,21 @@ export function BulkInvoiceDialog({
   const branding = useMemo(() => getDocumentBranding(), []);
   const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
 
-  const findExistingInvoiceForUnitPeriod = React.useCallback((unitStr: string, propertyStr: string, targetMonthKey: string): { alreadyBilled: boolean; existingRef?: string } => {
+  const findExistingInvoiceForUnitPeriod = React.useCallback((unitStr: string, propertyStr: string, targetMonthKey: string, customerStr = ""): { alreadyBilled: boolean; existingRef?: string } => {
     const cleanU = (unitStr || "").trim().toLowerCase();
     const cleanP = (propertyStr || "").trim().toLowerCase();
     if (!cleanU || !targetMonthKey) return { alreadyBilled: false };
+    // An invoice belongs to one property + unit + customer; it only counts as a duplicate when all three agree.
+    const normName = (x: any) => String(x || "").toLowerCase().replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9]/g, "");
+    const cleanC = normName(customerStr);
+    const sameCustomer = (other: any) => { const o = normName(other); return !cleanC || !o || o === cleanC; };
 
     const matchingInv = receivableInvoices.find(inv => {
       const invU = (inv.unit || "").trim().toLowerCase();
       const invP = (inv.property || "").trim().toLowerCase();
       if (invU !== cleanU) return false;
-      if (cleanP && invP && invP !== cleanP) return false;
+      if (cleanP && invP !== cleanP) return false;
+      if (!sameCustomer(inv.tenant)) return false;
       const invPeriod = extractTargetMonthKey(inv.billingPeriod, inv.date);
       return invPeriod === targetMonthKey || inv.billingPeriod === targetMonthKey || (inv.date || "").startsWith(targetMonthKey);
     });
@@ -202,6 +207,10 @@ export function BulkInvoiceDialog({
       const vUnit = String(v.unit_ref || v.unit || "").trim().toLowerCase();
       const unitMatched = vUnit ? vUnit === cleanU : vName.includes(`(${cleanU})`) || vName.includes(` ${cleanU}`);
       if (!unitMatched) return false;
+      // Unit names (Flat01...) repeat across properties, so a voucher for another property is not a match.
+      const vProp = String(v.property_name || v.property || "").trim().toLowerCase();
+      if (cleanP && vProp !== cleanP) return false;
+      if (!sameCustomer(v.tenant_name || v.tenant)) return false;
 
       const vDateStr = String(v.date || v.period || "");
       const vPeriod = extractTargetMonthKey(undefined, vDateStr);
@@ -337,9 +346,9 @@ export function BulkInvoiceDialog({
       const amt = effectiveRent;
       const stream = isConcession ? "41100 - Rental Revenue (Rent-Free Concession Period)" : propertyStream;
       const unitClean = l.unit.replace(/[^\w]/g, "").slice(-4);
-      const propCode = selectedProperty.slice(0, 4).toUpperCase().replace(/\s/g, "");
+      const propCode = selectedProperty.slice(0, 4).toUpperCase().replace(/\s/g, "") + ((selectedProperty.match(/(\d+)\s*$/) || [])[1] || "");
       const invNo = `INV-${new Date().getFullYear()}-${propCode}-${unitClean || idx + 101}`;
-      const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(l.unit, selectedProperty, targetMonthKey);
+      const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(l.unit, selectedProperty, targetMonthKey, l.tenantName || (l as any).tenant_name || "");
 
       items.push({
         id: `prop-batch-${l.id || idx}`,
@@ -369,9 +378,9 @@ export function BulkInvoiceDialog({
         const baseRent = Number(u.rent) || 5000;
         const amt = propertyPricingMode === "lease" ? baseRent : (parseFloat(propertyFixedAmount) || baseRent);
         const unitClean = u.unit.replace(/[^\w]/g, "").slice(-4);
-        const propCode = selectedProperty.slice(0, 4).toUpperCase().replace(/\s/g, "");
+        const propCode = selectedProperty.slice(0, 4).toUpperCase().replace(/\s/g, "") + ((selectedProperty.match(/(\d+)\s*$/) || [])[1] || "");
         const invNo = `INV-${new Date().getFullYear()}-${propCode}-${unitClean || idx + 201}`;
-        const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(u.unit, selectedProperty, targetMonthKey);
+        const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(u.unit, selectedProperty, targetMonthKey, String((u as any).currentTenant || ""));
 
         items.push({
           id: `prop-unit-batch-${u.id || idx}`,
@@ -438,7 +447,7 @@ export function BulkInvoiceDialog({
             effectiveRent = proration ? Math.round(monthlyAmount * proration.applicableDays / 30 * 100) / 100 : 0;
           }
           const amt = effectiveRent;
-          const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(l.unit, l.property || "", targetMonthKey);
+          const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(l.unit, l.property || "", targetMonthKey, l.tenantName || (l as any).tenant_name || "");
           const stream = isConcession ? "41100 - Rental Revenue (Rent-Free Concession Period)" : customerStream;
           const custCode = (cust?.customerId || cust?.id || idx).toString().slice(-4).toUpperCase();
           const invNo = `INV-CUST-${custCode}-${idx + 101}`;
@@ -469,7 +478,7 @@ export function BulkInvoiceDialog({
         const custProp = (cust as any)?.property;
         const custUnit = (cust as any)?.unit;
         if (custProp && custUnit) {
-          const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(custUnit, custProp, targetMonthKey);
+          const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(custUnit, custProp, targetMonthKey, (cust as any)?.name || "");
           const baseRent = Number((cust as any)?.rent) || 0;
           const amt = customerPricingMode === "lease" ? baseRent : (parseFloat(customerFixedAmount) || baseRent);
           items.push({
@@ -500,7 +509,7 @@ export function BulkInvoiceDialog({
         const baseRent = lease ? Number(lease.monthlyRent) : 0;
         const unitVal = lease?.unit || (c as any).unit || "Unit 1";
         const propVal = lease?.property || (c as any).property || "";
-        const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(unitVal, propVal, targetMonthKey);
+        const { alreadyBilled, existingRef } = findExistingInvoiceForUnitPeriod(unitVal, propVal, targetMonthKey, c.name);
         const proration = lease ? calculateContractPeriodMonthlyRevenue({
           startDate: lease.startDate,
           rentFreeDays: getDayBasedRentFreeDays(lease),
@@ -609,7 +618,7 @@ export function BulkInvoiceDialog({
     const targetMonthKey = extractTargetMonthKey(billingPeriod, issueDate);
     const eligibleItems = selectedItems.filter(item => {
       if (item.alreadyBilled) return false;
-      const check = findExistingInvoiceForUnitPeriod(item.unit, item.property, targetMonthKey);
+      const check = findExistingInvoiceForUnitPeriod(item.unit, item.property, targetMonthKey, item.tenant);
       return !check.alreadyBilled;
     });
 

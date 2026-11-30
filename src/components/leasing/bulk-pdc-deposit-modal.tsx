@@ -171,6 +171,28 @@ interface BulkPdcDepositModalProps {
   }>;
 }
 
+/**
+ * Finds the one lease an uploaded row belongs to. Unit names (Flat05...) repeat across properties, so the unit
+ * alone never identifies a lease: the property and tenant on the row must agree too. A row that matches no lease,
+ * or more than one, is rejected instead of being saved without a lease.
+ */
+function resolveLeaseForRow<L extends { id: string; tenantName: string; unit: string; property: string }>(
+  leases: L[],
+  row: { unitName?: string; tenantName?: string; propertyCode?: string },
+): L {
+  const norm = (x: any) => String(x || "").toLowerCase().replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9]/g, "");
+  const unit = norm(row.unitName), tenant = norm(row.tenantName), prop = norm(row.propertyCode);
+  if (!unit) throw new Error("Row has no unit, so it cannot be linked to a lease");
+  const has = (a: string, b: string) => !!a && !!b && (a.includes(b) || b.includes(a));
+  let matches = leases.filter((l) => norm(l.unit) === unit);
+  // The property column of a template may be a code rather than the full name, so it only narrows when it matches.
+  if (prop) { const m = matches.filter((l) => has(norm(l.property), prop)); if (m.length) matches = m; }
+  if (tenant) { matches = matches.filter((l) => has(norm(l.tenantName), tenant)); }
+  if (matches.length === 1) return matches[0];
+  if (matches.length === 0) throw new Error(`No lease found for unit ${row.unitName} / ${row.tenantName || "tenant"} / ${row.propertyCode || "property"}`);
+  throw new Error(`Unit ${row.unitName} matches ${matches.length} leases; add the property and tenant so the row links to one lease`);
+}
+
 const DEFAULT_BANKS = [
   "Qatar National Bank (QNB)",
   "Doha Bank",
@@ -828,17 +850,15 @@ export function BulkPdcDepositModal({
               currentItem: `${logLabel} (${item.unitName})`,
             });
             try {
-              const matchedLease = existingLeases.find(
-                (l) =>
-                  (item.unitName && l.unit && l.unit.toLowerCase() === item.unitName.toLowerCase()) ||
-                  (item.tenantName && l.tenantName && l.tenantName.toLowerCase().includes(item.tenantName.toLowerCase()))
-              );
+              const matchedLease = resolveLeaseForRow(existingLeases, item);
 
               const numAmount = typeof item.amount === "number" ? item.amount : parseFloat(String(item.amount).replace(/,/g, "")) || 0;
-              const tenantId = matchedLease?.id || "00000000-0000-0000-0000-000000000003";
-              const propertyId = matchedLease?.property || item.propertyCode || "00000000-0000-0000-0000-000000000001";
-              const unitId = matchedLease?.unit || item.unitName || "00000000-0000-0000-0000-000000000002";
-              const leaseId = matchedLease?.id || undefined;
+              const ml: any = matchedLease;
+              const tenantId = ml.customerId || ml.customer_id;
+              const propertyId = ml.propertyId || ml.property_id;
+              const unitId = ml.unitId || ml.unit_id;
+              if (!tenantId || !propertyId || !unitId) throw new Error(`Lease for unit ${item.unitName} has no customer, property or unit record, so the cheque cannot be posted`);
+              const leaseId = matchedLease.id;
               const safeMaturityDate = formatDateToIso(item.maturityDate);
               const safeRentFrom = formatDateToIso(item.rentFromDate);
               const safeRentTo = formatDateToIso(item.rentToDate);
@@ -869,22 +889,9 @@ export function BulkPdcDepositModal({
                     lease_id: normalizeUuid(leaseId),
                   })
                   .eq("id", existingPdc.id);
-              } else {
-                await db.from("pdcs").insert({
-                  cheque_number: item.chequeNumber,
-                  bank: item.bank,
-                  maturity_date: safeMaturityDate,
-                  amount: numAmount,
-                  tenant_name: item.tenantName,
-                  unit_name: item.unitName,
-                  property_code: item.propertyCode,
-                  rent_from_date: safeRentFrom,
-                  rent_to_date: safeRentTo,
-                  status: "received",
-                  status_pdc: "received",
-                  lease_id: normalizeUuid(leaseId),
-                });
               }
+              // A new cheque is written once, by receivePdc below (register row + GL posting). Inserting it into
+              // pdcs first made receivePdc see it as a duplicate and skip the ledger posting.
 
               await receivePdc({
                 cheque_number: item.chequeNumber,
@@ -895,7 +902,9 @@ export function BulkPdcDepositModal({
                 unit_id: unitId,
                 unitCode: item.unitName,
                 lease_id: leaseId,
+                bank_name: item.bank,
                 pdcType: "RENT_PDC",
+                strict: true,
               });
               successCount++;
               setLiveLog((prev) => prev.map((e) => e.index === i ? { ...e, status: "SUCCESS" } : e));
@@ -972,11 +981,7 @@ export function BulkPdcDepositModal({
               currentItem: `${logLabel} (${item.unitName})`,
             });
             try {
-              const matchedLease = existingLeases.find(
-                (l) =>
-                  (item.unitName && l.unit && l.unit.toLowerCase() === item.unitName.toLowerCase()) ||
-                  (item.tenantName && l.tenantName && l.tenantName.toLowerCase().includes(item.tenantName.toLowerCase()))
-              );
+              const matchedLease = resolveLeaseForRow(existingLeases, item);
 
               const numAmount = typeof item.amount === "number" ? item.amount : parseFloat(String(item.amount).replace(/,/g, "")) || 0;
               const tenantId = matchedLease?.id || "00000000-0000-0000-0000-000000000003";

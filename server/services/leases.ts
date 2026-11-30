@@ -75,6 +75,13 @@ function registerData(row: Record<string, any>, leaseId: string | null, id?: big
  */
 export async function insertPdc(row: Record<string, any>) {
   const leaseId = row.lease_id ? String(row.lease_id) : null;
+  if (leaseId) {
+    // A cheque on a lease always belongs to that lease's customer, property and unit, whatever the caller sent.
+    const lease = await prisma.leases.findUnique({ where: { id: leaseId }, select: { customer_id: true, property_id: true, unit_id: true } });
+    if (lease) {
+      row = { ...row, tenant_id: lease.customer_id ?? row.tenant_id, property_id: lease.property_id ?? row.property_id, unit_id: lease.unit_id ?? row.unit_id };
+    }
+  }
   if (leaseId && row.cheque_number) {
     const dup = await prisma.fin_pdc_register.findFirst({ where: { lease_id: leaseId, cheque_number: String(row.cheque_number) } });
     if (dup) return dup;

@@ -596,7 +596,9 @@ export function PdcManagement() {
         return rows;
       }
 
-      const [rawFinRegister, rawPdcsTable, finBanksRes, finBankAccountsRes, finVouchersRes] = await Promise.all([
+      // A SCHEDULED row is an empty placeholder slot created with the lease, not a cheque received: keep it out.
+      const isPlaceholderSlot = (r: any) => String(r?.status || r?.status_pdc || "").trim().toUpperCase() === "SCHEDULED";
+      const [rawFinRegisterAll, rawPdcsTable, finBanksRes, finBankAccountsRes, finVouchersRes] = await Promise.all([
         fetchAllRows((from, to) =>
           db
             .from("fin_pdc_register")
@@ -619,6 +621,7 @@ export function PdcManagement() {
           .or("voucher_number.ilike.VCH-PDC-REC-%,voucher_number.ilike.VCH-DEP-%,voucher_number.ilike.VCH-CLR-%")
           .limit(500),
       ]);
+      const rawFinRegister = (rawFinRegisterAll || []).filter((r: any) => !isPlaceholderSlot(r));
 
       // Build bank name lookup tables (fin_pdc_register.bank_id commonly references fin_bank_accounts.id)
       const bankAccountById = new Map<number, { accountTitle: string; bankId?: number }>();
