@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
 import { createContext, useContext, useEffect, useMemo, useState, useRef, useCallback, type ReactNode } from "react";
 import { db } from "@/lib/db";
 import { defaultPdcCount } from "@/lib/lease-pdc";
@@ -613,9 +614,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             // (the lease list, revenue recognition and the portal already work this way). Dividing by 12 gave half
             // the rent for a 6-month lease, and every invoice built from it was wrong.
             monthlyRent: Number(l.rental_amount || 0) > 0
-              ? Math.round((Number(l.rental_amount) / (Number(l.lease_period_months) > 0
-                  ? Number(l.lease_period_months)
-                  : Math.max(1, Math.round((new Date(l.expiry_date).getTime() - new Date(l.commencement_date).getTime()) / (30.4375 * 86400000))) || 12)) * 100) / 100
+              ? monthlyFromTotal(Number(l.rental_amount), leaseTermMonths(l.commencement_date, l.expiry_date, l.lease_period_months))
               : 0,
             securityDeposit: Number(l.security_deposit || 0),
             pdcCount: Number(l.number_of_pdc) || defaultPdcCount(l.lease_period_months, l.payment_frequency),

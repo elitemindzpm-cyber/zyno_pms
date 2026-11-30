@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { leaseTermMonths } from "@/lib/lease-term";
 import { useRouterState, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
@@ -556,12 +557,7 @@ const initialPdcs: Pdc[] = [];
 const initialVouchers: Voucher[] = [];
 
 
-/** Whole months in a lease term (a 25 Oct - 24 Oct renewal is 12), at least 1. */
-function renewalMonths(start: string, end: string): number {
-  const a = new Date(start), b = new Date(end);
-  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 12;
-  return Math.max(1, Math.round((b.getTime() - a.getTime() + 86400000) / (30.4375 * 86400000)));
-}
+const renewalMonths = (start: string, end: string) => leaseTermMonths(start, end);
 
 function addDays(date: Date, days: number) {
   const next = new Date(date);
@@ -3918,6 +3914,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   async function submitAgreementTerms() {
     if (!selectedLeaseForTerms) return;
     const targetId = selectedLeaseForTerms;
+    const termsLease = leases.find((l) => l.id === targetId);
     try { kvStore.setItem(`lease_print_addl_terms:${targetId}`, printAddlTerms ? "1" : "0"); } catch { /* ignore */ }
     const patch = {
       ...agreementTermsForm,
@@ -3939,7 +3936,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     // Persist changes to DB Database
     try {
       const leaseDbUpdate: Record<string, any> = {
-        rental_amount: patch.monthlyRent * 12,
+        // The rent is for the whole term: monthly x months in the lease (6 for a 6-month lease, not always 12).
+        rental_amount: patch.monthlyRent * leaseTermMonths(patch.startDate || termsLease?.startDate, patch.endDate || termsLease?.endDate),
+        lease_period_months: leaseTermMonths(patch.startDate || termsLease?.startDate, patch.endDate || termsLease?.endDate),
         security_deposit: patch.securityDeposit,
         commencement_date: patch.startDate || undefined,
         expiry_date: patch.endDate || undefined,

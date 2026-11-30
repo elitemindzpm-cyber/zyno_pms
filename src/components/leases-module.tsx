@@ -1,4 +1,5 @@
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Button } from "@/components/ui/button";
@@ -135,8 +136,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
       }
     }
 
-    const mRent = lease.monthlyRent || (lease.rental_amount ? Math.round((lease.rental_amount / 12) * 100) / 100 : 0);
-    const annRent = lease.rental_amount || (mRent * 12);
+    const termMonths = leaseTermMonths(lease.commencement_date, lease.expiry_date, lease.lease_period_months);
+    const mRent = lease.monthlyRent || monthlyFromTotal(Number(lease.rental_amount || 0), termMonths);
+    const annRent = lease.rental_amount || (mRent * termMonths);
     const baseLNum = lease.lease_number || lease.id || '';
     const cleanLNum = baseLNum.replace(/\s+/g, '');
     let renewalNumber = `${cleanLNum}-R1`;
@@ -171,7 +173,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
     setRenewing(true);
     try {
       const mRent = parseFloat(renewForm.monthlyRent) || 0;
-      const annRent = parseFloat(renewForm.rental_amount) || (mRent * 12);
+      const renewMonths = leaseTermMonths(renewForm.commencement_date, renewForm.expiry_date);
+      // The monthly rent is what the user typed; the total follows from the new term.
+      const annRent = mRent > 0 ? Math.round(mRent * renewMonths * 100) / 100 : (parseFloat(renewForm.rental_amount) || 0);
       const secDep = parseFloat(renewForm.securityDeposit) || mRent;
       const pdcs = parseInt(String(renewForm.pdc_count), 10) || 12;
 
@@ -214,6 +218,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             commencement_date: newRenewedLease.commencement_date,
             expiry_date: newRenewedLease.expiry_date,
             rental_amount: annRent,
+            lease_period_months: renewMonths,
             lease_status: 'ACTIVE',
             security_deposit: secDep,
             number_of_pdc: pdcs,
@@ -251,8 +256,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
 
   function openEditModal(lease: any) {
     setSelectedLease(lease);
-    const monthly = lease.monthlyRent || (lease.rental_amount ? Math.round((lease.rental_amount / 12) * 100) / 100 : 0);
-    const annual = lease.rental_amount || (monthly * 12);
+    const monthly = lease.monthlyRent || monthlyFromTotal(Number(lease.rental_amount || 0), leaseTermMonths(lease.commencement_date, lease.expiry_date, lease.lease_period_months));
+    const annual = lease.rental_amount || (monthly * leaseTermMonths(lease.commencement_date, lease.expiry_date, lease.lease_period_months));
 
     setEditForm({
       id: lease.id,
@@ -276,7 +281,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
   async function handleSaveEditContract() {
     if (!editForm.id) return;
     const mRent = parseFloat(editForm.monthlyRent) || 0;
-    const annRent = parseFloat(editForm.rental_amount) || (mRent * 12);
+    const editMonths = leaseTermMonths(editForm.commencement_date, editForm.expiry_date);
+    const annRent = mRent > 0 ? Math.round(mRent * editMonths * 100) / 100 : (parseFloat(editForm.rental_amount) || 0);
     const pdcCount = parseInt(String(editForm.pdc_count), 10) || 12;
 
     // Persist directly to DB leases table (E1: no KV overrides)
@@ -295,6 +301,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         commencement_date: editForm.commencement_date,
         expiry_date: editForm.expiry_date,
         rental_amount: annRent,
+        lease_period_months: editMonths,
         lease_status: editForm.lease_status.toUpperCase(),
         number_of_pdc: pdcCount,
         has_rent_free: editForm.has_rent_free,
@@ -1082,7 +1089,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                   onChange={e => {
                     const m = e.target.value;
                     const parsed = parseFloat(m) || 0;
-                    setEditForm({ ...editForm, monthlyRent: m, rental_amount: String(parsed * 12) });
+                    setEditForm({ ...editForm, monthlyRent: m, rental_amount: String(parsed * leaseTermMonths(editForm.commencement_date, editForm.expiry_date)) });
                   }}
                   className="h-8 font-mono font-semibold"
                 />
@@ -1270,7 +1277,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                   onChange={e => {
                     const m = e.target.value;
                     const parsed = parseFloat(m) || 0;
-                    setRenewForm({ ...renewForm, monthlyRent: m, rental_amount: String(parsed * 12) });
+                    setRenewForm({ ...renewForm, monthlyRent: m, rental_amount: String(parsed * leaseTermMonths(renewForm.commencement_date, renewForm.expiry_date)) });
                   }}
                   className="h-8 font-mono font-bold text-primary"
                 />

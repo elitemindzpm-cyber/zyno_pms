@@ -168,13 +168,13 @@ export function extractTargetMonthKey(billingPeriodStr?: string, issueDateStr?: 
 function combineLeasesPerUnit(items: BatchItem[]): BatchItem[] {
   const byUnit = new Map<string, BatchItem[]>();
   for (const it of items) {
-    const k = it.unit.trim().toLowerCase();
+    const k = `${it.property}|${it.unit}`.trim().toLowerCase();
     byUnit.set(k, [...(byUnit.get(k) || []), it]);
   }
   const out: BatchItem[] = [];
   const done = new Set<string>();
   for (const it of items) {
-    const k = it.unit.trim().toLowerCase();
+    const k = `${it.property}|${it.unit}`.trim().toLowerCase();
     const group = byUnit.get(k) || [it];
     if (group.length < 2 || group.every((g) => g.leaseId === undefined)) { out.push(it); continue; }
     if (done.has(k)) continue;
@@ -495,6 +495,8 @@ export function BulkInvoiceDialog({
           items.push({
             id: `cust-lease-${l.id || idx}`,
             selected: Boolean(proration) && !alreadyBilled,
+            inMonth: Boolean(proration),
+            startDate: l.startDate,
             unit: l.unit,
             tenant: custName,
             customerId: cust?.customerId || cust?.id,
@@ -540,12 +542,18 @@ export function BulkInvoiceDialog({
           });
         }
       }
-      setCustomerBatchItems(items);
+      // A renewal that starts mid-month: one invoice per unit that adds the old and the renewed lease together.
+      setCustomerBatchItems(combineLeasesPerUnit(items));
     } else {
       // All customers batch (multi-customer billing)
       const activeCustomers = customers.filter(c => leases.some(l => l.customerId === c.id || l.tenantName === c.name) || Boolean((c as any).property && (c as any).unit)).slice(0, 15);
       const items: BatchItem[] = activeCustomers.map((c, idx) => {
-        const lease = leases.find(l => l.customerId === c.id || l.tenantName === c.name);
+        // The customer's lease that runs in the billing month (the latest one if a renewal overlaps it), else the first.
+        const mine = leases.filter(l => l.customerId === c.id || l.tenantName === c.name);
+        const mStart = `${targetMonthKey}-01`, mEnd = `${targetMonthKey}-31`;
+        const running = mine.filter(l => String(l.startDate || "") <= mEnd && String(l.endDate || "9999") >= mStart)
+          .sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
+        const lease = running[0] || mine[0];
         const baseRent = lease ? Number(lease.monthlyRent) : 0;
         const unitVal = lease?.unit || (c as any).unit || "Unit 1";
         const propVal = lease?.property || (c as any).property || "";
