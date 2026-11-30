@@ -585,21 +585,20 @@ export function CustomerStatementSubModule({
     } catch { /* ignore */ }
 
     const matchingInvoices = allInvoices.filter(inv => {
-      const invUnit = (inv.unit || "").trim().toLowerCase();
-      if (invUnit && invUnit !== "unit" && invUnit !== "—") {
-        if (customerUnitsList.some(u => u.trim().toLowerCase() === invUnit)) return true;
-        if (customerLeases.some(l => l.unit && l.unit.trim().toLowerCase() === invUnit)) return true;
-        // If invoice has a specific unit not belonging to this customer, do not match by partial name
-        if (customerUnitsList.length > 0) return false;
-      }
-      if (inv.customerId && (inv.customerId === currentCustomer.id || inv.customerId === currentCustomer.customerId)) return true;
+      // An invoice belongs to the customer it was raised to. The customer id (or, failing that, the tenant name)
+      // decides; the unit is used only for an invoice that names no customer, and then only together with the
+      // property, because a unit is re-let and unit names repeat across properties.
+      if (inv.customerId) return inv.customerId === currentCustomer.id || inv.customerId === currentCustomer.customerId;
       const invTenant = (inv.tenant || "").trim().toLowerCase();
-      if (invTenant === custNameLower) return true;
-      if (invTenant && normCust) {
+      if (invTenant) {
+        if (invTenant === custNameLower) return true;
         const normInvT = invTenant.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").trim();
-        if (normInvT && normInvT === normCust) return true;
+        return Boolean(normInvT && normCust && normInvT === normCust);
       }
-      return false;
+      const invUnit = (inv.unit || "").trim().toLowerCase();
+      if (!invUnit || invUnit === "unit" || invUnit === "—") return false;
+      const invProp = (inv.property || "").trim().toLowerCase();
+      return customerLeases.some(l => l.unit && l.unit.trim().toLowerCase() === invUnit && (!invProp || String(l.property || "").trim().toLowerCase() === invProp));
     });
 
     matchingInvoices.forEach(inv => {
@@ -668,16 +667,16 @@ export function CustomerStatementSubModule({
       const vUnit = (v.unit_ref || "").trim().toLowerCase();
 
       const hasSpecificVoucherUnit = Boolean(vUnit && vUnit !== "unit" && vUnit !== "—");
-      const unitMatch = Boolean(hasSpecificVoucherUnit && customerUnitsList.some(u => u.trim().toLowerCase() === vUnit));
-
-      // If voucher specifies a unit that is NOT in this customer's units, never include it in this customer's SOA
-      if (hasSpecificVoucherUnit && !unitMatch && customerUnitsList.length > 0) {
-        return;
-      }
-
       const exactNameMatch = vTenant === custNameLower || Boolean(normVTenant && normCust && normVTenant === normCust);
+      // A receipt that names a tenant belongs to that tenant only. The unit decides only for a receipt with no
+      // tenant, and then the property has to agree as well.
+      const vProp = String(v.property_name || "").trim().toLowerCase();
+      const unitMatch = Boolean(
+        hasSpecificVoucherUnit && !vTenant &&
+        customerLeases.some(l => l.unit && l.unit.trim().toLowerCase() === vUnit && (!vProp || String(l.property || "").trim().toLowerCase() === vProp))
+      );
 
-      if (unitMatch || (!hasSpecificVoucherUnit && exactNameMatch)) {
+      if (unitMatch || (vTenant && exactNameMatch) || (!hasSpecificVoucherUnit && exactNameMatch)) {
         rows.push({
           date: v.date,
           docType: "RECEIPT",

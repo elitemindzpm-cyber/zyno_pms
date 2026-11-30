@@ -387,7 +387,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           "leases"
         ),
         fetchAllRows((from, to) =>
-          db.from("fin_pdc_register").select("*").order("id").range(from, to),
+          db.from("fin_pdc_register").select("*").neq("status", "SCHEDULED").order("id").range(from, to),
           "fin_pdc_register"
         ),
         fetchAllRows((from, to) =>

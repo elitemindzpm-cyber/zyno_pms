@@ -74,7 +74,18 @@ function registerData(row: Record<string, any>, leaseId: string | null, id?: big
  * earliest unclaimed scheduled slot instead of adding a row.
  */
 export async function insertPdc(row: Record<string, any>) {
-  const leaseId = row.lease_id ? String(row.lease_id) : null;
+  let leaseId = row.lease_id ? String(row.lease_id) : null;
+  if (!leaseId) {
+    // A cheque must belong to a lease. When the caller did not name one, accept it only if the customer + unit
+    // identify exactly one live lease; otherwise refuse rather than store a cheque that belongs to nobody.
+    const unitId = strOrNull(row.unit_id), custId = strOrNull(row.tenant_id);
+    const found = unitId && custId
+      ? await prisma.leases.findMany({ where: { unit_id: unitId, customer_id: custId, lease_status: { in: ACTIVE_LEASE_STATUSES } }, select: { id: true }, take: 2 })
+      : [];
+    if (found.length !== 1) throw new HttpError(422, 'A PDC must be linked to a lease (lease_id is required)');
+    leaseId = found[0].id;
+    row = { ...row, lease_id: leaseId };
+  }
   if (leaseId) {
     // A cheque on a lease always belongs to that lease's customer, property and unit, whatever the caller sent.
     const lease = await prisma.leases.findUnique({ where: { id: leaseId }, select: { customer_id: true, property_id: true, unit_id: true } });
@@ -149,7 +160,8 @@ export async function createLease(input: Record<string, any>) {
     cheques = pdcs;
   } else {
     const n = Number(body.number_of_pdc ?? 0);
-    if (n > 0 && pdc_schedule !== 'none') {
+    // Placeholder slots are opt-in: only a caller that asks for them (pdc_schedule: 'placeholder') gets them.
+    if (n > 0 && pdc_schedule === 'placeholder') {
       const rent = num(body.rental_amount);
       const per = money(rent / n);
       const months = Number(body.lease_period_months) || 12;

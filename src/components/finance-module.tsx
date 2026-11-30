@@ -1551,7 +1551,7 @@ function FinanceDashboardSubModule() {
       try {
         const num = (v: any) => Number(v) || 0;
         const [pdcRes, depRes, vchRes, lineRes] = await Promise.all([
-          db.from("fin_pdc_register").select("amount, status"),
+          db.from("fin_pdc_register").select("amount, status").neq("status", "SCHEDULED"),
           db.from("fin_deposits").select("amount, status"),
           db.from("fin_vouchers").select("voucher_number, voucher_date, description, total_amount, created_at").order("created_at", { ascending: false }),
           db.from("fin_voucher_lines").select("debit_amount, credit_amount"),
@@ -8217,7 +8217,7 @@ function RevenueGenerationSubModule() {
   useEffect(() => {
     async function fetchPdcRecords() {
       try {
-        const { data: regData } = await db.from("fin_pdc_register").select("*");
+        const { data: regData } = await db.from("fin_pdc_register").select("*").neq("status", "SCHEDULED");
         const { data: altData } = await db.from("pdcs").select("*");
         const combined = [...(regData || []), ...(altData || [])];
         setDbPdcs(combined);

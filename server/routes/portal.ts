@@ -67,7 +67,7 @@ router.get('/summary', async (req: Request, res: Response) => {
         }
       : { id: '__none__' };
 
-    const pdcWhere: any = leaseIds.length ? { lease_id: { in: leaseIds } } : { id: BigInt(-1) };
+    const pdcWhere: any = leaseIds.length ? { lease_id: { in: leaseIds }, status: { not: 'SCHEDULED' } } : { id: BigInt(-1) };
 
     const paymentWhere: any = leaseIds.length || customerIds.length
       ? {

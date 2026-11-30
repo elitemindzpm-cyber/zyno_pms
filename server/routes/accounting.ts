@@ -1364,17 +1364,33 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
     const created: any[] = []; const skipped: any[] = [];
     for (const inv of list) {
       const date = ymd(inv.date); const amount = money2(inv.amount);
-      const invoiceNo = String(inv.invoice_no || '').trim();
-      if (!invoiceNo || !date || amount <= 0 || !inv.account_code) return res.status(400).json({ error: 'Each invoice needs invoice_no, date, account_code and an amount above zero' });
+      const invoiceNoReq = String(inv.invoice_no || '').trim();
+      if (!invoiceNoReq || !date || amount <= 0 || !inv.account_code) return res.status(400).json({ error: 'Each invoice needs invoice_no, date, account_code and an amount above zero' });
       const period = String(inv.billingPeriod || inv.billing_period || date).slice(0, 7);
       const unit = String(inv.unit || '').trim();
       const outcome = await txn(async (tx) => {
+        // An invoice belongs to one property + unit + customer + month. Unit names (Flat01...) repeat across
+        // properties, so a duplicate needs the same property and the same customer as well.
+        const propLower = String(inv.property || '').trim().toLowerCase();
+        const custId = String(inv.customerId || inv.customer_id || '').trim();
+        const tenantLower = String(inv.tenant || '').trim().toLowerCase();
         if (unit) {
-          const dup = await tx.$queryRaw<any[]>`SELECT invoice_no FROM fin_ar_invoices WHERE LOWER(unit) = ${unit.toLowerCase()} AND billing_period = ${period} LIMIT 1 FOR UPDATE`;
-          if (dup.length) return { skipReason: `Unit ${unit} is already invoiced (${dup[0].invoice_no}) for ${period}` };
+          const same = await tx.$queryRaw<any[]>`SELECT invoice_no, customer_id, tenant FROM fin_ar_invoices WHERE LOWER(unit) = ${unit.toLowerCase()} AND LOWER(COALESCE(property, '')) = ${propLower} AND billing_period = ${period} FOR UPDATE`;
+          const dup = same.find((r) => {
+            if (custId && r.customer_id) return String(r.customer_id) === custId;
+            const t = String(r.tenant || '').trim().toLowerCase();
+            return !tenantLower || !t || t === tenantLower;
+          });
+          if (dup) return { skipReason: `Unit ${unit} (${inv.property || 'no property'}) is already invoiced (${dup.invoice_no}) for ${period}` };
         }
-        const exists = await tx.$queryRaw<any[]>`SELECT id FROM fin_ar_invoices WHERE invoice_no = ${invoiceNo} LIMIT 1 FOR UPDATE`;
-        if (exists.length) return { skipReason: 'Invoice number already exists' };
+        // The number is unique across the books. If another property/unit already holds it, issue the next free one
+        // instead of dropping this invoice.
+        let invoiceNo = invoiceNoReq;
+        for (let n = 2; n < 50; n++) {
+          const exists = await tx.$queryRaw<any[]>`SELECT id FROM fin_ar_invoices WHERE invoice_no = ${invoiceNo} LIMIT 1 FOR UPDATE`;
+          if (!exists.length) break;
+          invoiceNo = `${invoiceNoReq}-${n}`;
+        }
         // The invoice's dimensions come from the lease (or, failing that, the property and unit names), so the
         // revenue line belongs to a property, a unit and a tenant. Without them it showed in the company P&L but
         // in no property's P&L, and the property report kept calling the rent "unbilled".
@@ -1399,7 +1415,7 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
                   ${dims.lease_id || inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${String(inv.account_code)}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
         return { createdNo: invoiceNo };
       });
-      if ('skipReason' in outcome) skipped.push({ invoice_no: invoiceNo, reason: outcome.skipReason });
+      if ('skipReason' in outcome) skipped.push({ invoice_no: invoiceNoReq, reason: outcome.skipReason });
       else created.push(outcome.createdNo);
     }
     res.status(201).json({ created, skipped });

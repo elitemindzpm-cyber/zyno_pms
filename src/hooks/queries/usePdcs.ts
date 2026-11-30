@@ -22,6 +22,7 @@ export function usePdcs(filters?: { status?: string; leaseId?: string }) {
       let query = db
         .from("fin_pdc_register")
         .select("*")
+        .neq("status", "SCHEDULED")
         .order("cheque_date", { ascending: true });
 
       if (filters?.status && filters.status !== "all") {
