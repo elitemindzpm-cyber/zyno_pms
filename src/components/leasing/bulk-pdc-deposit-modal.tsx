@@ -884,8 +884,8 @@ export function BulkPdcDepositModal({
                     property_code: item.propertyCode,
                     rent_from_date: safeRentFrom,
                     rent_to_date: safeRentTo,
-                    status: "received",
-                    status_pdc: "received",
+                    status: "In Hand",
+                    status_pdc: "In Hand",
                     lease_id: normalizeUuid(leaseId),
                   })
                   .eq("id", existingPdc.id);

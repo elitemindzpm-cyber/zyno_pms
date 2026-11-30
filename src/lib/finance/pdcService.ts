@@ -821,20 +821,7 @@ export async function clearPdc(
 
   // If cheque is still "In Hand" or "Received", post the deposit-to-bank GL leg first.
   if (status !== 'deposited' && status !== 'clearing') {
-    try {
-      await postPdcDepositToBank(
-        ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
-        ctx.cheque_number, ctx.unitCode, ctx.pdcType,
-        options?.bankAccountCode ? {
-          code: options.bankAccountCode,
-          name: options.bankAccountName || 'Bank Operating Account',
-          id: options.bankAccountId,
-        } : undefined,
-      );
-    } catch (glErr: any) {
-      console.warn('[clearPdc] GL deposit notice:', glErr?.message || glErr);
-    }
-
+    // Save the new status first: if it is refused, nothing has been posted to the ledger.
     await persistPdcStatusUpdate({
       ctx,
       pdcId,
@@ -850,15 +837,19 @@ export async function clearPdc(
         ...(options?.bankAccountName ? { bank: options.bankAccountName } : {}),
       },
     });
-  }
-
-  try {
-    await postPdcClear(
-      ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
-      ctx.cheque_number, ctx.unitCode, ctx.pdcType,
-    );
-  } catch (glErr: any) {
-    console.warn('[clearPdc] GL clear notice:', glErr?.message || glErr);
+    try {
+      await postPdcDepositToBank(
+        ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
+        ctx.cheque_number, ctx.unitCode, ctx.pdcType,
+        options?.bankAccountCode ? {
+          code: options.bankAccountCode,
+          name: options.bankAccountName || 'Bank Operating Account',
+          id: options.bankAccountId,
+        } : undefined,
+      );
+    } catch (glErr: any) {
+      console.warn('[clearPdc] GL deposit notice:', glErr?.message || glErr);
+    }
   }
 
   await persistPdcStatusUpdate({
@@ -876,6 +867,15 @@ export async function clearPdc(
       ...(options?.bankAccountName ? { bank: options.bankAccountName } : {}),
     },
   });
+
+  try {
+    await postPdcClear(
+      ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
+      ctx.cheque_number, ctx.unitCode, ctx.pdcType,
+    );
+  } catch (glErr: any) {
+    console.warn('[clearPdc] GL clear notice:', glErr?.message || glErr);
+  }
 }
 
 /**

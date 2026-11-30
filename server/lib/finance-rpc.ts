@@ -404,7 +404,9 @@ export async function manualPdcStatusUpdate(args: {
     const rows = await tx.$queryRaw<any[]>`SELECT * FROM fin_pdc_register WHERE id = ${id} FOR UPDATE`;
     if (!rows.length) throw new HttpError(404, `PDC register row ${args.pdcId} not found`);
     const pdc = rows[0];
-    const from = String(pdc.status);
+    // Cheques saved by older paths carry 'received' / 'Received'; they are In Hand.
+    const from = /^(received|in[ _]hand)$/i.test(String(pdc.status).trim()) ? 'In Hand' : String(pdc.status);
+    const fromRaw = String(pdc.status);
 
     if (from === target) {
       throw new HttpError(409, target === 'Cleared' ? 'PDC has already been cleared.' : `PDC is already ${target}.`);
@@ -443,7 +445,7 @@ export async function manualPdcStatusUpdate(args: {
         cleared_date = COALESCE(${args.clearedDate ?? null}, cleared_date),
         returned_date = COALESCE(${args.returnedDate ?? null}, returned_date),
         bank_id = COALESCE(${bankFk}, bank_id)
-      WHERE id = ${id} AND status = ${from}`;
+      WHERE id = ${id} AND status = ${fromRaw}`;
     if (Number(updated) !== 1) throw new HttpError(409, 'PDC was changed by another user. Reload and try again.');
 
     const amount = money(String(pdc.amount));
@@ -519,7 +521,7 @@ export async function manualPdcStatusUpdate(args: {
         });
       }
     }
-    return { from, eventId };
+    return { from: fromRaw, eventId };
   });
 
   if (txResult.eventId) {
