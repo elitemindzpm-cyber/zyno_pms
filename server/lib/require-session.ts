@@ -38,7 +38,10 @@ export function requireSession(req: Request, res: Response, next: NextFunction) 
     // A tenant-bound user is always scoped to their own tenant, regardless of the header they send.
     // A5: the tenant is decided by the server (session claim, else the single default tenant). A client
     // supplied x-tenant-id header is never trusted.
-    req.headers['x-tenant-id'] = String(claims.tenant_id || DEFAULT_TENANT_ID);
+    // A super admin (no tenant of their own) may act inside one tenant by naming it in x-act-as-tenant.
+    // For anyone else the header is ignored.
+    const actAs = claims.role === 'SUPER_ADMIN' ? String(req.headers['x-act-as-tenant'] || '').trim() : '';
+    req.headers['x-tenant-id'] = actAs || String(claims.tenant_id || DEFAULT_TENANT_ID);
     return next();
   } catch {
     return res.status(401).json({ error: 'Session expired, please sign in again' });

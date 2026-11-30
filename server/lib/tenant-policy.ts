@@ -12,7 +12,7 @@ const TENANT_RULES: Rule[] = [
   { method: 'GET', path: /^\/api\/leases(\/[^/]+)?$/ },
   // Tenant portal aggregated summary scoped strictly to the signed-in tenant's leases/tickets/payments.
   { method: 'GET', path: /^\/api\/portal\/summary$/ },
-  // Maintenance tickets: insert and query are scoped (own tenant_id, active lease) inside db.ts.
+  // Maintenance tickets: insert and query are scoped (own customer_id, active lease) inside db.ts.
   { method: 'POST', path: /^\/api\/db\/maintenance_tickets\/(insert|query)$/ },
   // Session and self-service reference data.
   { method: 'GET', path: /^\/api\/auth\/(session|notifications|permissions)$/ },

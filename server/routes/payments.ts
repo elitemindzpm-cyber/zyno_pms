@@ -32,6 +32,11 @@ router.post('/webhook', async (req: Request, res: Response) => {
   }
 
   const { reference, amount, tenant_id, lease_id, customer_id, payment_method } = req.body ?? {};
+  // customer_id is the renter (a legacy gateway payload may still send it as tenant_id). The organisation is
+  // taken from the lease itself, never from the webhook body (this route has no session).
+  const renter = customer_id ?? tenant_id ?? null;
+  const leaseRow = lease_id ? await prisma.leases.findUnique({ where: { id: String(lease_id) }, select: { tenant_id: true } }) : null;
+  const org = leaseRow?.tenant_id ?? (process.env.DEFAULT_TENANT_ID || 'a0000000-0000-0000-0000-000000000001');
   const amt = money(amount);
   if (typeof reference !== 'string' || !reference.trim() || !(amt > 0)) {
     return res.status(400).json({ error: 'reference and a positive amount are required' });
@@ -63,9 +68,9 @@ router.post('/webhook', async (req: Request, res: Response) => {
             total_debit: amt,
             total_credit: amt,
             metadata: '{}',
-            tenant_id: tenant_id ?? null,
+            tenant_id: org,
             lease_id: lease_id ?? null,
-            customer_id: customer_id ?? null,
+            customer_id: renter,
           },
         });
         await tx.fin_accounting_event_lines.create({
@@ -78,14 +83,14 @@ router.post('/webhook', async (req: Request, res: Response) => {
           data: {
             event_id: eventId, line_number: 2, account_id: receivable.id, account_code: receivable.account_code,
             account_name: receivable.account_name, debit: 0, credit: amt, description: `Payment ${reference}`,
-            tenant_id: tenant_id ?? null, lease_id: lease_id ?? null, customer_id: customer_id ?? null,
+            tenant_id: org, lease_id: lease_id ?? null, customer_id: renter,
           },
         });
         await tx.payments.create({
           data: {
-            tenant_id: tenant_id ?? null,
+            tenant_id: org,
             lease_id: lease_id ?? null,
-            customer_id: customer_id ?? null,
+            customer_id: renter,
             amount: amt,
             payment_method: payment_method ?? 'GATEWAY',
             payment_status: 'Completed',

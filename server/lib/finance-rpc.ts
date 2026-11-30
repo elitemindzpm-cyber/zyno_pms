@@ -8,6 +8,9 @@ import prisma from './prisma';
 import { txn } from './prisma';
 import { HttpError } from './errors';
 import { money } from './money';
+import { currentTenantId } from './tenant-context';
+// tenant_id on a row is always the SaaS organisation; the renter goes in customer_id.
+const orgId = () => currentTenantId() ?? process.env.DEFAULT_TENANT_ID ?? 'a0000000-0000-0000-0000-000000000001';
 
 /** Integer sequence, like a Postgres sequence. Safe under concurrent calls (single-row upsert). */
 export async function nextIntSequence(name: string): Promise<number> {
@@ -164,7 +167,7 @@ async function issueReceiptTx(tx: any, ev: any, voucherId: string, voucherNumber
     (id, receipt_no, acknowledgement_no, accounting_event_id, voucher_id, receipt_date, receipt_category, direction, amount, currency_code,
      source_type, source_id, reference_no, description, tenant_id, customer_id, property_id, unit_id, lease_id, status, issued_at, receipt_payload, metadata, created_at)
     VALUES (${randomUUID()}, ${'RCT-' + year + '-' + n}, ${'ACK-' + year + '-' + n}, ${ev.id}, ${voucherId}, ${ev.posting_date ?? ev.event_date}, ${category}, ${direction}, ${amount}, 'QAR',
-            ${ev.source_type ?? null}, ${ev.source_id ?? null}, ${voucherNumber}, ${ev.description ?? null}, ${ev.tenant_id ?? null}, ${ev.customer_id ?? null},
+            ${ev.source_type ?? null}, ${ev.source_id ?? null}, ${voucherNumber}, ${ev.description ?? null}, ${ev.tenant_id ?? orgId()}, ${ev.customer_id ?? null},
             ${ev.property_id ?? null}, ${ev.unit_id ?? null}, ${ev.lease_id ?? null}, 'ISSUED', NOW(6), ${payload}, '{}', NOW(6))`;
 }
 
@@ -277,7 +280,7 @@ export async function postAccountingEvent(eventId: string, externalTx?: any): Pr
          tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, source_type, source_id)
         VALUES (${randomUUID()}, ${voucherId}, ${coa.id}, ${coa.account_code}, ${coa.account_name},
          ${money(line.debit)}, ${money(line.credit)}, ${line.description || coa.account_name || line.account_name || null},
-         ${line.tenant_id ?? ev.tenant_id ?? null}, ${line.lease_id ?? ev.lease_id ?? null},
+         ${line.tenant_id ?? ev.tenant_id ?? orgId()}, ${line.lease_id ?? ev.lease_id ?? null},
          ${line.property_id ?? ev.property_id ?? null}, ${line.unit_id ?? ev.unit_id ?? null},
          ${line.customer_id ?? ev.customer_id ?? null}, ${line.cost_center_id ?? null},
          ${line.source_type ?? ev.source_type ?? null}, ${line.source_id ?? ev.source_id ?? null})`;
@@ -489,8 +492,8 @@ export async function manualPdcStatusUpdate(args: {
           lease_id: pdc.lease_id ?? null,
           property_id: pdc.property_id ?? null,
           unit_id: pdc.unit_id ?? null,
-          customer_id: pdc.tenant_id ?? null,
-          tenant_id: pdc.tenant_id ?? null,
+          customer_id: pdc.customer_id ?? null,
+          tenant_id: pdc.tenant_id ?? orgId(),
           idempotency_key: `pdc:${pdc.id}:${target}:${eventId}`,
           description: `PDC ${pdc.cheque_number} ${target}`,
           total_debit: totalDebit,
@@ -515,8 +518,8 @@ export async function manualPdcStatusUpdate(args: {
             lease_id: pdc.lease_id ?? null,
             property_id: pdc.property_id ?? null,
             unit_id: pdc.unit_id ?? null,
-            customer_id: pdc.tenant_id ?? null,
-            tenant_id: pdc.tenant_id ?? null,
+            customer_id: pdc.customer_id ?? null,
+            tenant_id: pdc.tenant_id ?? orgId(),
           },
         });
       }
@@ -586,6 +589,7 @@ export interface ManualVoucherInput {
   property_id?: string | null;
   unit_id?: string | null;
   customer_id?: string | null;
+  /** Legacy alias for customer_id (the renter). The organisation is taken from the request, not from here. */
   tenant_id?: string | null;
   lease_id?: string | null;
   source_type?: string | null;
@@ -656,16 +660,16 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
       (id, event_type, status, event_date, posting_date, source_type, source_id, reference_number, description, idempotency_key,
        property_id, unit_id, customer_id, tenant_id, lease_id, total_debit, total_credit, created_by)
       VALUES (${eventId}, 'MANUAL_JOURNAL', 'DRAFT', ${date}, ${date}, ${input.source_type || 'MANUAL_VOUCHER'}, ${input.source_id || null}, ${reference}, ${input.description || null},
-              ${idempotencyKey}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || null},
-              ${input.tenant_id || null}, ${input.lease_id || null}, ${totalDebit}, ${totalCredit}, ${input.created_by || null})`;
+              ${idempotencyKey}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
+              ${orgId()}, ${input.lease_id || null}, ${totalDebit}, ${totalCredit}, ${input.created_by || null})`;
     let n = 0;
     for (const l of lines) {
       n += 1;
       await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
         (id, event_id, line_number, account_code, account_name, debit, credit, description, property_id, unit_id, customer_id, tenant_id, lease_id)
         VALUES (${randomUUID()}, ${eventId}, ${n}, ${l.account_code}, ${names.get(l.account_code) || null}, ${l.debit}, ${l.credit},
-                ${l.description}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || null},
-                ${input.tenant_id || null}, ${input.lease_id || null})`;
+                ${l.description}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
+                ${orgId()}, ${input.lease_id || null})`;
     }
 
     return postAccountingEvent(eventId, tx);

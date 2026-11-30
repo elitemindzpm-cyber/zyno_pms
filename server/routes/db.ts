@@ -23,6 +23,7 @@ const DOMAIN_INSERT: Record<string, (row: any) => Promise<any>> = {
   fin_deposits: insertDeposit,   // a receipt saved twice is still one deposit
 };
 import { isTenant, tenantLeaseWhere } from '../lib/tenant-policy';
+import { legacyTenantAdapter } from '../lib/legacy-tenant';
 
 // Tenant ticket rule: the unit must be on an active lease held by this tenant.
 async function tenantHoldsActiveLeaseForUnitRef(claims: { sub: string; email?: string }, unitRef: string | null) {
@@ -156,6 +157,8 @@ router.use((req: Request, res: Response, next: NextFunction) => {
   }
   next();
 });
+// Legacy clients send the renter as `tenant_id`; map it to customer_id (see lib/legacy-tenant.ts).
+router.use(legacyTenantAdapter((t) => resolveModelName(t)));
 const ACCOUNT_LINE_TABLES = new Set(['fin_accounting_event_lines', 'fin_voucher_lines']);
 
 /** D5: Posted vouchers, posted accounting events, and their lines are immutable. */
@@ -247,7 +250,7 @@ router.post('/:table/query', async (req: Request, res: Response) => {
     }
     // Tenants see only their own tickets, whatever the request asks for.
     if (isTenant(req) && modelName === 'maintenance_tickets') {
-      cleanWhere.tenant_id = (req as any).user.tenant_id;
+      cleanWhere.customer_id = (req as any).user.sub;
     }
 
     if (countOnly) {
@@ -465,7 +468,7 @@ router.post('/:table/insert', async (req: Request, res: Response) => {
         if (!(await tenantHoldsActiveLeaseForUnitRef(claims, unitRef))) {
           throw new HttpError(403, `User does not hold an active lease for Unit ${unitRef ?? '(none)'}`);
         }
-        r.tenant_id = claims.tenant_id;
+        r.customer_id = claims.sub;
       }
     }
 

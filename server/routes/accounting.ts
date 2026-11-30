@@ -707,7 +707,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
         LEFT JOIN properties p ON p.id = COALESCE(l.property_id, e.property_id)
         LEFT JOIN units u ON u.id = COALESCE(l.unit_id, e.unit_id)
-        LEFT JOIN customers cu ON cu.id = COALESCE(l.customer_id, l.tenant_id, e.customer_id, e.tenant_id)
+        LEFT JOIN customers cu ON cu.id = COALESCE(l.customer_id, e.customer_id)
        WHERE LOWER(v.status) = 'posted'
          AND (${from} IS NULL OR v.voucher_date >= ${from})
          AND (${to} IS NULL OR v.voucher_date <= ${to})
@@ -795,7 +795,6 @@ router.post('/post-settlement', async (req: Request, res: Response) => {
           property_id: lease.property_id,
           unit_id: lease.unit_id,
           customer_id: lease.customer_id,
-          tenant_id: lease.customer_id,
           lease_id: lease.id,
           source_type: 'FINAL_SETTLEMENT',
           source_id: lease.id,
@@ -890,7 +889,6 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           property_id: lease.property_id,
           unit_id: lease.unit_id,
           customer_id: lease.customer_id,
-          tenant_id: lease.customer_id,
           lease_id: lease.id,
           source_type: 'EARLY_VACATE_REVERSAL',
           source_id: lease.id,
@@ -949,7 +947,6 @@ router.post('/cancel-lease-pdcs', async (req: Request, res: Response) => {
           property_id: lease.property_id,
           unit_id: lease.unit_id,
           customer_id: lease.customer_id,
-          tenant_id: lease.customer_id,
           lease_id: lease.id,
           source_type: 'PDC_CANCEL',
           source_id: lease.id,
@@ -1404,7 +1401,7 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
             { account_code: String(inv.account_code), debit: 0, credit: amount },
           ],
           customer_id: dims.customer_id ?? (inv.customerId || inv.customer_id || null),
-          property_id: dims.property_id, unit_id: dims.unit_id, lease_id: dims.lease_id, tenant_id: dims.customer_id,
+          property_id: dims.property_id, unit_id: dims.unit_id, lease_id: dims.lease_id,
           source_type: 'RENT_INVOICE', source_id: dims.lease_id,
           created_by: (req as any).user?.id ?? null,
         }, tx);

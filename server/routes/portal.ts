@@ -81,7 +81,7 @@ router.get('/summary', async (req: Request, res: Response) => {
     const ticketWhere: any = tenant
       ? {
           OR: [
-            ...(claims.sub ? [{ tenant_id: String(claims.sub) }] : []),
+            ...(claims.sub ? [{ customer_id: String(claims.sub) }] : []),
             ...(unitRefs.length ? [{ unit_ref: { in: unitRefs } }] : []),
           ],
         }
