@@ -3,9 +3,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { randomUUID } from 'node:crypto';
-import prisma, { txn } from '../lib/prisma';
-import { coerceForModel } from '../lib/coerce';
+import prisma from '../lib/prisma';
 import { ADMIN_ROLES } from '../lib/db-policy';
 import { tenantMiddleware } from '../lib/middleware';
 import { readSessionToken, setSessionCookie, clearSessionCookie } from '../lib/session';
@@ -156,62 +154,6 @@ router.get('/session', async (req: Request, res: Response) => {
     });
   } catch (e: any) {
     return res.status(401).json({ error: 'Invalid or expired token' });
-  }
-});
-
-// ── Tenant onboarding (SUPER_ADMIN only) ─────────────────────────────────────
-// Creates the organisation, its administrator login and profile together, so the admin is bound to the
-// new tenant_id from the start. (The old client-side signUp was a stub and never created a real user.)
-router.post('/tenants/onboard', async (req: Request, res: Response) => {
-  try {
-    const caller = (req as any).user || {};
-    if (caller.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Only a super admin can create tenants' });
-
-    const { org, admin } = (req.body || {}) as { org?: Record<string, any>; admin?: Record<string, any> };
-    const email = String(admin?.email || '').trim().toLowerCase();
-    const password = String(admin?.password || '');
-    const fullName = String(admin?.full_name || org?.admin_name || '').trim();
-    if (!org?.name || !org?.tenant_key || !email || !fullName) {
-      return res.status(400).json({ error: 'Organisation name, tenant key, administrator name and email are required' });
-    }
-    if (password.length < 8) return res.status(400).json({ error: 'Administrator password must be at least 8 characters' });
-
-    if (await prisma.users.findFirst({ where: { email }, select: { id: true } })) {
-      return res.status(409).json({ error: 'A user with this administrator email already exists' });
-    }
-    if (await prisma.tenant_organisations.findFirst({ where: { tenant_key: String(org.tenant_key) }, select: { id: true } })) {
-      return res.status(409).json({ error: 'This tenant key is already in use' });
-    }
-
-    const passwordHash = await bcrypt.hash(password, 10);
-    const adminId = randomUUID();
-    const created = await txn(async (tx) => {
-      const tenant = await tx.tenant_organisations.create({
-        data: { ...coerceForModel('tenant_organisations', org), admin_email: email, admin_name: fullName, onboarded_by: caller.sub },
-      });
-      await tx.users.create({
-        data: {
-          id: adminId,
-          email,
-          role: 'ADMIN',
-          tenant_id: tenant.id,
-          raw_user_meta_data: JSON.stringify({
-            password_hash: passwordHash,
-            role: 'ADMIN',
-            full_name: fullName,
-            tenant_id: tenant.id,
-            tenant_key: tenant.tenant_key,
-            phone: admin?.phone ?? null,
-          }),
-        },
-      });
-      await tx.profiles.create({ data: { id: adminId, role: 'ADMIN', full_name: fullName, tenant_id: tenant.id } });
-      return tx.tenant_organisations.update({ where: { id: tenant.id }, data: { admin_user_id: adminId } });
-    });
-    return res.status(201).json({ tenant_id: created.id, admin_user_id: adminId });
-  } catch (e: any) {
-    console.error('[auth/tenants/onboard]', e?.message);
-    return res.status(500).json({ error: 'Failed to create the tenant' });
   }
 });
 

@@ -59,15 +59,12 @@ app.get('/api/health', async (_req, res) => {
 // Every /api route (except login/session/logout) needs a valid session.
 import { requireSession } from './lib/require-session';
 import { tenantPolicy } from './lib/tenant-policy';
-import { tenantContext } from './lib/tenant-context';
 import paymentsRouter from './routes/payments';
 import documentsRouter from './routes/documents';
 import leaseDocsRouter from './routes/lease-docs';
 import featuresRouter from './routes/features';
 import { startScheduler } from './services/scheduler';
 app.use(requireSession);
-// Scope every Prisma query in this request to the session's tenant (see lib/prisma.ts).
-app.use(tenantContext);
 // Tenants may call only the endpoints in tenant-policy.ts; everything else answers 403.
 app.use(tenantPolicy);
 app.use(documentsRouter);
