@@ -22,6 +22,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
 } from "@/components/ui/dialog";
 import { db } from "@/lib/db";
+import { request } from "@/lib/api-client";
 import { logSecurityEvent } from "@/lib/security";
 import { startImpersonation } from "@/lib/impersonation";
 import { createBroadcastNotification } from "@/lib/system-config";
@@ -528,30 +529,8 @@ export function TenantsPage() {
     const invoiceNo = `INV-SUB-${Date.now().toString().slice(-6)}`;
 
     try {
-      // 1. Create DB Auth Account for Administrator
-      let adminUserId: string | null = null;
-      try {
-        const { data: authData, error: authError } = await db.auth.signUp({
-          email: form.admin_email,
-          password: form.admin_password,
-          options: {
-            data: {
-              full_name: form.admin_name,
-              role: "ADMIN",
-              tenant_key: tenantKey,
-              organisation_name: form.name,
-              phone: form.admin_phone,
-            },
-          },
-        });
-        if (authError) throw authError;
-        adminUserId = authData?.user?.id || null;
-      } catch (authErr: any) {
-        console.warn("Auth signup notice:", authErr.message);
-      }
-
-      // 2. Insert into tenant_organisations table with payment and settlement details
-      const { data: tenantInsertData, error: dbError } = await db.from("tenant_organisations").insert({
+      // 1+2. Create the organisation and its administrator login together on the server, bound to the new tenant id.
+      const orgPayload = {
         tenant_key: tenantKey,
         name: form.name,
         legal_entity_name: form.legal_entity_name || form.name,
@@ -562,9 +541,6 @@ export function TenantsPage() {
         address_line: form.address_line,
         primary_phone: form.primary_phone,
         primary_email: form.primary_email,
-        admin_name: form.admin_name,
-        admin_email: form.admin_email,
-        admin_user_id: adminUserId,
         plan: form.plan,
         billing_cycle: form.billing_cycle,
         status: form.payment_method === "complimentary_trial" ? "Trial" : "Active",
@@ -584,10 +560,15 @@ export function TenantsPage() {
         auto_renew: form.auto_renew,
         tax_amount: form.tax_amount,
         total_paid: form.total_payable,
-        created_at: new Date().toISOString(),
-      }).select("id").single();
-
-      if (dbError) throw dbError;
+      };
+      const onboarded = await request<{ tenant_id: string; admin_user_id: string }>("/api/auth/tenants/onboard", {
+        method: "POST",
+        body: JSON.stringify({
+          org: orgPayload,
+          admin: { email: form.admin_email, password: form.admin_password, full_name: form.admin_name, phone: form.admin_phone },
+        }),
+      });
+      const tenantInsertData = { id: onboarded.tenant_id };
 
       const newTenantId = tenantInsertData?.id;
 
