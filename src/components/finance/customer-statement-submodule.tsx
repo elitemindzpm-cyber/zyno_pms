@@ -895,8 +895,11 @@ export function CustomerStatementSubModule({
     vouchers.forEach((v) => {
       const vTenant = (v.tenant_name || "").trim().toLowerCase();
       const vUnitUpper = (v.unit_ref || "").trim().toUpperCase();
+      const stripTitle = (n: string) => n.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+      const normVTenant = stripTitle(vTenant);
+      const normCustName = stripTitle(custNameLower);
       const matchesCust =
-        (vTenant && (vTenant === custNameLower || (currentCustomer.customerId && vTenant.includes(currentCustomer.customerId.toLowerCase())))) ||
+        (vTenant && (vTenant === custNameLower || (normVTenant && normVTenant === normCustName) || (currentCustomer.customerId && vTenant.includes(currentCustomer.customerId.toLowerCase())))) ||
         (!vTenant && vUnitUpper && custUnitsUpper.has(vUnitUpper));
       if (!matchesCust) return;
 
