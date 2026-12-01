@@ -15,6 +15,16 @@ import { jwtSecret } from '../lib/config';
 import { signInBlockedFor, recordSignInFailure, clearSignInFailures } from '../lib/login-limiter';
 const JWT_EXPIRES = '7d';
 
+// The signed-in tenant's organisation details, so the UI shows its own name and document defaults.
+async function tenantOrgFor(tenantId: string | null) {
+  if (!tenantId) return null;
+  const o = await prisma.tenant_organisations.findFirst({
+    where: { id: tenantId },
+    select: { name: true, legal_entity_name: true, commercial_reg_no: true, tax_id_no: true, address_line: true, city: true, country: true, primary_phone: true, primary_email: true, custom_subdomain: true },
+  });
+  return o;
+}
+
 // ── Login ────────────────────────────────────────────────────────────────────
 router.post('/login', async (req: Request, res: Response) => {
   try {
@@ -90,6 +100,7 @@ router.post('/login', async (req: Request, res: Response) => {
         role: role,
         full_name: fullName,
         tenant_id: tenantId,
+        tenant_org: await tenantOrgFor(tenantId),
       },
       profile: {
         id: user.id,
@@ -145,6 +156,7 @@ router.get('/session', async (req: Request, res: Response) => {
         role: role,
         full_name: fullName,
         tenant_id: tenantId,
+        tenant_org: await tenantOrgFor(tenantId),
       },
       profile: {
         id: user.id,

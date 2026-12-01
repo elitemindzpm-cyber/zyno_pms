@@ -427,7 +427,7 @@ export function PropertyWiseProfitAndLossSubModule() {
   // Export CSV
   const handleExportCSV = () => {
     const rows = [
-      [`PROPERTY-WISE PROFIT & LOSS STATEMENT - ${branding.companyName || "Al Ameen Real Estate"}`],
+      [`PROPERTY-WISE PROFIT & LOSS STATEMENT - ${branding.companyName || "ZYNO Property Management System"}`],
       [`Period: ${selectedPeriod === "all" ? "All Periods (Consolidated)" : selectedPeriod} | Generated: ${new Date().toISOString().split("T")[0]}`],
       [],
       [
@@ -1011,14 +1011,14 @@ export function PropertyWiseProfitAndLossSubModule() {
         <div className="w-full rounded-lg overflow-hidden border border-border/40 shadow-xs max-h-24 mb-3 bg-white flex items-center justify-center">
           <img
             src={bannerUrl}
-            alt={branding.companyName || "Al Ameen Real Estate"}
+            alt={branding.companyName || "ZYNO Property Management System"}
             className="w-full h-auto max-h-24 object-contain"
           />
         </div>
         <div className="flex justify-between items-start border-b pb-4">
           <div>
-            <h2 className="text-lg font-bold text-primary">{branding.companyName || "Al Ameen Real Estate"}</h2>
-            <p className="text-xs text-muted-foreground">{branding.legalEntityName || "Al Ameen Real Estate W.L.L"} &bull; Finance &amp; Asset Management</p>
+            <h2 className="text-lg font-bold text-primary">{branding.companyName || "ZYNO Property Management System"}</h2>
+            <p className="text-xs text-muted-foreground">{branding.legalEntityName || "ZYNO Property Management System"} &bull; Finance &amp; Asset Management</p>
             <p className="text-[11px] text-muted-foreground">Property-Wise Profit and Loss Statement (Accrual Basis)</p>
           </div>
           <div className="text-right">
@@ -1084,7 +1084,7 @@ export function PropertyWiseProfitAndLossSubModule() {
           <div className="text-right">
             <p className="text-[10px] uppercase font-semibold text-muted-foreground">Authorized Corporate Seal</p>
             <div className="h-10 border border-dashed rounded px-4 py-1 text-[10px] font-mono text-muted-foreground flex items-center justify-center mt-1">
-              [AL AMEEN FINANCE SEAL]
+              [{(branding.companyName || "COMPANY").toUpperCase()} FINANCE SEAL]
             </div>
           </div>
         </div>

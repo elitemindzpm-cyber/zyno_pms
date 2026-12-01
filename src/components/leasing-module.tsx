@@ -11238,11 +11238,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               signatoryTitleOverride: "",
               notes: "The tenant confirms receipt of property keys, access cards, and condition checklist.",
               termsAndConditions: "The tenant accepts keys in good condition. All security tokens must be returned upon lease conclusion.",
-              footerNote: "Official Handover Protocol • Al Ameen Real Estate W.L.L",
+              footerNote: `Official Handover Protocol • ${branding.legalEntityName || branding.companyName}`,
               languageMode: "en" as const,
             };
 
-            const companyName = impersonation?.tenantName || branding.companyName || "Al Ameen Real Estate";
+            const companyName = impersonation?.tenantName || branding.companyName || "ZYNO Property Management System";
             const legalEntityName = branding.legalEntityName || companyName;
             const bannerUrl = tokenBranding.bannerImageUrl || branding.headerImageUrl;
             const signatoryName = tokenBranding.signatoryNameOverride || branding.authorizedSignatoryName || "Property Manager";
@@ -11763,7 +11763,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     <div class="page-content">
                       <!-- Page 1 Header Banner (100% full edge-to-edge bleed) -->
                       <div class="page1-header-banner">
-                        <img src="${bannerUrl || headerBanners?.page1 || ""}" alt="Al Ameen Letterhead" />
+                        <img src="${bannerUrl || headerBanners?.page1 || ""}" alt="Letterhead" />
                       </div>
 
                       <div class="page-body-padded">
@@ -11946,7 +11946,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                     </div>
                     <div class="page-footer">
-                      <div>Al Ameen Real Estate • Key Handover Protocol Ref: ${docRefNo}</div>
+                      <div>${getDocumentBranding().companyName} • Key Handover Protocol Ref: ${docRefNo}</div>
                       <div>Page 1 of 2 • الصفحة 1 من 2</div>
                     </div>
                   </div>
@@ -11957,7 +11957,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       <!-- Page 2+ Header Logo on Right -->
                       <div class="page-header-secondary-wrapper">
                         <div class="page-header-secondary">
-                          <img src="${headerBanners?.page2 || ""}" alt="Al Ameen Logo" />
+                          <img src="${headerBanners?.page2 || ""}" alt="Logo" />
                         </div>
                       </div>
 
@@ -12068,7 +12068,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                     </div>
                     <div class="page-footer">
-                      <div>Al Ameen Real Estate • Key Handover Protocol Ref: ${docRefNo}</div>
+                      <div>${getDocumentBranding().companyName} • Key Handover Protocol Ref: ${docRefNo}</div>
                       <div>Page 2 of 2 • الصفحة 2 من 2</div>
                     </div>
                   </div>
@@ -12093,7 +12093,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   <div className="w-full overflow-hidden bg-muted/20 border-b">
                     <img
                       src={bannerUrl || headerBanners?.page1 || ""}
-                      alt="Al Ameen Letterhead Banner"
+                      alt="Letterhead Banner"
                       className="w-full h-auto object-cover max-h-[140px]"
                     />
                   </div>

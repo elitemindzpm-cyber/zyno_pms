@@ -1227,7 +1227,7 @@ export function CustomerStatementSubModule({
     if (statementMode === "deposit") {
       filename = `security-deposit-statement-${currentCustomer.name.replace(/\s+/g, "_")}.csv`;
       rows = [
-        ["SECURITY DEPOSIT STATEMENT - Al Ameen Real Estate"],
+        [`SECURITY DEPOSIT STATEMENT - ${branding.companyName}`],
         [`Customer: ${currentCustomer.name} (${currentCustomer.customerId || currentCustomer.id})`],
         [`Period: ${fromDate} to ${toDate}`],
         [`Generated: ${new Date().toLocaleString()}`],
@@ -1256,7 +1256,7 @@ export function CustomerStatementSubModule({
     } else if (statementMode === "pdc") {
       filename = `pdc-custody-register-${currentCustomer.name.replace(/\s+/g, "_")}.csv`;
       rows = [
-        ["POST-DATED CHEQUES (PDC) REGISTER - Al Ameen Real Estate"],
+        [`POST-DATED CHEQUES (PDC) REGISTER - ${branding.companyName}`],
         [`Customer: ${currentCustomer.name} (${currentCustomer.customerId || currentCustomer.id})`],
         [`Generated: ${new Date().toLocaleString()}`],
         [],
@@ -1281,7 +1281,7 @@ export function CustomerStatementSubModule({
     } else {
       filename = `statement-of-account-receivables-${currentCustomer.name.replace(/\s+/g, "_")}.csv`;
       rows = [
-        ["STATEMENT OF ACCOUNT (RECEIVABLES) - Al Ameen Real Estate"],
+        [`STATEMENT OF ACCOUNT (RECEIVABLES) - ${branding.companyName}`],
         [`Customer: ${currentCustomer.name} (${currentCustomer.customerId || currentCustomer.id})`],
         [`Period: ${fromDate} to ${toDate}`],
         [`Generated: ${new Date().toLocaleString()}`],
@@ -1495,7 +1495,7 @@ export function CustomerStatementSubModule({
         <div className="w-full rounded-lg overflow-hidden border border-border/40 shadow-xs mb-4 bg-white">
           <img
             src={bannerUrl}
-            alt={branding.companyName || "Al Ameen Real Estate"}
+            alt={branding.companyName || "ZYNO Property Management System"}
             className="w-full h-auto object-contain block"
           />
         </div>
@@ -1506,15 +1506,15 @@ export function CustomerStatementSubModule({
           <div className="space-y-0.5 text-left">
             <div className="flex items-center gap-2 font-bold text-xl text-primary tracking-tight">
               <Building2 className="h-5 w-5 text-primary shrink-0" />
-              <span>{branding.companyName || "Al Ameen Real Estate"}</span>
+              <span>{branding.companyName || "ZYNO Property Management System"}</span>
             </div>
             <p className="text-xs text-muted-foreground font-semibold">
-              {branding.legalEntityName || "Al Ameen Real Estate W.L.L"}
+              {branding.legalEntityName || "ZYNO Property Management System"}
             </p>
             <p className="text-xs text-muted-foreground">Corporate Accounting &bull; Accounts Receivable Department</p>
-            <p className="text-xs text-muted-foreground">{branding.address || "Grand Hamad Avenue, Building 42, Floor 7, P.O. Box 24901, Doha - State of Qatar"}</p>
+            <p className="text-xs text-muted-foreground">{branding.address || "-"}</p>
             <p className="text-xs text-muted-foreground font-mono">
-              CR No: {branding.crNumber || "CR-90821-QA"} &bull; Tax ID: {branding.taxNumber || "TAX-300912-QA"} &bull; Tel: {branding.phone || "+974 4492 8800"}
+              CR No: {branding.crNumber || "-"} &bull; Tax ID: {branding.taxNumber || "-"} &bull; Tel: {branding.phone || "-"}
             </p>
           </div>
 
@@ -1529,7 +1529,7 @@ export function CustomerStatementSubModule({
             <p className="text-xs text-muted-foreground">إدارة الحسابات العامة والتحصيل المالي</p>
             <p className="text-xs text-muted-foreground">شارع حمد الكبير، مبنى 42، الطابق 7، الدوحة - دولة قطر</p>
             <p className="text-xs text-muted-foreground font-mono">
-              سجل تجاري: {branding.crNumber || "CR-90821-QA"} &bull; الرقم الضريبي: {branding.taxNumber || "TAX-300912-QA"} &bull; هاتف: {branding.phone || "+974 4492 8800"}
+              سجل تجاري: {branding.crNumber || "-"} &bull; الرقم الضريبي: {branding.taxNumber || "-"} &bull; هاتف: {branding.phone || "-"}
             </p>
           </div>
         </div>
@@ -2274,7 +2274,7 @@ export function CustomerStatementSubModule({
               <p className="text-muted-foreground">No bank receipt has been recorded for this customer yet.</p>
             )}
             <div className="pt-2">
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">For {branding.companyName || "Al Ameen Real Estate"}</p>
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">For {branding.companyName || "ZYNO Property Management System"}</p>
               <div className="h-10 flex items-center">
                 <div className="border border-dashed border-muted-foreground/40 rounded px-3 py-1 text-[9px] font-mono text-muted-foreground">
                   [FINANCIAL CONTROLLER STAMP]

@@ -121,7 +121,7 @@ export function AppShell({
   }
 
   const branding = getDocumentBranding();
-  const orgName = impersonation?.tenantName || branding.companyName || "Al Ameen Real Estate";
+  const orgName = impersonation?.tenantName || branding.companyName || "ZYNO Property Management System";
   const orgInitial = orgName.charAt(0).toUpperCase();
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -244,7 +244,7 @@ function NavModulesSidebar({
   pathname,
   searchParams,
   onSignOut,
-  orgName = "Al Ameen Real Estate",
+  orgName = "ZYNO Property Management System",
   orgInitial = "A",
 }: {
   navModules: NavModule[];
@@ -502,7 +502,7 @@ function LegacyNavGroupsLayout({
   isItemActive,
   onSignOut,
   children,
-  orgName = "Al Ameen Real Estate",
+  orgName = "ZYNO Property Management System",
   orgInitial = "A",
 }: {
   navGroups: NavGroup[];

@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { getDocumentBranding } from "@/lib/document-branding";
 import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -180,10 +181,10 @@ export function ProformaInvoiceDialog({
               {/* Buyer Information */}
               <div className="space-y-1 pr-3 border-r">
                 <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Billed To (Buyer / Client)</span>
-                <p className="text-sm font-bold text-foreground">Al Ameen Real Estate W.L.L</p>
+                <p className="text-sm font-bold text-foreground">{getDocumentBranding().legalEntityName}</p>
                 <p className="text-muted-foreground text-[11px]">Financial Operations &amp; Accounts Payable Division</p>
-                <p className="text-muted-foreground text-[11px]">Doha, State of Qatar &bull; CR: CR-90821-QA</p>
-                <p className="text-muted-foreground text-[11px]">Tax / VAT ID: TAX-300912-QA</p>
+                <p className="text-muted-foreground text-[11px]">{getDocumentBranding().address || "Qatar"} &bull; CR: {getDocumentBranding().crNumber || "-"}</p>
+                <p className="text-muted-foreground text-[11px]">Tax / VAT ID: {getDocumentBranding().taxNumber || "-"}</p>
               </div>
 
               {/* Vendor / Supplier Information */}
@@ -359,7 +360,7 @@ export function ProformaInvoiceDialog({
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-lg bg-white border shadow-sm shrink-0">
                   <QRCodeSVG 
-                    value={`ALAMEEN|CR:CR-90821-QA|TIN:TAX-300912-QA|INV:${invoice.invoice_number || invoice.invoice_no}|TOTAL:${totalAmount}|DATE:${invoice.invoice_date || invoice.date || new Date().toISOString().slice(0, 10)}`}
+                    value={`${(getDocumentBranding().companyName || "PMS").toUpperCase()}|CR:${getDocumentBranding().crNumber || "-"}|TIN:${getDocumentBranding().taxNumber || "-"}|INV:${invoice.invoice_number || invoice.invoice_no}|TOTAL:${totalAmount}|DATE:${invoice.invoice_date || invoice.date || new Date().toISOString().slice(0, 10)}`}
                     size={68}
                     level="M"
                   />

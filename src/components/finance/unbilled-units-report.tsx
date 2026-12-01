@@ -1077,14 +1077,14 @@ export function UnbilledUnitsReportSubModule() {
           <div className="w-full rounded-lg overflow-hidden border border-border/40 max-h-24 mb-2 bg-white flex items-center justify-center">
             <img
               src={bannerUrl}
-              alt={branding.companyName || "Al Ameen Real Estate"}
+              alt={branding.companyName || "ZYNO Property Management System"}
               className="w-full h-auto max-h-24 object-contain"
             />
           </div>
           <div className="flex justify-between items-start">
             <div>
               <h1 className="text-lg font-bold text-primary">
-                {branding.companyName || "Al Ameen Real Estate"} — Unbilled Units Report
+                {branding.companyName || "ZYNO Property Management System"} — Unbilled Units Report
               </h1>
               <p className="text-xs text-muted-foreground">
                 Units for Which Invoices Were Not Generated &bull; Scope:{" "}

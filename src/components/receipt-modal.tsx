@@ -318,14 +318,14 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
               <div className="flex items-center gap-2">
                 <Building className="h-6 w-6 text-primary" />
                 <h2 className="text-xl font-bold tracking-tight text-primary">
-                  {branding.companyName || "Al Ameen Real Estate"}
+                  {branding.companyName || "ZYNO Property Management System"}
                 </h2>
               </div>
               <p className="text-xs text-muted-foreground">
-                {branding.legalEntityName || "Al Ameen Real Estate W.L.L"} • CR: {branding.crNumber || "CR-90821-QA"}
+                {branding.legalEntityName || "ZYNO Property Management System"} • CR: {branding.crNumber || "-"}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                {branding.address || "Grand Hamad Avenue, Building 42, Floor 7, Doha, State of Qatar"}
+                {branding.address || "-"}
               </p>
             </div>
             <div className="text-right">
@@ -483,7 +483,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
             <div>
               <div className="border-b pb-8 border-dashed"></div>
               <p className="mt-2 font-semibold text-foreground">Authorized Signatory</p>
-              <p className="text-[10px]">{branding.companyName || 'Al Ameen Real Estate'}</p>
+              <p className="text-[10px]">{branding.companyName || 'ZYNO Property Management System'}</p>
             </div>
           </div>
         </div>

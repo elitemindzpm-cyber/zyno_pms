@@ -13,6 +13,11 @@ export function getTenantId(): string {
   return currentTenantId;
 }
 
+// The signed-in tenant's organisation record (name, CR, tax id, address...), delivered with the session.
+let currentTenantOrg: Record<string, any> | null = null;
+export function getTenantOrg(): Record<string, any> | null { return currentTenantOrg; }
+export function setTenantOrg(org: Record<string, any> | null | undefined): void { currentTenantOrg = org ?? null; }
+
 export function setTenantId(tenantId: string): void {
   currentTenantId = tenantId || DEFAULT_TENANT_ID;
 }
@@ -118,11 +123,13 @@ export const authApi = {
       body: JSON.stringify({ email, password }),
     });
     if (res?.user?.tenant_id) setTenantId(res.user.tenant_id);
+    setTenantOrg(res?.user?.tenant_org);
     return res;
   },
   getSession: async () => {
     const res = await request<{ user: any; profile: any }>('/api/auth/session').catch(() => ({ user: null, profile: null }));
     if (res?.user?.tenant_id) setTenantId(res.user.tenant_id);
+    setTenantOrg(res?.user?.tenant_org);
     return res;
   },
   logout: async () => {
