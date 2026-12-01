@@ -5607,11 +5607,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         status: "posted",
         posted_at: new Date().toISOString(),
       }).then(({ data: vData, error: vErr }) => {
+        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
         if (!vErr && vData?.id) {
           void db.from("fin_voucher_lines").insert([
             { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
             { voucher_id: vData.id, account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-          ]);
+          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
         }
       }, (err: any) => console.warn("[renewLease] SD GL posting note:", err));
     }
@@ -5910,11 +5911,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         status: "posted",
         posted_at: new Date().toISOString(),
       }).then(({ data: vData, error: vErr }) => {
+        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
         if (!vErr && vData?.id) {
           void db.from("fin_voucher_lines").insert([
             { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: rentAmt, credit_amount: 0, description: `Rent Differential — ${oldLease.tenantName}` },
             { voucher_id: vData.id, account_code: "41100001", account_name: "Rental Revenue", debit_amount: 0, credit_amount: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
-          ]);
+          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
         }
       }, (err: any) => console.warn("[renewLease] Rent GL posting note:", err));
     }
@@ -5970,11 +5972,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         status: "posted",
         posted_at: new Date().toISOString(),
       }).then(({ data: vData, error: vErr }) => {
+        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
         if (!vErr && vData?.id) {
           void db.from("fin_voucher_lines").insert([
             { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
             { voucher_id: vData.id, account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-          ]);
+          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
         }
       }, (err: any) => console.warn("[renewLease] SD GL posting note:", err));
     }

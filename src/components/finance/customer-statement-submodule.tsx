@@ -649,7 +649,7 @@ export function CustomerStatementSubModule({
           unit: p.unit || (p as any).unit_ref || lease?.unit || currentCustomer.unit || "Unit",
           debit: 0,
           credit: Number(p.amount) || 0,
-          status: isDeposited ? "Deposited" : "Cleared",
+          status: "Cleared",
         });
       }
     });
