@@ -4984,7 +4984,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         zoneEn: propObj?.area_zone || (lease as any).zone || lease.property,
         zoneAr: (lease as any).zoneAr || propObj?.area_zone || lease.property,
         streetNumber: propObj?.street_building_name || (lease as any).streetNumber || undefined,
-        buildingNumber: propObj?.plot_building_no || (lease as any).buildingNumber || undefined,
+        // Building: the property's plot/building number, else the unit's own Block / Tower.
+        buildingNumber: propObj?.plot_building_no || unitObj?.block_tower || (lease as any).buildingNumber || undefined,
         propertyUnitNumber: lease.unit,
         monthlyRent: Number(lease.monthlyRent) || 0,
         // Exactly what was agreed on the lease. No fallback to a month's rent.
@@ -4996,7 +4997,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         leaseEndDate: lease.endDate,
         // Bedroom & furnishing from unit master (overrides fallback)
         bedroomCount: unitObj?.bedrooms ?? (lease as any).bedroomCount ?? undefined,
-        furnishingStatusEn: unitObj?.furnishing || (lease as any).furnishingStatusEn || undefined,
+        furnishingStatusEn: unitObj?.furnishing || unitObj?.furnishing_type || (lease as any).furnishingStatusEn || undefined,
         // Meter numbers from unit master
         electricityNumber: unitObj?.electricity_meter_no || (lease as any).electricityNumber || undefined,
         waterNumber: unitObj?.water_meter_no || (lease as any).waterNumber || undefined,
