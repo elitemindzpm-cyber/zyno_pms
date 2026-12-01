@@ -454,6 +454,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         allLeases.find(l =>
           norm(l.id) === norm(id) ||
           (num && norm(l.lease_number) === norm(num)) ||
+          norm(l.lease_number) === norm(id) ||
+          norm(l.lease_number) === `LES-${norm(id)}` ||
           norm(l.lease_number) === `LS-${norm(id)}` ||
           norm(l.lease_number) === `LS-${norm(num)}`);
       const fillFromLocal = (target: any, local: any) => {

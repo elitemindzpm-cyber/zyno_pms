@@ -5501,8 +5501,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           notice_period_days: data.noticePeriodDays || 60,
           previous_lease_id: isOldUUID ? oldLease.id : undefined,
           previous_lease_number: isOldUUID ? undefined : (oldLease.contractNumber || oldLease.id),
-          unit_id: uRow?.id || undefined,
-          property_id: uRow?.property_id || undefined,
+          // Fall back to the prior lease's own ids when the name lookup fails, so the renewal keeps its unit, property and tenant.
+          unit_id: uRow?.id || (oldLease as any).unitId || undefined,
+          property_id: uRow?.property_id || (oldLease as any).propertyId || undefined,
           customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
         };
         const { error: renewErr } = await db.from("leases").insert(leasePayload);
@@ -5783,8 +5784,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             notice_period_days: Number(renewalResponseForm.noticePeriodDays) || 60,
             previous_lease_id: isOldUUID ? oldLease.id : undefined,
             previous_lease_number: isOldUUID ? undefined : (oldLease.contractNumber || oldLease.id),
-            unit_id: uRow?.id || undefined,
-            property_id: uRow?.property_id || undefined,
+            // Fall back to the prior lease's own ids when the name lookup fails, so the renewal keeps its unit, property and tenant.
+            unit_id: uRow?.id || (oldLease as any).unitId || undefined,
+            property_id: uRow?.property_id || (oldLease as any).propertyId || undefined,
             customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
           };
           const { error: renewErr } = await db.from("leases").insert(leasePayload);

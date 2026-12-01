@@ -501,7 +501,7 @@ export function CustomerStatementSubModule({
 
     return combinedPdcs.filter(p => {
       // 1. Direct lease match
-      if (p.leaseId && customerLeases.some(l => l.id === p.leaseId || (l as any).contractNumber === p.leaseId || (l as any).contract_number === p.leaseId)) {
+      if (p.leaseId && customerLeases.some(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId || (l as any).contractNumber === p.leaseId || (l as any).contract_number === p.leaseId)) {
         return true;
       }
       // A cheque tied to another lease, or to another tenant, belongs to that tenant even if the unit is the same
@@ -634,19 +634,22 @@ export function CustomerStatementSubModule({
     // 2. Cleared PDCs
     customerPdcs.forEach(p => {
       const st = (p.status || "").toLowerCase().trim();
-      if (st === "cleared") {
+      // A deposited cheque already credits the customer's receivable in the ledger (Dr PDC Liability / Cr Tenant Rent
+      // Receivable is posted at deposit), so the statement must credit it too - otherwise it disagrees with the TB and ageing.
+      if (st === "cleared" || st === "deposited") {
+        const isDeposited = st === "deposited";
         const chq = p.chequeNo || p.chequeNumber || (p as any).cheque_number || "";
-        const lease = customerLeases.find(l => l.id === p.leaseId);
+        const lease = customerLeases.find(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId);
         rows.push({
-          date: p.clearedDate || (p as any).cleared_date || p.date || p.dueDate || p.depositDate || "2026-10-01",
+          date: (isDeposited ? (p.depositDate || (p as any).deposit_date) : undefined) || p.clearedDate || (p as any).cleared_date || p.date || p.dueDate || p.depositDate || "2026-10-01",
           docType: "PDC_CLEARED",
           refNo: `CHQ-${chq}`,
-          description: `PDC Realization - ${p.bank || (p as any).bank_name || "Bank"} Cheque #${chq}`,
+          description: `${isDeposited ? "PDC Deposited" : "PDC Realization"} - ${p.bank || (p as any).bank_name || "Bank"} Cheque #${chq}`,
           property: p.property || (p as any).property_name || lease?.property || currentCustomer.property || "Property",
           unit: p.unit || (p as any).unit_ref || lease?.unit || currentCustomer.unit || "Unit",
           debit: 0,
           credit: Number(p.amount) || 0,
-          status: "Cleared",
+          status: isDeposited ? "Deposited" : "Cleared",
         });
       }
     });
