@@ -5496,6 +5496,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           security_deposit: newSecurityDeposit,
           number_of_pdc: data.pdcs.length,
           pdc_schedule: "none",
+          // The cheques are saved with the lease in the same transaction, so they appear in PDC Management and the customer
+          // statement. They used to exist only on screen and disappeared after a reload.
+          pdcs: (data.pdcs || []).map((p: any) => ({
+            cheque_number: String(p.chequeNo || "").trim(),
+            maturity_date: p.date,
+            amount: Number(p.amount) || 0,
+            status: "In Hand",
+          })).filter((p: any) => p.cheque_number && p.maturity_date),
           payment_frequency: data.paymentFrequency || "Monthly",
           grace_period_days: data.gracePeriodDays || 5,
           notice_period_days: data.noticePeriodDays || 60,
