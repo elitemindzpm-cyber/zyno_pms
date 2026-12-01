@@ -589,7 +589,32 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
 
       // Map existing relational leases strictly from database
-      const existingLeases: PmsLease[] = (leasesRes.data || [])
+      // A renewal saved without its unit, property or customer inherits them from the lease it renews, so it is billed
+      // and listed with its tenant instead of being left out (bulk invoicing, statements).
+      const leaseRowsAll: any[] = leasesRes.data || [];
+      const rowById = new Map<string, any>();
+      const rowByNo = new Map<string, any>();
+      leaseRowsAll.forEach((r: any) => { if (r.id) rowById.set(String(r.id), r); if (r.lease_number) rowByNo.set(String(r.lease_number), r); });
+      const withInheritedLinks = (row: any) => {
+        let cur = row;
+        for (let hop = 0; hop < 6 && (!cur.unit_id || !cur.customer_id || !cur.property_id); hop++) {
+          const prev = (cur.previous_lease_id && rowById.get(String(cur.previous_lease_id))) || (cur.previous_lease_number && rowByNo.get(String(cur.previous_lease_number)));
+          if (!prev || prev === cur) break;
+          row = {
+            ...row,
+            unit_id: row.unit_id || prev.unit_id,
+            property_id: row.property_id || prev.property_id,
+            customer_id: row.customer_id || prev.customer_id,
+            properties: row.properties || prev.properties,
+            customers: row.customers || prev.customers,
+            tenant_name: row.tenant_name || prev.tenant_name,
+          };
+          cur = prev;
+        }
+        return row;
+      };
+      const existingLeases: PmsLease[] = leaseRowsAll
+        .map(withInheritedLinks)
         .map((l: any) => {
           const uIdentifier = unitMap.get(l.unit_id) || l.unit_ref || l.unit || "";
           // Date only (YYYY-MM-DD): the database returns a full timestamp, which date inputs and printouts cannot show.
