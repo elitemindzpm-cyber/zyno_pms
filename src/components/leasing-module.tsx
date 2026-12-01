@@ -25,7 +25,7 @@ import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, Pagi
 import { useAppData } from "@/lib/app-data-context";
 import { buildUnitTenantCustomers } from "@/lib/unit-tenant-customers";
 import { fetchAssets, updateAsset, db, type Asset as DbAsset } from "@/lib/db";
-import { insertVoucherOnce } from "@/lib/finance/voucher-persist";
+import { insertVoucherOnce, postVoucherWithLines } from "@/lib/finance/voucher-persist";
 import { request as apiRequest } from "@/lib/api-client";
 import { getTodayIST, getCurrentISTDate, formatDateDDMMYYYY } from "@/lib/date-utils";
 import { DYNAMIC_MASTERS_UPDATED_EVENT, DynamicMastersService } from "@/lib/dynamic-masters-service";
@@ -4012,8 +4012,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       setLeases(prev => prev.map(l => l.id === targetLease.id ? { ...l, status: "active" as LeaseStatus } : l));
       setUnits(prev => prev.map(u => (u.unit === targetLease.unit || (u as any).unit_number === targetLease.unit) ? { ...u, status: "Occupied" } : u));
       try {
-        void db.from("leases").update({ lease_status: "active" }).eq("id", targetLease.id);
-        void db.from("units").update({ status: "Occupied" }).eq("unit_number", targetLease.unit);
+        void db.from("leases").update({ lease_status: "active" }).eq("id", targetLease.id).then(({ error }: any) => {
+          if (error) toast.error(`Lease approval was not saved: ${error.message}`);
+        });
+        void db.from("units").update({ status: "Occupied" }).eq("unit_number", targetLease.unit).then(({ error }: any) => {
+          if (error) toast.error(`Unit status was not saved: ${error.message}`);
+        });
       } catch (e) {
         console.warn("Lease approval DB sync:", e);
       }
@@ -5606,7 +5610,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = data.securityDeposit.chequeDate || today.toISOString().split("T")[0];
-      void insertVoucherOnce({
+      void postVoucherWithLines({
         voucher_number: `VCH-SD-${sdRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -5614,15 +5618,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         total_amount: depositTopUp,
         status: "posted",
         posted_at: new Date().toISOString(),
-      }).then(({ data: vData, error: vErr }) => {
-        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
-        if (!vErr && vData?.id) {
-          void db.from("fin_voucher_lines").insert([
-            { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-            { voucher_id: vData.id, account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
-        }
-      }, (err: any) => console.warn("[renewLease] SD GL posting note:", err));
+      }, [
+            { account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+            { account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+          ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] voucher was not saved:", r.error);
+        toast.error(`Ledger voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance and has been removed from the screen.`);
+        setVouchers((items) => items.filter((v: any) => v.receiptNo !== sdRef));
+        window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+      });
     }
 
     // Process Increased Rent Payment if provided
@@ -5645,6 +5650,28 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         status: "posted",
       };
       newVouchers.push(rentVoucher);
+
+      // Save it to the ledger too (it used to exist on screen only, so it never reached the Trial Balance).
+      const rentDrCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
+      const rentDrName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
+      void postVoucherWithLines({
+        voucher_number: `VCH-RENT-${rentRef}`,
+        voucher_date: data.increasedRent.date || today.toISOString().split("T")[0],
+        voucher_type: "RV",
+        description: `Rent Increase / Advance Received — ${oldLease.tenantName} (${oldLease.unit}) [${rentRef}]`,
+        total_amount: rentAmt,
+        status: "posted",
+        posted_at: new Date().toISOString(),
+      }, [
+        { account_code: rentDrCode, account_name: rentDrName, debit_amount: rentAmt, credit_amount: 0, description: `Rent Differential — ${oldLease.tenantName}` },
+        { account_code: "41100001", account_name: "Rental Revenue", debit_amount: 0, credit_amount: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
+      ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] rent voucher was not saved:", r.error);
+        toast.error(`Rent voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance and has been removed from the screen.`);
+        setVouchers((items) => items.filter((v: any) => v.receiptNo !== rentRef));
+        window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+      });
     }
 
     if (newVouchers.length > 0) {
@@ -5910,7 +5937,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.rentPaymentDate || today.toISOString().split("T")[0];
-      void insertVoucherOnce({
+      void postVoucherWithLines({
         voucher_number: `VCH-RENT-${rentRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -5918,15 +5945,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         total_amount: rentAmt,
         status: "posted",
         posted_at: new Date().toISOString(),
-      }).then(({ data: vData, error: vErr }) => {
-        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
-        if (!vErr && vData?.id) {
-          void db.from("fin_voucher_lines").insert([
-            { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: rentAmt, credit_amount: 0, description: `Rent Differential — ${oldLease.tenantName}` },
-            { voucher_id: vData.id, account_code: "41100001", account_name: "Rental Revenue", debit_amount: 0, credit_amount: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
-          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
-        }
-      }, (err: any) => console.warn("[renewLease] Rent GL posting note:", err));
+      }, [
+            { account_code: drCode, account_name: drName, debit_amount: rentAmt, credit_amount: 0, description: `Rent Differential — ${oldLease.tenantName}` },
+            { account_code: "41100001", account_name: "Rental Revenue", debit_amount: 0, credit_amount: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
+          ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] voucher was not saved:", r.error);
+        toast.error(`Ledger voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance and has been removed from the screen.`);
+        setVouchers((items) => items.filter((v: any) => v.receiptNo !== rentRef));
+        window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+      });
     }
 
     // Process Security Deposit Top-Up / Payment (Optional)
@@ -5971,7 +5999,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.securityChequeDate || today.toISOString().split("T")[0];
-      void insertVoucherOnce({
+      void postVoucherWithLines({
         voucher_number: `VCH-SD-${sdRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -5979,15 +6007,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         total_amount: depositTopUp,
         status: "posted",
         posted_at: new Date().toISOString(),
-      }).then(({ data: vData, error: vErr }) => {
-        if (vErr || !vData?.id) { console.error("[ledger] voucher was not saved:", vErr); toast.error(`Ledger voucher was not saved (${vErr?.message || "no id returned"}). It is not in the Trial Balance.`); }
-        if (!vErr && vData?.id) {
-          void db.from("fin_voucher_lines").insert([
-            { voucher_id: vData.id, account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-            { voucher_id: vData.id, account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-          ]).then((r: any) => { if (r?.error) { console.error("[ledger] voucher lines were not posted:", r.error); toast.error(`Ledger lines were not posted (${r.error?.message || r.error}). The voucher is not in the Trial Balance.`); } });
-        }
-      }, (err: any) => console.warn("[renewLease] SD GL posting note:", err));
+      }, [
+            { account_code: drCode, account_name: drName, debit_amount: depositTopUp, credit_amount: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+            { account_code: "21500001", account_name: "Security Deposit Liability", debit_amount: 0, credit_amount: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+          ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] voucher was not saved:", r.error);
+        toast.error(`Ledger voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance and has been removed from the screen.`);
+        setVouchers((items) => items.filter((v: any) => v.receiptNo !== sdRef));
+        window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+      });
     }
 
     if (newVouchers.length > 0) {

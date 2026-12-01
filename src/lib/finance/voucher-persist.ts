@@ -27,3 +27,23 @@ export async function insertVoucherOnce(row: Record<string, any>): Promise<{ dat
   const { data, error } = await db.from("fin_vouchers").insert(row).select("id").single();
   return { data, error };
 }
+
+/**
+ * Saves a voucher and its ledger lines as one unit. If the lines cannot be saved, the header is removed again so the
+ * ledger never holds a voucher without lines (that is how a deposit ended up on a statement but not in the Trial
+ * Balance). The caller should only treat the voucher as posted when `ok` is true.
+ */
+export async function postVoucherWithLines(
+  header: Record<string, any>,
+  lines: Record<string, any>[],
+): Promise<{ ok: boolean; id?: string; error?: any }> {
+  const { data, error } = await insertVoucherOnce(header);
+  if (error?.code === "DUPLICATE_VOUCHER") return { ok: true }; // already posted by another flow
+  if (error || !data?.id) return { ok: false, error: error || { message: "no voucher id returned" } };
+  const res: any = await db.from("fin_voucher_lines").insert(lines.map((l) => ({ ...l, voucher_id: data.id })));
+  if (res?.error) {
+    try { await db.from("fin_vouchers").delete().eq("id", data.id); } catch { /* the failure is reported below */ }
+    return { ok: false, id: data.id, error: res.error };
+  }
+  return { ok: true, id: data.id };
+}
