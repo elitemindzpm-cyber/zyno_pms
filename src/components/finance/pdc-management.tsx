@@ -173,6 +173,8 @@ interface GlConfirmModalProps {
   bankAccounts?: CompanyBankAccount[];
   selectedBankAccountId?: string;
   onBankAccountIdChange?: (id: string) => void;
+  /** Clearing a cheque that was already deposited: the bank it was deposited to, shown read-only. */
+  lockedBankAccountId?: string | null;
   depositSlipNo?: string;
   onDepositSlipNoChange?: (slip: string) => void;
   depositDate?: string;
@@ -193,6 +195,7 @@ function GlConfirmModal({
   bankAccounts = DEFAULT_COMPANY_BANK_ACCOUNTS,
   selectedBankAccountId,
   onBankAccountIdChange,
+  lockedBankAccountId,
   depositSlipNo,
   onDepositSlipNoChange,
   depositDate,
@@ -295,6 +298,17 @@ function GlConfirmModal({
               )}
             </div>
 
+            {config.action === "clear" && lockedBankAccountId && (() => {
+              const lb = activeBankAccounts.find((b) => String(b.id) === String(lockedBankAccountId));
+              return lb ? (
+                <div className="rounded-md border bg-background px-3 py-2 text-xs">
+                  <div className="font-semibold">{lb.accountTitle} ({lb.bankName})</div>
+                  <div className="text-[10px] text-muted-foreground font-mono">IBAN: {lb.iban} • GL {lb.glCode}</div>
+                  <div className="text-[10px] text-muted-foreground mt-1">The cheque was deposited to this account, so it clears here.</div>
+                </div>
+              ) : null;
+            })()}
+            {!(config.action === "clear" && lockedBankAccountId && activeBankAccounts.some((b) => String(b.id) === String(lockedBankAccountId))) && (
             <Select
               value={selectedBankAccountId || selectedBank?.id}
               onValueChange={(val) => onBankAccountIdChange?.(val)}
@@ -313,6 +327,7 @@ function GlConfirmModal({
                 ))}
               </SelectContent>
             </Select>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <div className="space-y-1">
@@ -442,6 +457,7 @@ export function PdcManagement() {
   const [glConfirmOpen, setGlConfirmOpen] = useState(false);
   const [pendingActionPdc, setPendingActionPdc] = useState<any | null>(null);
   const [pendingAction, setPendingAction] = useState<"deposit" | "clear" | "return" | "cancel" | null>(null);
+  const [lockedBankAccountId, setLockedBankAccountId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [dishonorReason, setDishonorReason] = useState("عدم كفاية الرصيد (Insufficient Funds)");
 
@@ -1243,7 +1259,12 @@ export function PdcManagement() {
       );
       if (activeOnly.length > 0) {
         setBankAccounts(activeOnly);
+        // Clearing a deposited cheque uses the bank it was deposited to; it is not chosen again.
+        const depBank = action === "clear" && pdc?.bank_id != null
+          ? activeOnly.find((a) => String(a.id) === String(pdc.bank_id)) : undefined;
+        setLockedBankAccountId(depBank ? String(depBank.id) : null);
         setSelectedBankAccountId((prev) => {
+          if (depBank) return String(depBank.id);
           if (activeOnly.some((a) => a.id === prev)) return prev;
           const def = activeOnly.find((a) => a.isDefault) || activeOnly[0];
           return def ? def.id : activeOnly[0].id;
@@ -4602,6 +4623,7 @@ export function PdcManagement() {
         bankAccounts={bankAccounts}
         selectedBankAccountId={selectedBankAccountId}
         onBankAccountIdChange={setSelectedBankAccountId}
+        lockedBankAccountId={lockedBankAccountId}
         depositSlipNo={depositSlipNo}
         onDepositSlipNoChange={setDepositSlipNo}
         depositDate={depositDate}
