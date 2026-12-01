@@ -18,6 +18,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
 import { useAppData } from "@/lib/app-data-context";
 import { fetchAssets, updateAsset, db, type Asset as DbAsset } from "@/lib/db";
+import { postVoucherWithLines } from "@/lib/finance/voucher-persist";
 import { generateLeaseAgreementBlob } from "@/components/lease-agreement-template";
 import { LeaseRenewalStepperModal, type RenewalSubmitData } from "@/components/lease-renewal-stepper-modal";
 import { getTodayIST, getCurrentISTDate, formatDateDDMMYYYY } from "@/lib/date-utils";
@@ -2286,7 +2287,7 @@ function LeasingPage() {
         lease_id: renewed.id,
       }));
       void db.from("pdcs").insert(dbPdcs).then(({ error }) => {
-        if (error) console.warn("[renewLease] pdcs insert note:", error.message);
+        if (error) { console.error("[renewLease] pdcs insert failed:", error.message); toast.error(`Renewal cheques were not saved: ${error.message}`); }
         else console.log("[renewLease] PDCs inserted into pdcs table successfully");
       });
 
@@ -2301,7 +2302,7 @@ function LeasingPage() {
         tenant_name: oldLease.tenantName,
       }));
       void db.from("fin_pdc_register").insert(dbFinPdcs).then(({ error }) => {
-        if (error) console.warn("[renewLease] fin_pdc_register insert note:", error.message);
+        if (error) { console.error("[renewLease] fin_pdc_register insert failed:", error.message); toast.error(`Cheque register was not updated: ${error.message}`); }
       });
     } catch (e) {
       console.warn("Error persisting renewal PDCs to Db:", e);
@@ -2546,7 +2547,7 @@ function LeasingPage() {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.rentPaymentDate || today.toISOString().split("T")[0];
-      void db.from("fin_vouchers").insert({
+      void postVoucherWithLines({
         voucher_number: `VCH-RENT-${rentRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -2554,14 +2555,15 @@ function LeasingPage() {
         total_amount: rentAmt,
         status: "posted",
         posted_at: new Date().toISOString(),
-      }).select("id").single().then(({ data: vData, error: vErr }) => {
-        if (!vErr && vData?.id) {
-          void db.from("fin_voucher_lines").insert([
-            { voucher_id: vData.id, account_code: drCode, account_name: drName, debit: rentAmt, credit: 0, description: `Rent Differential — ${oldLease.tenantName}` },
-            { voucher_id: vData.id, account_code: "41100001", account_name: "Rental Revenue", debit: 0, credit: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
-          ]);
-        }
-      }, err => console.warn("[renewLease] Rent GL posting note:", err));
+      }, [
+            { account_code: drCode, account_name: drName, debit: rentAmt, credit: 0, description: `Rent Differential — ${oldLease.tenantName}` },
+            { account_code: "41100001", account_name: "Rental Revenue", debit: 0, credit: rentAmt, description: `Rent Differential — ${oldLease.tenantName}` },
+          ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] voucher was not saved:", r.error);
+        toast.error(`Ledger voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance.`);
+        setVouchers((items: any[]) => items.filter((v: any) => v.receiptNo !== rentRef));
+      });
     }
 
     // Process Security Deposit Top-Up / Payment (Optional)
@@ -2604,7 +2606,7 @@ function LeasingPage() {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.securityChequeDate || today.toISOString().split("T")[0];
-      void db.from("fin_vouchers").insert({
+      void postVoucherWithLines({
         voucher_number: `VCH-SD-${sdRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -2612,14 +2614,15 @@ function LeasingPage() {
         total_amount: depositTopUp,
         status: "posted",
         posted_at: new Date().toISOString(),
-      }).select("id").single().then(({ data: vData, error: vErr }) => {
-        if (!vErr && vData?.id) {
-          void db.from("fin_voucher_lines").insert([
-            { voucher_id: vData.id, account_code: drCode, account_name: drName, debit: depositTopUp, credit: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-            { voucher_id: vData.id, account_code: "21500001", account_name: "Security Deposit Liability", debit: 0, credit: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
-          ]);
-        }
-      }, err => console.warn("[renewLease] SD GL posting note:", err));
+      }, [
+            { account_code: drCode, account_name: drName, debit: depositTopUp, credit: 0, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+            { account_code: "21500001", account_name: "Security Deposit Liability", debit: 0, credit: depositTopUp, description: `Security Deposit Top-Up — ${oldLease.tenantName}` },
+          ]).then((r) => {
+        if (r.ok) return;
+        console.error("[ledger] voucher was not saved:", r.error);
+        toast.error(`Ledger voucher was not saved (${r.error?.message || "unknown error"}). It is not in the Trial Balance.`);
+        setVouchers((items: any[]) => items.filter((v: any) => v.receiptNo !== sdRef));
+      });
     }
 
     if (newVouchers.length > 0) {

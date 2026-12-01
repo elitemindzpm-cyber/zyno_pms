@@ -750,7 +750,9 @@ export async function depositPdc(
       ctx.cheque_number, ctx.unitCode, ctx.pdcType,
     );
   } catch (glErr: any) {
-    console.warn('[depositPdc] GL deposit notice:', glErr?.message || glErr);
+    // The cheque must not be marked Deposited when the ledger entry was not posted (statements would show it, the Trial Balance would not).
+    console.error('[depositPdc] GL posting failed:', glErr?.message || glErr);
+    throw new Error(`Cheque ${ctx.cheque_number} was not deposited: the ledger entry could not be posted (${glErr?.message || 'unknown error'}).`);
   }
 
   const finBankId =
@@ -848,7 +850,16 @@ export async function clearPdc(
         } : undefined,
       );
     } catch (glErr: any) {
-      console.warn('[clearPdc] GL deposit notice:', glErr?.message || glErr);
+      console.error('[clearPdc] GL deposit leg failed:', glErr?.message || glErr);
+      // Put the status back so the register and the ledger agree, then report it.
+      try {
+        await persistPdcStatusUpdate({
+          ctx, pdcId,
+          finUpdates: { status: ctx.status || 'In Hand' },
+          legacyUpdates: { status: status, status_pdc: status },
+        });
+      } catch (revertErr: any) { console.error('[clearPdc] could not restore status:', revertErr?.message || revertErr); }
+      throw new Error(`Cheque ${ctx.cheque_number} was not cleared: the bank deposit entry could not be posted (${glErr?.message || 'unknown error'}).`);
     }
   }
 
@@ -874,7 +885,15 @@ export async function clearPdc(
       ctx.cheque_number, ctx.unitCode, ctx.pdcType,
     );
   } catch (glErr: any) {
-    console.warn('[clearPdc] GL clear notice:', glErr?.message || glErr);
+    console.error('[clearPdc] GL clear failed:', glErr?.message || glErr);
+    try {
+      await persistPdcStatusUpdate({
+        ctx, pdcId,
+        finUpdates: { status: 'Deposited', cleared_date: undefined },
+        legacyUpdates: { status: 'deposited', status_pdc: 'deposited' },
+      });
+    } catch (revertErr: any) { console.error('[clearPdc] could not restore status:', revertErr?.message || revertErr); }
+    throw new Error(`Cheque ${ctx.cheque_number} was not cleared: the ledger entry could not be posted (${glErr?.message || 'unknown error'}).`);
   }
 }
 
@@ -947,7 +966,8 @@ export async function returnPdc(
         ctx.pdcType,
       );
     } catch (e: any) {
-      console.warn('[returnPdc] GL notice:', e?.message || e);
+      console.error('[returnPdc] GL posting failed:', e?.message || e);
+      throw new Error(`Cheque ${ctx.cheque_number} was not returned: the ledger entry could not be posted (${e?.message || 'unknown error'}).`);
     }
   }
 
