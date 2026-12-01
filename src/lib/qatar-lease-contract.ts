@@ -76,6 +76,8 @@ export interface LeaseContractData {
   postDatedChequeCount?: number;
   postDatedChequeCountAr?: string;
   securityDepositMonthsEn?: string;
+  depositClauseEn?: string;
+  depositClauseAr?: string;
   securityDepositMonthsAr?: string;
   securityDepositAmount?: number;
   depositReceivedAmount?: number;
@@ -543,6 +545,35 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     ? "13 شهراً (12 شهراً مدفوعاً + شهر إعفاء من الإيجار)"
     : (raw.leaseDurationWordsAr || monthsToArabicWords(termMonths));
 
+  // Clause 4 (security deposit), written from what the lease actually holds: a whole-month deposit reads as "N months'
+  // rent", any other amount as a fixed sum, and a lease with no deposit says so instead of "QAR 0 rent".
+  const receivedDeposit = Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? 0);
+  const balanceDeposit = Number(raw.depositBalanceDue ?? 0);
+  const alreadyReceived = Boolean(raw.depositAlreadyReceived);
+  const utilEn = utilDeposit > 0 ? ` and Qr ${utilDeposit}/- for Electricity / water deposit` : "";
+  const utilAr = utilDeposit > 0 ? ` و ${utilDeposit} ريال قطري كتأمين للكهرباء/المياه` : "";
+  const receivedEn = receivedDeposit > 0
+    ? ` (${alreadyReceived ? "already received" : "received"} Qr ${receivedDeposit}/- as deposit${balanceDeposit > 0 ? `; balance to be collected Qr ${balanceDeposit}/-` : ""})`
+    : "";
+  const receivedAr = receivedDeposit > 0
+    ? ` (${alreadyReceived ? "تم استلامه مسبقاً" : "تم استلام"} ${receivedDeposit} ريال قطري كوديعة${balanceDeposit > 0 ? `؛ الرصيد المطلوب تحصيله ${balanceDeposit} ريال قطري` : ""})`
+    : "";
+  let depositClauseEn: string;
+  let depositClauseAr: string;
+  if (deposit > 0) {
+    const lead = depositWholeMonths
+      ? `In addition, ${raw.securityDepositMonthsEn || depositMonthsEn} rent for security deposit`
+      : `In addition, a security deposit of Qr ${deposit.toLocaleString("en-US")}/-`;
+    const leadAr = depositWholeMonths
+      ? `بالإضافة الى مبلغ إيجار ${raw.securityDepositMonthsAr || depositMonthsAr} كضمان`
+      : `بالإضافة الى مبلغ تأمين قدره ${deposit.toLocaleString("en-US")} ريال قطري`;
+    depositClauseEn = `${lead}${utilEn} to be paid by the Tenant, which is refundable at the end of Tenancy${receivedEn}.`;
+    depositClauseAr = `${leadAr}${utilAr} يدفعه المستأجر. وهذا المبلغ قابل للاسترداد في نهاية فترة الايجار${receivedAr}.`;
+  } else {
+    depositClauseEn = `No security deposit is payable under this contract${utilDeposit > 0 ? ` other than Qr ${utilDeposit}/- for Electricity / water deposit, refundable at the end of Tenancy` : ""}.`;
+    depositClauseAr = `لا يوجد مبلغ تأمين (ضمان) مستحق بموجب هذا العقد${utilDeposit > 0 ? ` باستثناء ${utilDeposit} ريال قطري كتأمين للكهرباء/المياه قابل للاسترداد في نهاية فترة الايجار` : ""}.`;
+  }
+
   return {
     contractNumber: raw.contractNumber && String(raw.contractNumber).trim() ? String(raw.contractNumber).trim() : standardContractNum,
     contractDate: formatEnglishDate(contractDateSrc),
@@ -598,6 +629,8 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     postDatedChequeCountEn: countWordsEn(postDatedCount),
     securityDepositMonthsEn: raw.securityDepositMonthsEn || depositMonthsEn,
     securityDepositMonthsAr: raw.securityDepositMonthsAr || depositMonthsAr,
+    depositClauseEn,
+    depositClauseAr,
     securityDepositAmount: deposit,
     // Only money actually collected. The agreed deposit is not "received" until it is, so no default here.
     showAdditionalTerms: raw.showAdditionalTerms !== false,
@@ -1048,10 +1081,10 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
           <!-- Clause 4 -->
           <tr>
             <td class="col-en">
-              <span class="clause-num">4)</span> In addition, ${d.securityDepositMonthsEn} rent for security deposit${(d.electricityWaterDeposit || 0) > 0 ? ` and Qr ${d.electricityWaterDeposit}/- for Electricity / water deposit` : ""} to be paid by the Tenant, which are refundable at the end of Tenancy${(d.depositReceivedAmount || 0) > 0 ? ` (${d.depositAlreadyReceived ? "already received" : "received"} Qr ${d.depositReceivedAmount}/- as deposit${(d.depositBalanceDue || 0) > 0 ? `; balance to be collected Qr ${d.depositBalanceDue}/-` : ""})` : ""}.
+              <span class="clause-num">4)</span> ${d.depositClauseEn}
             </td>
             <td class="col-ar">
-              بالإضافة الى مبلغ إيجار ${d.securityDepositMonthsAr} كضمان${(d.electricityWaterDeposit || 0) > 0 ? ` و ${d.electricityWaterDeposit} ريال قطري كتأمين للكهرباء/المياه` : ""} التي يتم دفعها على المستأجر. وهذا المبلغ قابلة للاسترداد في نهاية فترة الايجار${(d.depositReceivedAmount || 0) > 0 ? `(${d.depositAlreadyReceived ? "تم استلامه مسبقاً" : "تم استلام"} ${d.depositReceivedAmount} ريال قطري كوديعة${(d.depositBalanceDue || 0) > 0 ? `؛ الرصيد المطلوب تحصيله ${d.depositBalanceDue} ريال قطري` : ""})` : ""}.
+              ${d.depositClauseAr}
             </td>
           </tr>
 

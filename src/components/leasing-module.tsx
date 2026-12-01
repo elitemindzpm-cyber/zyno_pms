@@ -5012,8 +5012,21 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         noticePeriodDays: lease.noticePeriodDays,
         // Deposit already held on this lease (collected, or carried from the lease it renews): printed from the
         // system, never retyped. Only the shortfall is shown as still to collect.
-        depositReceivedAmount: (lease as any).depositCollected || (lease as any).previousLeaseId ? Number(lease.securityDeposit) || 0 : 0,
-        depositAlreadyReceived: Boolean((lease as any).previousLeaseId),
+        ...(() => {
+          // Clause 4: what the lease holds. A collected lease holds all of it. A renewal carries the deposit of the
+          // lease it replaces and only the increase is still to be collected. A new, uncollected lease holds none.
+          const deposit = Number(lease.securityDeposit) || 0;
+          const prevRef = String((lease as any).previousLeaseId || "");
+          const prev = prevRef
+            ? leases.find((l: any) => String(l.id) === prevRef || String(l.reservationId) === prevRef || String(l.contractNumber) === prevRef)
+            : undefined;
+          if ((lease as any).depositCollected) return { depositReceivedAmount: deposit, depositBalanceDue: 0, depositAlreadyReceived: Boolean(prev) };
+          if (prev) {
+            const carried = Math.min(Number(prev.securityDeposit) || 0, deposit);
+            return { depositReceivedAmount: carried, depositBalanceDue: Math.max(0, deposit - carried), depositAlreadyReceived: true };
+          }
+          return { depositReceivedAmount: 0, depositBalanceDue: 0, depositAlreadyReceived: false };
+        })(),
         showAdditionalTerms: includeAdditionalTerms,
       });
     } catch (error) {
