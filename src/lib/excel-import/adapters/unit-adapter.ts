@@ -429,10 +429,25 @@ export const unitAdapter: EntityImportAdapter = {
 
         const created = await createUnit(payload);
 
+        // Check what was really stored. Furnishing has been coming back blank after import, so confirm it and, if the
+        // create dropped it, save it again and say so instead of reporting a clean success.
+        let saveNote = '';
+        const wantedFurnishing = payload.furnishing ? String(payload.furnishing).trim() : '';
+        if (wantedFurnishing && String((created as any)?.furnishing ?? '').trim() !== wantedFurnishing) {
+          try {
+            const fixed = await updateUnit(created.id, { furnishing: wantedFurnishing } as any);
+            if (String((fixed as any)?.furnishing ?? '').trim() !== wantedFurnishing) {
+              saveNote = ` Warning: Furnishing "${wantedFurnishing}" could not be saved on the unit.`;
+            }
+          } catch (e: any) {
+            saveNote = ` Warning: Furnishing "${wantedFurnishing}" was not saved (${e?.message || 'error'}).`;
+          }
+        }
+
         return {
           success: true,
           createdId: created.id,
-          resultText: `Unit "${unitCode}" created under property.`,
+          resultText: `Unit "${unitCode}" created under property.${saveNote}`,
         };
       }
 
