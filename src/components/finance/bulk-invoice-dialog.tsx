@@ -160,6 +160,14 @@ export function extractTargetMonthKey(billingPeriodStr?: string, issueDateStr?: 
   return new Date().toISOString().slice(0, 7);
 }
 
+
+/** Same person even when the lease carries the name with a different title/punctuation, or no customer id. */
+const normPersonName = (n: any) => String(n ?? "").toLowerCase().replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+const leaseBelongsTo = (l: any, ids: any[], name: string) =>
+  ids.some((i) => i && l.customerId && String(l.customerId) === String(i)) ||
+  l.tenantName === name ||
+  (!!normPersonName(name) && normPersonName(l.tenantName) === normPersonName(name));
+
 /**
  * A unit can have two leases in one month (a renewal starts mid-month, so the old lease covers the first days and
  * the renewal the rest). The tenant gets one invoice for the unit and month that adds the parts together; the
@@ -454,7 +462,7 @@ export function BulkInvoiceDialog({
       const cust = customers.find(c => String(c.id) === selectedCustomerId || c.name === selectedCustomerId || c.customerId === selectedCustomerId);
       const custName = cust?.name || selectedCustomerId;
 
-      const custLeases = leases.filter(l => l.customerId === selectedCustomerId || l.tenantName === custName);
+      const custLeases = leases.filter(l => leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName));
 
       const items: BatchItem[] = [];
       if (custLeases.length > 0) {
@@ -549,7 +557,7 @@ export function BulkInvoiceDialog({
       const activeCustomers = customers.filter(c => leases.some(l => l.customerId === c.id || l.tenantName === c.name) || Boolean((c as any).property && (c as any).unit)).slice(0, 15);
       const items: BatchItem[] = activeCustomers.map((c, idx) => {
         // The customer's lease that runs in the billing month (the latest one if a renewal overlaps it), else the first.
-        const mine = leases.filter(l => l.customerId === c.id || l.tenantName === c.name);
+        const mine = leases.filter(l => leaseBelongsTo(l, [c.id, (c as any).customerId], c.name));
         const mStart = `${targetMonthKey}-01`, mEnd = `${targetMonthKey}-31`;
         const running = mine.filter(l => String(l.startDate || "") <= mEnd && String(l.endDate || "9999") >= mStart)
           .sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
