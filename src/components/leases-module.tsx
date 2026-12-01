@@ -1,4 +1,5 @@
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { getDocumentBranding } from "@/lib/document-branding";
 import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useMemo } from 'react';
@@ -8,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { db } from "@/lib/db";
 import { useAppData } from "@/lib/app-data-context";
-import { Loader2, PenLine, CheckSquare, Download, Search, Filter, X, Edit, FileEdit, CheckCircle2, ShieldAlert, FileCheck2, Scale, Building2, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, PenLine, CheckSquare, Download, Search, Filter, X, Edit, FileEdit, CheckCircle2, ShieldAlert, FileCheck2, Building2, RefreshCw, Trash2 } from "lucide-react";
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -656,26 +657,6 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         </Card>
       </div>
 
-      {/* ── Qatar Baladiya Tenancy Law (Tawtheeq) Compliance Banner ─────── */}
-      <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-            <Scale className="h-5 w-5" />
-          </div>
-          <div>
-            <h4 className="text-xs font-bold text-amber-950 dark:text-amber-100 flex items-center gap-2">
-              <span>Qatar Municipal Tenancy Registration (Tawtheeq / توثيق عقود الإيجار)</span>
-              <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-mono">
-                Law No. 4/2008 &amp; Law No. 6/2022
-              </span>
-            </h4>
-            <p className="text-[11px] text-amber-800 dark:text-amber-200/80 mt-0.5">
-              Under Qatar Real Estate Leasing Law, tenancy contracts must be registered at the Ministry of Municipality (Baladiya) within 30 days of execution. Tawtheeq is mandatory for tenant Metrash2 family sponsorships, commercial trade licenses, and filing claims with the Rent Dispute Resolution Committee (لجنة فض المنازعات الإيجارية).
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* ── Main table card ──────────────────────────────────────────────── */}
       <Card className="border-border">
         {/* Header row */}
@@ -1005,7 +986,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             documentTitle="Residential Tenancy Agreement"
             documentRef={selectedLease.lease_number || selectedLease.id}
             tenantName={getTenantName(selectedLease)}
-            landlordName="Al Ameen Real Estate"
+            landlordName={getDocumentBranding().companyName}
             onSigningComplete={() => {
               setLeases(prev => prev.map(l => l.id === selectedLease.id ? { ...l, lease_status: 'ACTIVE' } : l));
             }}

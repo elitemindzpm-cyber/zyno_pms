@@ -154,7 +154,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
           <div className="w-full rounded-lg overflow-hidden border border-border/40 shadow-xs max-h-24 sm:max-h-28 mb-3 bg-white flex items-center justify-center">
             <img
               src={bannerUrl}
-              alt={branding.companyName || "Al Ameen Real Estate"}
+              alt={branding.companyName || "ZYNO Property Management System"}
               className="w-full h-auto max-h-28 object-contain sm:object-cover"
             />
           </div>
@@ -164,17 +164,17 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
             <div>
               <div className="flex items-center gap-2 text-primary font-bold text-xl tracking-tight">
                 <Building2 className="h-6 w-6 text-primary" />
-                <span>{branding.companyName || "Al Ameen Real Estate"}</span>
+                <span>{branding.companyName || "ZYNO Property Management System"}</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                <span className="font-semibold text-foreground">{branding.legalEntityName || "Al Ameen Real Estate W.L.L"}</span> &bull; Real Estate Operations &amp; Asset Management
+                <span className="font-semibold text-foreground">{branding.legalEntityName || "ZYNO Property Management System"}</span> &bull; Real Estate Operations &amp; Asset Management
               </p>
-              <p className="text-xs text-muted-foreground">{branding.address || "Grand Hamad Avenue, Building 42, Floor 7, P.O. Box 24901, Doha - State of Qatar"}</p>
+              <p className="text-xs text-muted-foreground">{branding.address || "-"}</p>
               <p className="text-xs text-muted-foreground font-mono">
-                CR No: {branding.crNumber || "CR-90821-QA"} &bull; Tax Reg: {branding.taxNumber || "TAX-300912-QA"}
+                CR No: {branding.crNumber || "-"} &bull; Tax Reg: {branding.taxNumber || "-"}
               </p>
               <p className="text-xs text-muted-foreground">
-                Tel: {branding.phone || "+974 4492 8800"} &bull; Email: {branding.email || "finance@alameen.qa"}
+                Tel: {branding.phone || "-"} &bull; Email: {branding.email || "-"}
               </p>
             </div>
 
@@ -285,7 +285,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
                 <ShieldCheck className="h-3.5 w-3.5" /> Official Bank Remittance Details
               </span>
               <p className="text-muted-foreground">Bank Name: <strong className="text-foreground">Commercial Bank of Qatar (CBQ) / Dukhan Bank</strong></p>
-              <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{branding.legalEntityName || "Al Ameen Real Estate W.L.L"}</strong></p>
+              <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{branding.legalEntityName || "ZYNO Property Management System"}</strong></p>
               <p className="text-muted-foreground font-mono">IBAN: <strong className="text-foreground">QA52 CBQA 0000 0000 1289 4012 34</strong></p>
               <p className="text-muted-foreground font-mono">SWIFT Code: <strong className="text-foreground">CBQAQAQA</strong></p>
               <p className="text-[10px] text-muted-foreground mt-1">Please quote invoice number <strong>{invoice.invoice_no}</strong> in payment remarks.</p>
@@ -293,7 +293,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
 
             <div className="flex flex-col justify-between sm:items-end border-t sm:border-t-0 pt-3 sm:pt-0">
               <div className="text-right">
-                <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">For {branding.companyName || "Al Ameen Real Estate"}</p>
+                <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">For {branding.companyName || "ZYNO Property Management System"}</p>
                 <div className="h-14 flex items-center justify-end">
                   <div className="border border-dashed border-muted-foreground/40 rounded px-4 py-2 text-[10px] font-mono text-muted-foreground">
                     [AUTHORIZED SIGNATURE &amp; STAMP]

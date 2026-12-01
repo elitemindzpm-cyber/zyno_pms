@@ -726,8 +726,8 @@ export function BulkInvoiceDialog({
   // Export Batch CSV
   const handleExportBatchCSV = () => {
     const rows = [
-      [`BULK INVOICE BATCH REGISTER - ${branding.companyName || "Al Ameen Real Estate"}`],
-      [`Billing Entity: ${branding.legalEntityName || "Al Ameen Real Estate W.L.L"} | Cycle: ${billingPeriodLabel} | Generated: ${new Date().toISOString().split("T")[0]}`],
+      [`BULK INVOICE BATCH REGISTER - ${branding.companyName || "ZYNO Property Management System"}`],
+      [`Billing Entity: ${branding.legalEntityName || "ZYNO Property Management System"} | Cycle: ${billingPeriodLabel} | Generated: ${new Date().toISOString().split("T")[0]}`],
       [],
       ["Invoice Number", "Issue Date", "Due Date", "Period", "Customer / Tenant", "Property", "Unit", "Stream", "GL Account", "Amount (QAR)", "Status"],
       ...selectedItems.map(item => [
@@ -770,13 +770,13 @@ export function BulkInvoiceDialog({
                   <span>Bulk Invoice Generation Engine</span>
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                  Generate periodic accounts receivable invoices in bulk for <strong className="text-foreground">{branding.companyName || "Al Ameen Real Estate"}</strong>.
+                  Generate periodic accounts receivable invoices in bulk for <strong className="text-foreground">{branding.companyName || "ZYNO Property Management System"}</strong>.
                 </DialogDescription>
               </div>
 
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="font-semibold text-xs px-2.5 py-1 bg-background/80 text-primary border-primary/30">
-                  <Building2 className="h-3 w-3 mr-1" /> {branding.companyName || "Al Ameen Real Estate"}
+                  <Building2 className="h-3 w-3 mr-1" /> {branding.companyName || "ZYNO Property Management System"}
                 </Badge>
                 <Badge variant="outline" className="font-mono text-xs px-2.5 py-1 bg-background/80">
                   Cycle: {billingPeriodLabel}
@@ -1168,7 +1168,7 @@ export function BulkInvoiceDialog({
               <div className="p-3 rounded-lg border bg-muted/30 text-xs font-mono grid grid-cols-2 gap-2 text-left my-4">
                 <div>
                   <span className="text-muted-foreground block text-[10px] uppercase">Biller / Landlord:</span>
-                  <span className="font-bold text-foreground">{branding.companyName || "Al Ameen Real Estate"}</span>
+                  <span className="font-bold text-foreground">{branding.companyName || "ZYNO Property Management System"}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[10px] uppercase">Batch Period:</span>
@@ -1223,15 +1223,15 @@ export function BulkInvoiceDialog({
                 <div className="w-full rounded-lg overflow-hidden border border-border/40 shadow-xs max-h-24 mb-3 bg-white flex items-center justify-center">
                   <img
                     src={bannerUrl}
-                    alt={branding.companyName || "Al Ameen Real Estate"}
+                    alt={branding.companyName || "ZYNO Property Management System"}
                     className="w-full h-auto max-h-24 object-contain"
                   />
                 </div>
                 <div className="flex justify-between items-start border-b pb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-primary">{branding.companyName || "Al Ameen Real Estate"}</h2>
-                    <p className="text-xs text-muted-foreground">{branding.legalEntityName || "Al Ameen Real Estate W.L.L"} &bull; Accounts Receivable Department</p>
-                    <p className="text-[11px] text-muted-foreground">CR: {branding.crNumber || "CR-90821-QA"} &bull; Tel: {branding.phone || "+974 4492 8800"}</p>
+                    <h2 className="text-lg font-bold text-primary">{branding.companyName || "ZYNO Property Management System"}</h2>
+                    <p className="text-xs text-muted-foreground">{branding.legalEntityName || "ZYNO Property Management System"} &bull; Accounts Receivable Department</p>
+                    <p className="text-[11px] text-muted-foreground">CR: {branding.crNumber || "-"} &bull; Tel: {branding.phone || "-"}</p>
                   </div>
                   <div className="text-right">
                     <span className="font-black text-xs uppercase px-2.5 py-1 bg-primary/10 text-primary rounded">
@@ -1277,10 +1277,10 @@ export function BulkInvoiceDialog({
                 <div className="flex justify-between items-end pt-4 text-xs border-t">
                   <div>
                     <p className="font-semibold text-muted-foreground">Prepared By: Finance Cashier / Billing Officer</p>
-                    <p className="text-[10px] text-muted-foreground">Generated via {branding.companyName || "Al Ameen Real Estate"} PMS Billing Engine</p>
+                    <p className="text-[10px] text-muted-foreground">Generated via {branding.companyName || "ZYNO Property Management System"} PMS Billing Engine</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] uppercase font-semibold text-muted-foreground">For {branding.companyName || "Al Ameen Real Estate"}</p>
+                    <p className="text-[10px] uppercase font-semibold text-muted-foreground">For {branding.companyName || "ZYNO Property Management System"}</p>
                     <div className="h-10 border border-dashed rounded px-4 py-1 text-[10px] font-mono text-muted-foreground flex items-center justify-center mt-1">
                       [AUTHORIZED FINANCE STAMP]
                     </div>

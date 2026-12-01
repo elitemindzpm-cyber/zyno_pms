@@ -175,14 +175,14 @@ const ReceiptDocument = ({ data }: { data: ReceiptData }) => {
         {/* ── Organization Header as per branding ── */}
         <View style={styles.orgHeader}>
           <View>
-            <Text style={styles.orgName}>{branding.companyName || 'Al Ameen Real Estate'}</Text>
-            <Text style={styles.orgSubtitle}>{branding.legalEntityName || 'Al Ameen Real Estate W.L.L'} • CR: {branding.crNumber || 'CR-90821-QA'}</Text>
-            <Text style={styles.orgSubtitle}>{branding.address || 'Grand Hamad Avenue, Building 42, Floor 7, Doha, State of Qatar'}</Text>
+            <Text style={styles.orgName}>{branding.companyName || 'ZYNO Property Management System'}</Text>
+            <Text style={styles.orgSubtitle}>{branding.legalEntityName || 'ZYNO Property Management System'} • CR: {branding.crNumber || '-'}</Text>
+            <Text style={styles.orgSubtitle}>{branding.address || '-'}</Text>
           </View>
           <View style={styles.orgRight}>
-            <Text style={styles.orgContact}>Tel: {branding.phone || '+974 4499 1234'}</Text>
-            <Text style={styles.orgContact}>Email: {branding.email || 'contact@alameen.qa'}</Text>
-            <Text style={styles.orgContact}>Web: {branding.website || 'www.alameen.qa'}</Text>
+            <Text style={styles.orgContact}>Tel: {branding.phone || '-'}</Text>
+            <Text style={styles.orgContact}>Email: {branding.email || '-'}</Text>
+            <Text style={styles.orgContact}>Web: {branding.website || '-'}</Text>
           </View>
         </View>
 

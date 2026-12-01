@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { getDocumentBranding } from "@/lib/document-branding";
 import { COMMON_GL_ACCOUNTS, BANK_GL_ACCOUNTS, PARTY_VENDORS, PARTY_CUSTOMERS, EXPENSE_GL_OPTIONS, REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearch, useNavigate } from "@tanstack/react-router";
@@ -9981,7 +9982,7 @@ function BalanceSheetSubModule() {
 
   const exportBalanceSheetToCSV = () => {
     const rows = [
-      ["Balance Sheet Statement — Al Ameen Real Estate", `Generated: ${formatDateDDMMYYYY(new Date().toISOString().slice(0, 10))}`],
+      [`Balance Sheet Statement — ${getDocumentBranding().companyName}`, `Generated: ${formatDateDDMMYYYY(new Date().toISOString().slice(0, 10))}`],
       [],
       ["Section", "Line Item / Ledger Group", "Amount (QAR)"],
       ["Assets", "Bank Operating & Escrow Balances", bs.bankCashAssets.toFixed(2)],

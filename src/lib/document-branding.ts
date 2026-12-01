@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { getTenantId } from "@/lib/api-client";
 /**
  * document-branding.ts
  * Manages organization branding assets (Header Image / Letterhead, Authorized Signature, Company Stamp, and Legal Document Templates)
@@ -226,24 +227,57 @@ const DEFAULT_BRANDING: DocumentBranding = {
   updatedAt: new Date().toISOString(),
 };
 
+const AL_AMEEN_TENANT_ID = "a0000000-0000-0000-0000-000000000001";
+const PLATFORM_NAME = "ZYNO Property Management System";
+
+/**
+ * Defaults for a tenant that has not saved its own branding. The original customer (Al Ameen) keeps its built-in
+ * values; every other tenant shows the platform name and none of another company's details until it saves its own.
+ */
+function defaultBranding(): DocumentBranding {
+  if (getTenantId() === AL_AMEEN_TENANT_ID) return DEFAULT_BRANDING;
+  const neutral = (sub: SubmoduleDocBranding): SubmoduleDocBranding => ({ ...sub, footerNote: PLATFORM_NAME, footerNoteAr: "" });
+  return {
+    ...DEFAULT_BRANDING,
+    companyName: PLATFORM_NAME,
+    legalEntityName: PLATFORM_NAME,
+    companyNameAr: "",
+    legalEntityNameAr: "",
+    crNumber: "",
+    taxNumber: "",
+    address: "",
+    addressAr: "",
+    phone: "",
+    email: "",
+    website: "",
+    submodules: {
+      receiptVoucher: neutral(DEFAULT_RECEIPT_SUBMODULE),
+      tokenHandover: neutral(DEFAULT_TOKEN_SUBMODULE),
+      acknowledgementReceipt: DEFAULT_ACKNOWLEDGEMENT_SUBMODULE,
+      leaseAgreement: DEFAULT_LEASE_SUBMODULE,
+    },
+  };
+}
+
 export function getDocumentBranding(): DocumentBranding {
-  if (typeof window === "undefined") return DEFAULT_BRANDING;
+  if (typeof window === "undefined") return defaultBranding();
+  const base = defaultBranding();
   try {
     const raw = kvStore.getItem(BRANDING_STORAGE_KEY) || kvStore.getItem("pms_organization_document_branding_v2") || kvStore.getItem("pms_organization_document_branding_v1");
-    if (!raw) return DEFAULT_BRANDING;
+    if (!raw) return defaultBranding();
     const parsed = JSON.parse(raw);
     return {
-      ...DEFAULT_BRANDING,
+      ...base,
       ...parsed,
       submodules: {
-        receiptVoucher: { ...DEFAULT_RECEIPT_SUBMODULE, ...(parsed.submodules?.receiptVoucher || {}) },
-        tokenHandover: { ...DEFAULT_TOKEN_SUBMODULE, ...(parsed.submodules?.tokenHandover || {}) },
-        acknowledgementReceipt: { ...DEFAULT_ACKNOWLEDGEMENT_SUBMODULE, ...(parsed.submodules?.acknowledgementReceipt || {}) },
-        leaseAgreement: { ...DEFAULT_LEASE_SUBMODULE, ...(parsed.submodules?.leaseAgreement || {}) },
+        receiptVoucher: { ...base.submodules.receiptVoucher, ...(parsed.submodules?.receiptVoucher || {}) },
+        tokenHandover: { ...base.submodules.tokenHandover, ...(parsed.submodules?.tokenHandover || {}) },
+        acknowledgementReceipt: { ...base.submodules.acknowledgementReceipt, ...(parsed.submodules?.acknowledgementReceipt || {}) },
+        leaseAgreement: { ...base.submodules.leaseAgreement, ...(parsed.submodules?.leaseAgreement || {}) },
       },
     };
   } catch {
-    return DEFAULT_BRANDING;
+    return defaultBranding();
   }
 }
 
