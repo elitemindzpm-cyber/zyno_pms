@@ -43,6 +43,18 @@ const toDate = (v: unknown) => {
 const numericOrNull = (v: unknown) => (v !== undefined && v !== null && /^\d+$/.test(String(v)) ? BigInt(String(v)) : null);
 const strOrNull = (v: unknown) => (v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : null);
 
+/** A cheque described by bank name (renewals, bulk imports) gets the matching fin_banks id so the bank shows everywhere. */
+async function withBankId(row: Record<string, any>): Promise<Record<string, any>> {
+  if (numericOrNull(row.bank_id) !== null) return row;
+  const name = strOrNull(row.bank_name ?? row.bank);
+  if (!name) return row;
+  const banks = await prisma.fin_banks.findMany({ select: { id: true, name: true, code: true } });
+  const want = name.toLowerCase();
+  const hit = banks.find((b) => b.name.trim().toLowerCase() === want || b.code.trim().toLowerCase() === want)
+    ?? banks.find((b) => want.includes(b.name.trim().toLowerCase()) || b.name.trim().toLowerCase().includes(want));
+  return hit ? { ...row, bank_id: hit.id } : row;
+}
+
 /** Maps a PDC as the UI or API describes it onto fin_pdc_register columns. */
 function registerData(row: Record<string, any>, leaseId: string | null, id?: bigint | null) {
   const chequeNumber = row.cheque_number !== undefined && row.cheque_number !== null ? String(row.cheque_number).trim() : '';
@@ -74,6 +86,7 @@ function registerData(row: Record<string, any>, leaseId: string | null, id?: big
  * earliest unclaimed scheduled slot instead of adding a row.
  */
 export async function insertPdc(row: Record<string, any>) {
+  row = await withBankId(row);
   let leaseId = row.lease_id ? String(row.lease_id) : null;
   if (!leaseId) {
     // A cheque must belong to a lease. When the caller did not name one, accept it only if the customer + unit
@@ -239,7 +252,8 @@ export async function createLease(input: Record<string, any>) {
       await tx.leases.updateMany({ where: { id: created.previous_lease_id }, data: { lease_status: 'RENEWED' } });
     }
 
-    for (const row of cheques) {
+    for (const chequeRow of cheques) {
+      const row = await withBankId(chequeRow);
       const data = registerData(
         {
           ...row,

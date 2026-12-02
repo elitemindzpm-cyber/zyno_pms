@@ -7353,6 +7353,18 @@ function BankAccountSubModule() {
         toast.error(`Bank account was not updated: ${err?.message || "the server rejected it"}`);
         return;
       }
+      // The Chart of Accounts shows this account as "<bank> - <title>": keep that name in step with the edit.
+      try {
+        const glCode = String((editingAccount as any).gl_code || "").trim();
+        const bankName = banksList.find((x) => String(x.id) === String(updatedAccount.bank_id))?.name;
+        if (glCode && bankName) {
+          const coaName = `${bankName} - ${updatedAccount.account_title}`;
+          await db.from("fin_coa_accounts").update({ account_name: coaName }).eq("account_code", glCode);
+          await db.from("coa_sl").update({ name: coaName }).eq("code", glCode);
+        }
+      } catch (err: any) {
+        toast.error(`Bank account saved, but the Chart of Accounts name was not updated: ${err?.message || "request failed"}`);
+      }
       window.dispatchEvent(new Event("banks-updated"));
       await load();
       toast.success(`Bank account ${updatedAccount.account_number} updated successfully`);

@@ -719,6 +719,11 @@ export async function postVoucher(
       input.voucher_type || 'Journal',
       referenceNumber,
       input.voucher_date,
+      // Cheque numbers repeat across customers, so reference + date alone made a second customer's cheque look like
+      // a repeat of the first and its ledger entry was silently skipped. The same posting is still recognised.
+      String(input.lease_id ?? ''),
+      String(input.unit_id ?? ''),
+      String(totalDebit),
     ].join('|');
 
   const {

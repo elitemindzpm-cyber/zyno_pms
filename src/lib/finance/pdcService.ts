@@ -494,7 +494,8 @@ export async function receivePdc(payload: {
           .from('fin_vouchers')
           .select('id')
           .eq('reference_no', payload.cheque_number)
-          .like('description', 'PDC Received%')
+          // Cheque numbers repeat across customers: the entry must be this unit's, not another customer's.
+          .like('description', `PDC Received – ${payload.cheque_number}${payload.unitCode ? ` – ${payload.unitCode}` : ''}%`)
           .limit(1);
         if (!(posted && posted.length)) {
           await postPdcCollection(
