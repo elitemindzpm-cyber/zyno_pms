@@ -930,22 +930,35 @@ export function BulkPdcDepositModal({
             try {
               const numAmount = typeof item.amount === "number" ? item.amount : parseFloat(String(item.amount).replace(/,/g, "")) || 0;
               const safeMaturityDate = formatDateToIso(item.maturityDate);
-              await db
-                .from("fin_pdc_register")
-                .update({
-                  amount: numAmount,
-                  cheque_date: safeMaturityDate,
-                })
-                .eq("cheque_number", item.chequeNumber);
-
+              // Cheque numbers repeat across banks and customers, so the cheque number alone must never select the
+              // rows to change. Match by cheque number AND unit, and refuse when that is not exactly one cheque.
+              if (!item.unitName) throw new Error("Unit is required to update a cheque (cheque numbers are not unique)");
+              const { data: targets } = await db
+                .from("pdcs")
+                .select("id, sl_no")
+                .eq("cheque_number", item.chequeNumber)
+                .eq("unit_name", item.unitName);
+              const rowsFound: any[] = Array.isArray(targets) ? targets : [];
+              if (rowsFound.length !== 1) {
+                throw new Error(rowsFound.length === 0
+                  ? `No cheque ${item.chequeNumber} found for unit ${item.unitName}`
+                  : `${rowsFound.length} cheques ${item.chequeNumber} found for unit ${item.unitName}; update it from PDC Management instead`);
+              }
+              const target = rowsFound[0];
               await db
                 .from("pdcs")
                 .update({
                   amount: numAmount,
                   maturity_date: safeMaturityDate,
-                  bank: item.bank,
+                  ...(item.bank ? { bank: item.bank } : {}),
                 })
-                .eq("cheque_number", item.chequeNumber);
+                .eq("id", target.id);
+              if (target.sl_no != null) {
+                await db
+                  .from("fin_pdc_register")
+                  .update({ amount: numAmount, cheque_date: safeMaturityDate })
+                  .eq("original_pdc_id", target.sl_no);
+              }
 
               successCount++;
               setLiveLog((prev) => prev.map((e) => e.index === i ? { ...e, status: "SUCCESS" } : e));
