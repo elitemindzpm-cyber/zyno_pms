@@ -556,7 +556,13 @@ export function PdcManagement() {
   // Load data from DB & context smoothly on mount and subscribe to realtime DB updates
   useEffect(() => {
     load(true);
-    const handleSync = () => { load(false); };
+    // Several events fire for one change (and the realtime channel fires once per row), each used to start a full
+    // reload. Collapse a burst into a single reload.
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const handleSync = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => { load(false); }, 1500);
+    };
     window.addEventListener("pdcs_updated", handleSync);
     window.addEventListener("finance_vouchers_updated", handleSync);
 
@@ -565,21 +571,22 @@ export function PdcManagement() {
       .on(
         "postgres_changes" as any,
         { event: "*", schema: "public", table: "fin_pdc_register" },
-        () => { load(false); }
+        () => { handleSync(); }
       )
       .on(
         "postgres_changes" as any,
         { event: "UPDATE", schema: "public", table: "pdcs" },
-        () => { load(false); }
+        () => { handleSync(); }
       )
       .on(
         "postgres_changes" as any,
         { event: "INSERT", schema: "public", table: "pdcs" },
-        () => { load(false); }
+        () => { handleSync(); }
       )
       .subscribe();
 
     return () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
       db.removeChannel(channel);
       window.removeEventListener("pdcs_updated", handleSync);
       window.removeEventListener("finance_vouchers_updated", handleSync);
@@ -614,7 +621,7 @@ export function PdcManagement() {
 
       // A SCHEDULED row is an empty placeholder slot created with the lease, not a cheque received: keep it out.
       const isPlaceholderSlot = (r: any) => String(r?.status || r?.status_pdc || "").trim().toUpperCase() === "SCHEDULED";
-      const [rawFinRegisterAll, rawPdcsTable, finBanksRes, finBankAccountsRes, finVouchersRes] = await Promise.all([
+      const [rawFinRegisterAll, rawPdcsTable, finBanksRes, finBankAccountsRes, unitRows, propertyRows, customerRows, finVouchersRes] = await Promise.all([
         fetchAllRows((from, to) =>
           db
             .from("fin_pdc_register")
@@ -631,6 +638,11 @@ export function PdcManagement() {
         ),
         db.from("fin_banks").select("id, code, name"),
         db.from("fin_bank_accounts").select("id, bank_id, account_title, account_number"),
+        // The register row carries unit_id / property_id / customer_id. Read those few columns directly so the names
+        // never depend on the slow, system-wide data load finishing first.
+        fetchAllRows((from, to) => db.from("units").select("id, unit_ref").range(from, to)),
+        fetchAllRows((from, to) => db.from("properties").select("id, title").range(from, to)),
+        fetchAllRows((from, to) => db.from("customers").select("id, full_name").range(from, to)),
         db
           .from("fin_vouchers")
           .select("voucher_number, voucher_type, voucher_date, description, total_amount")
@@ -753,14 +765,18 @@ export function PdcManagement() {
         voucherHintsByChq.set(chqKey, arr);
       }
 
+      const unitNameById = new Map<string, string>((unitRows || []).map((u: any) => [String(u.id), String(u.unit_ref || "")]));
+      const propertyNameById = new Map<string, string>((propertyRows || []).map((x: any) => [String(x.id), String(x.title || "")]));
+      const customerNameById = new Map<string, string>((customerRows || []).map((x: any) => [String(x.id), String(x.full_name || "")]));
+
       const enrichFinRow = (f: any) => {
         const chq = String(f.cheque_number || "").trim();
         const fDate = toYmd(f.cheque_date || f.created_at);
         const fAmt = Number(f.amount) || 0;
 
-        let uRef = String(f.unit_name || f.unit_ref || "").trim();
-        let tenantName = String(f.tenant_name || "").trim();
-        let propName = String(f.property_name || f.property_code || "").trim();
+        let uRef = String(f.unit_name || f.unit_ref || (f.unit_id ? unitNameById.get(String(f.unit_id)) : "") || "").trim();
+        let tenantName = String(f.tenant_name || (f.customer_id ? customerNameById.get(String(f.customer_id)) : "") || "").trim();
+        let propName = String(f.property_name || f.property_code || (f.property_id ? propertyNameById.get(String(f.property_id)) : "") || "").trim();
         let leaseId = f.lease_id;
         let hintedBank: string | undefined;
 

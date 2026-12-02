@@ -933,31 +933,34 @@ export function BulkPdcDepositModal({
               // Cheque numbers repeat across banks and customers, so the cheque number alone must never select the
               // rows to change. Match by cheque number AND unit, and refuse when that is not exactly one cheque.
               if (!item.unitName) throw new Error("Unit is required to update a cheque (cheque numbers are not unique)");
-              const { data: targets } = await db
+              // Cheques are stored in fin_pdc_register (linked to the unit by unit_id) and, for some, also in pdcs.
+              const { data: unitRows } = await db.from("units").select("id").eq("unit_ref", item.unitName);
+              const unitIds = (Array.isArray(unitRows) ? unitRows : []).map((u: any) => String(u.id));
+              if (unitIds.length !== 1) throw new Error(`Unit ${item.unitName} ${unitIds.length === 0 ? "was not found" : "is not unique"}`);
+              const { data: regRows } = await db
+                .from("fin_pdc_register")
+                .select("id")
+                .eq("cheque_number", item.chequeNumber)
+                .eq("unit_id", unitIds[0]);
+              const reg: any[] = Array.isArray(regRows) ? regRows : [];
+              const { data: pdcRows } = await db
                 .from("pdcs")
-                .select("id, sl_no")
+                .select("id")
                 .eq("cheque_number", item.chequeNumber)
                 .eq("unit_name", item.unitName);
-              const rowsFound: any[] = Array.isArray(targets) ? targets : [];
-              if (rowsFound.length !== 1) {
-                throw new Error(rowsFound.length === 0
-                  ? `No cheque ${item.chequeNumber} found for unit ${item.unitName}`
-                  : `${rowsFound.length} cheques ${item.chequeNumber} found for unit ${item.unitName}; update it from PDC Management instead`);
+              const pd: any[] = Array.isArray(pdcRows) ? pdcRows : [];
+              if (reg.length > 1 || pd.length > 1) {
+                throw new Error(`More than one cheque ${item.chequeNumber} on unit ${item.unitName}; update it from PDC Management instead`);
               }
-              const target = rowsFound[0];
-              await db
-                .from("pdcs")
-                .update({
-                  amount: numAmount,
-                  maturity_date: safeMaturityDate,
-                  ...(item.bank ? { bank: item.bank } : {}),
-                })
-                .eq("id", target.id);
-              if (target.sl_no != null) {
+              if (reg.length === 0 && pd.length === 0) throw new Error(`No cheque ${item.chequeNumber} found for unit ${item.unitName}`);
+              if (reg.length === 1) {
+                await db.from("fin_pdc_register").update({ amount: numAmount, cheque_date: safeMaturityDate }).eq("id", reg[0].id);
+              }
+              if (pd.length === 1) {
                 await db
-                  .from("fin_pdc_register")
-                  .update({ amount: numAmount, cheque_date: safeMaturityDate })
-                  .eq("original_pdc_id", target.sl_no);
+                  .from("pdcs")
+                  .update({ amount: numAmount, maturity_date: safeMaturityDate, ...(item.bank ? { bank: item.bank } : {}) })
+                  .eq("id", pd[0].id);
               }
 
               successCount++;
