@@ -1010,7 +1010,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           .filter((p: any) => p.lease_id && !(p.unit_name || p.unit_ref) && !(p.property_code || p.property_name) && !(p.tenant_name || p.drawer_name))
           .map((p: any) => String(p.lease_id))));
         if (needLease.length > 0) {
-          const { data: lrows } = await db.from("leases").select("id, unit_id, property_id, customer_id").in("id", needLease);
+          // A cheque's lease_id is the lease's database id for some rows and its lease number (LS-2026-019) for others.
+          const [byIdRes, byNumRes] = await Promise.all([
+            db.from("leases").select("id, lease_number, unit_id, property_id, customer_id").in("id", needLease),
+            db.from("leases").select("id, lease_number, unit_id, property_id, customer_id").in("lease_number", needLease),
+          ]);
+          const lrows = [...(byIdRes.data || []), ...(byNumRes.data || [])] as any[];
           const uniq = (k: string) => Array.from(new Set((lrows || []).map((l: any) => l[k]).filter(Boolean).map(String)));
           const [uRes, pRes, cRes] = await Promise.all([
             db.from("units").select("id, unit_ref, unit_code").in("id", uniq("unit_id")),
@@ -1019,7 +1024,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           ]);
           const byId = (r: any) => new Map<string, any>((r?.data || []).map((x: any) => [String(x.id), x]));
           const uMap = byId(uRes), pMap = byId(pRes), cMap = byId(cRes);
-          const lMap = new Map<string, any>((lrows || []).map((l: any) => [String(l.id), l]));
+          const lMap = new Map<string, any>();
+          for (const l of lrows as any[]) { lMap.set(String(l.id), l); if (l.lease_number) lMap.set(String(l.lease_number), l); }
           for (const p of pdcsTableData as any[]) {
             const l = lMap.get(String(p.lease_id));
             if (!l) continue;
