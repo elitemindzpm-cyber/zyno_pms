@@ -2427,6 +2427,65 @@ export function PdcManagement() {
 
 
   // ── Export to CSV ──────────────────────────────────────────────────────────
+  // Cheques saved without their "PDC Received" ledger entry (the earlier bulk upload skipped repeated cheque numbers) get
+  // their entry posted here. A cheque that already has its entry is never posted twice.
+  const [postingMissing, setPostingMissing] = useState(false);
+  async function postMissingLedgerEntries() {
+    if (postingMissing) return;
+    setPostingMissing(true);
+    try {
+      const { postPdcCollection } = await import("@/lib/finance/posting-engine");
+      const fetchAll = async (table: string, select: string, filter?: (q: any) => any) => {
+        let rows: any[] = [];
+        for (let from = 0; ; from += 1000) {
+          let q: any = db.from(table).select(select);
+          if (filter) q = filter(q);
+          const { data } = await q.order("id", { ascending: true }).range(from, from + 999);
+          rows = rows.concat(data || []);
+          if (!data || data.length < 1000) break;
+        }
+        return rows;
+      };
+      const [reg, leaseRows, vch, unitRows] = await Promise.all([
+        fetchAll("fin_pdc_register", "id, cheque_number, amount, status, lease_id"),
+        fetchAll("leases", "id, lease_number, unit_id, property_id, customer_id"),
+        fetchAll("fin_vouchers", "id, description", (q) => q.ilike("description", "PDC Received%")),
+        fetchAll("units", "id, unit_ref"),
+      ]);
+      const leaseBy = new Map<string, any>();
+      for (const l of leaseRows) { leaseBy.set(String(l.id), l); if (l.lease_number) leaseBy.set(String(l.lease_number), l); }
+      const unitRef = new Map<string, string>(unitRows.map((u: any) => [String(u.id), String(u.unit_ref || "")]));
+      const posted = new Set<string>();
+      for (const v of vch) {
+        const m = /^PDC Received\s*–\s*(.+?)\s*–\s*(.+?)\s*$/.exec(String(v.description || ""));
+        if (m) posted.add(`${m[1].trim()}|${m[2].trim().toLowerCase()}`);
+      }
+      const todo = reg.filter((r: any) => String(r.status || "").trim() === "In Hand" && r.lease_id).map((r: any) => {
+        const l = leaseBy.get(String(r.lease_id));
+        const unit = l ? unitRef.get(String(l.unit_id)) || "" : "";
+        return { r, l, unit };
+      }).filter((x: any) => x.l && x.unit && !posted.has(`${String(x.r.cheque_number).trim()}|${x.unit.toLowerCase()}`));
+      if (todo.length === 0) { toast.success("Every cheque already has its ledger entry."); return; }
+      if (!window.confirm(`${todo.length} cheques have no PDC Received ledger entry. Post them now?`)) return;
+      let ok = 0; const failed: string[] = [];
+      for (const x of todo) {
+        try {
+          await postPdcCollection(Number(x.r.amount) || 0, x.l.customer_id, x.l.property_id, x.l.unit_id, String(x.r.cheque_number), x.unit, "RENT_PDC" as any, x.l.id);
+          posted.add(`${String(x.r.cheque_number).trim()}|${x.unit.toLowerCase()}`);
+          ok++;
+        } catch (e: any) { failed.push(`${x.r.cheque_number} (${x.unit}): ${e?.message || e}`); }
+      }
+      if (failed.length) { console.warn("[post missing ledger entries] failed", failed); toast.error(`${ok} posted, ${failed.length} failed. First: ${failed[0]}`); }
+      else toast.success(`${ok} ledger entries posted.`);
+      await refreshFinanceData?.();
+      window.dispatchEvent(new Event("pdcs_updated"));
+    } catch (e: any) {
+      toast.error(`Posting stopped: ${e?.message || e}`);
+    } finally {
+      setPostingMissing(false);
+    }
+  }
+
   function handleExportCsv() {
     const headers = ["Entry Date", "Cheque Date", "Cheque No", "Bank", "Property", "Unit", "Customer Name", "Amount (QAR)", "Status"];
     const rows = filteredPdcs.map(p => [
@@ -2492,6 +2551,9 @@ export function PdcManagement() {
                 <Loader2 className="h-3 w-3 animate-spin text-amber-600" /> Syncing DB &amp; GL...
               </span>
             )}
+            <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" disabled={postingMissing} onClick={postMissingLedgerEntries}>
+              {postingMissing ? "Posting…" : "Post missing ledger entries"}
+            </Button>
             <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={handleExportCsv}>
               <Download className="h-3.5 w-3.5" /> Export CSV
             </Button>
