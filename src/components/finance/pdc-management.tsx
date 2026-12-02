@@ -621,7 +621,7 @@ export function PdcManagement() {
 
       // A SCHEDULED row is an empty placeholder slot created with the lease, not a cheque received: keep it out.
       const isPlaceholderSlot = (r: any) => String(r?.status || r?.status_pdc || "").trim().toUpperCase() === "SCHEDULED";
-      const [rawFinRegisterAll, rawPdcsTable, finBanksRes, finBankAccountsRes, unitRows, propertyRows, customerRows, finVouchersRes] = await Promise.all([
+      const [rawFinRegisterAll, rawPdcsTable, finBanksRes, finBankAccountsRes, unitRows, propertyRows, customerRows, leaseRows, finVouchersRes] = await Promise.all([
         fetchAllRows((from, to) =>
           db
             .from("fin_pdc_register")
@@ -643,6 +643,7 @@ export function PdcManagement() {
         fetchAllRows((from, to) => db.from("units").select("id, unit_ref").range(from, to)),
         fetchAllRows((from, to) => db.from("properties").select("id, title").range(from, to)),
         fetchAllRows((from, to) => db.from("customers").select("id, full_name").range(from, to)),
+        fetchAllRows((from, to) => db.from("leases").select("id, lease_number, unit_id, property_id, customer_id").range(from, to)),
         db
           .from("fin_vouchers")
           .select("voucher_number, voucher_type, voucher_date, description, total_amount")
@@ -769,7 +770,18 @@ export function PdcManagement() {
       const propertyNameById = new Map<string, string>((propertyRows || []).map((x: any) => [String(x.id), String(x.title || "")]));
       const customerNameById = new Map<string, string>((customerRows || []).map((x: any) => [String(x.id), String(x.full_name || "")]));
 
+      // Register rows saved by the bulk upload carry only the lease number: take unit, property and customer from it.
+      const leaseLinkByKey = new Map<string, any>();
+      for (const l of leaseRows || []) {
+        if (l.id) leaseLinkByKey.set(String(l.id), l);
+        if (l.lease_number) leaseLinkByKey.set(String(l.lease_number), l);
+      }
+
       const enrichFinRow = (f: any) => {
+        if (f.lease_id && (!f.unit_id || !f.property_id || !f.customer_id)) {
+          const ll = leaseLinkByKey.get(String(f.lease_id));
+          if (ll) f = { ...f, unit_id: f.unit_id || ll.unit_id, property_id: f.property_id || ll.property_id, customer_id: f.customer_id || ll.customer_id };
+        }
         const chq = String(f.cheque_number || "").trim();
         const fDate = toYmd(f.cheque_date || f.created_at);
         const fAmt = Number(f.amount) || 0;

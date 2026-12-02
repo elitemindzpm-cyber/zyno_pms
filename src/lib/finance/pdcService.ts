@@ -445,7 +445,11 @@ export async function receivePdc(payload: {
       if (bank?.id != null) targetBankId = String(bank.id);
     } catch (e) { console.warn('[receivePdc] bank lookup failed', e); }
   }
-  const targetUnitId = toBigintOrUndefined(payload.unit_id);
+  const idOrUndefined = (val: string | number | undefined | null): string | undefined => {
+    const s = val == null ? "" : String(val).trim();
+    return s && s !== "undefined" && s !== "null" ? s : undefined;
+  };
+  const targetUnitId = idOrUndefined(payload.unit_id);
 
   // Deduplicate active fin_pdc_register entries so re-saving/renewing does not spawn duplicates
   try {
@@ -515,9 +519,11 @@ export async function receivePdc(payload: {
       cheque_number: payload.cheque_number,
       cheque_date:   payload.cheque_date,
       amount:        payload.amount,
-      tenant_id:     toBigintOrUndefined(payload.tenant_id),
-      property_id:   toBigintOrUndefined(payload.property_id),
-      unit_id:       targetUnitId,
+      // Customers, properties and units are keyed by UUID text. The bigint helper turned every one of them into
+      // undefined, so register rows were saved with no customer, property or unit.
+      tenant_id:     idOrUndefined(payload.tenant_id),
+      property_id:   idOrUndefined(payload.property_id),
+      unit_id:       idOrUndefined(payload.unit_id),
       bank_id:       targetBankId,
       lease_id:      payload.lease_id != null ? String(payload.lease_id) : undefined,
       status:        'In Hand',
