@@ -974,6 +974,35 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         db.from("pdcs").select("*").order("maturity_date", { ascending: false }).range(from, to)
       );
 
+      // Cheques received through bulk upload, renewal or Register PDC live only in fin_pdc_register (the single PDC
+      // store). List them here too; a register row that already has its pdcs twin is not listed twice.
+      try {
+        const [regRows, bankRows] = await Promise.all([
+          fetchAllRows((from, to) => db.from("fin_pdc_register").select("*").order("id", { ascending: true }).range(from, to)),
+          db.from("fin_banks").select("id, name"),
+        ]);
+        const bankName = new Map<string, string>(((bankRows.data || []) as any[]).map((b) => [String(b.id), String(b.name || "")]));
+        const haveSl = new Set((pdcsTableData as any[]).filter((x) => x.sl_no != null).map((x) => String(x.sl_no)));
+        const haveKey = new Set((pdcsTableData as any[]).map((x) => `${x.lease_id || ""}|${String(x.cheque_number || "").trim()}`));
+        for (const r of regRows as any[]) {
+          if (String(r.status || "").trim().toUpperCase() === "SCHEDULED") continue;
+          if (r.original_pdc_id != null && haveSl.has(String(r.original_pdc_id))) continue;
+          if (haveKey.has(`${r.lease_id || ""}|${String(r.cheque_number || "").trim()}`)) continue;
+          (pdcsTableData as any[]).push({
+            id: `reg-${r.id}`,
+            reg_id: r.id,
+            lease_id: r.lease_id,
+            cheque_number: r.cheque_number,
+            maturity_date: r.cheque_date,
+            deposit_date: r.deposit_date,
+            amount: r.amount,
+            status: r.status,
+            created_at: r.created_at,
+            bank: r.bank_id != null ? bankName.get(String(r.bank_id)) || "" : "",
+          });
+        }
+      } catch { /* the register list is best-effort; the pdcs rows still show */ }
+
       // fin_pdc_register stores only lease_id (its unit/property/tenant columns are numeric), so fill the
       // property, unit and tenant labels from the lease for rows that do not carry them.
       try {
@@ -1245,10 +1274,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         cheque_back_url: backUrl || null,
       };
 
-      if (editPdcForm.pdcId) {
+      // Cheque numbers repeat across customers, so a cheque is only ever changed by its own row id, never by number.
+      const fromRegister = String(editPdcForm.pdcId || "").startsWith("reg-");
+      const registerRowId = fromRegister ? String(editPdcForm.pdcId).slice(4) : "";
+      if (!editPdcForm.pdcId) throw new Error("This cheque cannot be identified, so it was not changed.");
+      if (!fromRegister) {
         await db.from("pdcs").update(pdcUpdate).eq("id", editPdcForm.pdcId);
-      } else {
-        await db.from("pdcs").update(pdcUpdate).eq("cheque_number", editPdcForm.originalChequeNumber);
       }
 
       // 3. Update fin_pdc_register table (status strictly In Hand; reset any previous clearance/deposit dates)
@@ -1262,10 +1293,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         returned_date: null,
       };
 
-      if (editPdcForm.pdcId) {
+      if (editPdcForm.bank.trim()) {
+        const { data: bks } = await db.from("fin_banks").select("id, name");
+        const want = editPdcForm.bank.trim().toLowerCase();
+        const hit = ((bks || []) as any[]).find((b) => String(b.name || "").trim().toLowerCase() === want);
+        if (hit?.id != null) finUpdate.bank_id = Number(hit.id);
+      }
+      if (fromRegister) {
+        await db.from("fin_pdc_register").update(finUpdate).eq("id", registerRowId);
+      } else {
         await db.from("fin_pdc_register").update(finUpdate).eq("original_pdc_id", editPdcForm.pdcId);
       }
-      await db.from("fin_pdc_register").update(finUpdate).eq("cheque_number", editPdcForm.originalChequeNumber);
 
       // 4. Update fin_vouchers if matched
       try {
@@ -1274,7 +1312,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             voucher_date: editPdcForm.maturityDate,
             total_amount: Number(editPdcForm.amount),
           })
-          .or(`reference_no.eq.${editPdcForm.originalChequeNumber},voucher_number.ilike.%${editPdcForm.originalChequeNumber}%`);
+          .eq("reference_no", editPdcForm.originalChequeNumber)
+          .ilike("description", `%${editPdcForm.unitName.trim() || "zzz-no-match"}%`);
       } catch (e) {
         console.warn("[handleSaveEditedPdc] fin_vouchers update warning:", e);
       }
@@ -16902,9 +16941,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={!lease?.collectionCompleted && !(lease as any)?.depositCollected}
-                            title={!lease?.collectionCompleted && !(lease as any)?.depositCollected ? "Receipt is generated once Security Deposit or Rent is collected" : undefined}
-                            className={lease?.collectionCompleted || (lease as any)?.depositCollected ? "text-primary border-primary/50 gap-1" : "gap-1 opacity-50"}
+                            title="Receipt for the cheques and deposits saved on this lease"
+                            className="text-primary border-primary/50 gap-1"
                             onClick={async () => {
                               if (!lease) return;
                               // What was actually collected comes from the saved cheques and deposits of THIS lease
@@ -16936,6 +16974,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                               })) as any[];
                               const pdcTot = leasePdcs.reduce((s, p) => s + (p.amount || 0), 0);
                               const totalCol = pdcTot + secAmt + kahAmt + coolAmt + feeAmt + resvAmt;
+                              // Renewals and bulk uploads save cheques without flagging the lease as collected, so the
+                              // receipt is allowed whenever this lease actually holds cheques or deposits.
+                              if (leasePdcs.length === 0 && deposits.length === 0) {
+                                toast.info("Nothing has been collected on this lease yet, so there is no receipt to show.");
+                                return;
+                              }
                               const rec: TenantReceiptDetails = {
                                 receiptNo: `REC-${(lease.id || "").toUpperCase()}`,
                                 acknowledgementNo: `ACK-${(lease.id || "").toUpperCase()}`,
