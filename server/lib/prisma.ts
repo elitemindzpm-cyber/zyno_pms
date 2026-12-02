@@ -46,9 +46,25 @@ function withTenantScope(client: PrismaClient) {
   }) as unknown as PrismaClient;
 }
 
+/**
+ * Prisma's default pool is (CPU cores x 2 + 1) connections, often 3, with a 10s wait. The screens fire 15-20 queries at
+ * once against a remote database, so they queued for 20-50 seconds. Unless DATABASE_URL already sets them, use a bigger
+ * pool and a longer wait (override with DB_CONNECTION_LIMIT / DB_POOL_TIMEOUT).
+ */
+function pooledDatabaseUrl(): string | undefined {
+  const url = process.env.DATABASE_URL;
+  if (!url) return undefined;
+  const add: string[] = [];
+  if (!/[?&]connection_limit=/.test(url)) add.push(`connection_limit=${process.env.DB_CONNECTION_LIMIT || 20}`);
+  if (!/[?&]pool_timeout=/.test(url)) add.push(`pool_timeout=${process.env.DB_POOL_TIMEOUT || 30}`);
+  if (!add.length) return url;
+  return url + (url.includes('?') ? '&' : '?') + add.join('&');
+}
+
 export const prisma =
   globalForPrisma.prisma ||
   withTenantScope(new PrismaClient({
+    ...(pooledDatabaseUrl() ? { datasourceUrl: pooledDatabaseUrl() } : {}),
     log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
   }));
 
