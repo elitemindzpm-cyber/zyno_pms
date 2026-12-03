@@ -962,7 +962,7 @@ export function PdcManagement() {
           amount: pAmt || Number(matchedFin?.amount) || 0,
           paid_amount: (p as any).paid_amount != null ? Number((p as any).paid_amount) : (matchedFin?.paid_amount != null ? Number(matchedFin.paid_amount) : undefined),
           status: finalStatus,
-          bank_name: p.bank || matchedFin?._enriched_bank || "Qatar National Bank (QNB)",
+          bank_name: p.bank || matchedFin?._enriched_bank || "",
           property_name: propName || matchedFin?._enriched_property || "—",
           unit_ref: unitName || matchedFin?._enriched_unit || "—",
           tenant_name: tenantName && tenantName !== "Tenant" ? tenantName : (matchedFin?._enriched_tenant || "—"),
@@ -1004,7 +1004,7 @@ export function PdcManagement() {
           if ((!existingMatch.tenant_name || existingMatch.tenant_name === "—") && f._enriched_tenant) {
             existingMatch.tenant_name = f._enriched_tenant;
           }
-          if (existingMatch.bank_name === "Qatar National Bank (QNB)" && f._enriched_bank && f._enriched_bank !== "Qatar National Bank (QNB)") {
+          if (!existingMatch.bank_name && f._enriched_bank) {
             existingMatch.bank_name = f._enriched_bank;
           }
           continue;
@@ -1021,7 +1021,7 @@ export function PdcManagement() {
           cheque_number: chq,
           amount: fAmt,
           status: normalizeStatus(f.status),
-          bank_name: f._enriched_bank || "Qatar National Bank (QNB)",
+          bank_name: f._enriched_bank || "",
           property_name: f._enriched_property || "—",
           unit_ref: uRef || "—",
           tenant_name: f._enriched_tenant || "—",
@@ -1067,7 +1067,7 @@ export function PdcManagement() {
             cheque_number: chq,
             amount: sAmt,
             status: normalizeStatus(sp.status),
-            bank_name: sp.bank || (sp as any).bank_name || "Qatar National Bank (QNB)",
+            bank_name: sp.bank || (sp as any).bank_name || "",
             property_name: sp.property || (sp as any).property_name || "—",
             unit_ref: uRef || "—",
             tenant_name: sp.tenantName || sp.payerName || (sp as any).tenant_name || "—",
@@ -2450,7 +2450,7 @@ export function PdcManagement() {
       p.entry_date || p.cheque_date,
       p.cheque_date,
       p.cheque_number,
-      `"${p.bank_name || ""}"`,
+      `"${p.bank_name || "-"}"`,
       `"${p.property_name || ""}"`,
       `"${p.unit_ref || ""}"`,
       `"${p.tenant_name || ""}"`,
@@ -2793,7 +2793,7 @@ export function PdcManagement() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs">{pdc.bank_name || "—"}</TableCell>
+                        <TableCell className="text-xs">{pdc.bank_name || "-"}</TableCell>
                         <TableCell className="text-xs">{pdc.property_name || "—"}</TableCell>
                         <TableCell className="text-xs font-mono font-medium">{pdc.unit_ref || "—"}</TableCell>
                         <TableCell className="text-xs font-medium">{pdc.tenant_name || "—"}</TableCell>
