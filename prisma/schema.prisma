@@ -4415,3 +4415,66 @@ enum proc_shipments_status {
   CANCELLED
   CLOSED
 }
+
+model fin_accrual_schedules {
+  id                  String              @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  accrual_number      String              @unique @db.VarChar(64)
+  setup_date          DateTime            @db.Date
+  frequency           String              @db.VarChar(20)
+  period_from         DateTime            @db.Date
+  period_to           DateTime            @db.Date
+  total_amount        Decimal             @default(0.0000) @db.Decimal(18, 4)
+  debit_account_code  String              @db.VarChar(50)
+  debit_account_name  String              @db.VarChar(255)
+  credit_account_code String              @db.VarChar(50)
+  credit_account_name String              @db.VarChar(255)
+  description         String              @db.Text
+  property_id         String?             @db.VarChar(36)
+  property_name       String?             @db.VarChar(255)
+  cost_center_id      String?             @db.VarChar(36)
+  cost_center_label   String?             @db.VarChar(255)
+  status              String              @default("ACTIVE") @db.VarChar(24)
+  approval_status     String              @default("PENDING_APPROVAL") @db.VarChar(32)
+  approved_by         String?             @db.VarChar(36)
+  approved_at         DateTime?           @db.DateTime(6)
+  rejected_by         String?             @db.VarChar(36)
+  rejected_at         DateTime?           @db.DateTime(6)
+  rejection_reason    String?             @db.Text
+  terminated_by       String?             @db.VarChar(36)
+  terminated_at       DateTime?           @db.DateTime(6)
+  termination_reason  String?             @db.Text
+  created_by          String?             @db.VarChar(36)
+  created_at          DateTime            @default(now()) @db.DateTime(6)
+  updated_at          DateTime            @default(now()) @updatedAt @db.DateTime(6)
+  tenant_id           String              @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  fin_accrual_lines   fin_accrual_lines[]
+
+  @@index([tenant_id], map: "idx_fin_accrual_schedules_tenant")
+  @@index([status, approval_status], map: "idx_fin_accrual_schedules_status")
+  @@index([property_id], map: "idx_fin_accrual_schedules_property")
+}
+
+model fin_accrual_lines {
+  id                    String                @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  schedule_id           String                @db.VarChar(36)
+  line_number           Int
+  posting_date          DateTime              @db.Date
+  period_label          String                @db.VarChar(64)
+  days_count            Int                   @default(30)
+  amount                Decimal               @default(0.0000) @db.Decimal(18, 4)
+  description           String                @db.Text
+  status                String                @default("PENDING") @db.VarChar(24)
+  voucher_id            String?               @db.VarChar(36)
+  voucher_number        String?               @db.VarChar(255)
+  posted_at             DateTime?             @db.DateTime(6)
+  posted_by             String?               @db.VarChar(36)
+  last_error            String?               @db.Text
+  created_at            DateTime              @default(now()) @db.DateTime(6)
+  updated_at            DateTime              @default(now()) @updatedAt @db.DateTime(6)
+  tenant_id             String                @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  fin_accrual_schedules fin_accrual_schedules @relation(fields: [schedule_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_fin_accrual_lines_schedule")
+
+  @@unique([schedule_id, line_number], map: "uq_fin_accrual_lines_schedule_line")
+  @@index([posting_date, status], map: "idx_fin_accrual_lines_due")
+  @@index([tenant_id], map: "idx_fin_accrual_lines_tenant")
+}

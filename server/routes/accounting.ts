@@ -6,16 +6,23 @@ import { Prisma } from '@prisma/client';
 import prisma, { txn } from '../lib/prisma';
 import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/middleware';
 import { dbAllowed } from '../lib/db-policy';
-import { postManualVoucher } from '../lib/finance-rpc';
+import { postManualVoucher, resolveUnitSl } from '../lib/finance-rpc';
 import { money as money2 } from '../lib/money';
 import {
   ensureStockInventoryAccountTx,
   ensureVendorLedgerTx,
   buildVendorAllocationPlan,
 } from '../lib/vendor-ledger';
+import {
+  createBankAccountWithCoa,
+  updateBankAccountWithCoa,
+  syncBankAccountsToCoa,
+} from '../services/bank-accounts';
+import accrualsRouter from './accruals';
 
 const router = Router();
 router.use(tenantMiddleware);
+router.use('/accruals', accrualsRouter);
 
 // Accounting Events
 router.get('/events', async (req: Request, res: Response) => {
@@ -579,9 +586,6 @@ router.post('/unit-ledgers', async (req: Request, res: Response) => {
 });
 
 // ── Company bank accounts: each account gets the next GL code from 12000001 and its own posting SL under GL 12000 ──
-const BANK_GL_PARENT = '12000';
-const BANK_GL_FIRST = 12000001;
-
 router.post('/bank-accounts', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
@@ -589,86 +593,37 @@ router.post('/bank-accounts', async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Not authorized to create bank accounts' });
     }
 
-    const body = req.body || {};
-    const bankId = Number(body.bank_id);
-    const accountNumber = String(body.account_number ?? '').trim();
-    const accountTitle = String(body.account_title ?? '').trim();
-    const currency = String(body.currency ?? 'QAR').trim() || 'QAR';
-
-    if (!Number.isInteger(bankId) || bankId <= 0) return res.status(400).json({ error: 'bank_id is required' });
-    if (!accountNumber || !accountTitle) return res.status(400).json({ error: 'Account number and account title are required' });
-    if (currency !== 'QAR') return res.status(400).json({ error: 'Only QAR bank accounts are supported' });
-
-    const result = await prisma.$transaction(async (tx) => {
-      const bank = await tx.fin_banks.findUnique({ where: { id: bankId } });
-      if (!bank) throw httpError(404, 'Bank not found');
-
-      const duplicate = await tx.fin_bank_accounts.findUnique({ where: { account_number: accountNumber } });
-      if (duplicate) throw httpError(409, `Account number ${accountNumber} already exists`);
-
-      // Next code after the highest one in use; never below 12000001, so 12000000 is never assigned.
-      const used = await tx.fin_bank_accounts.findMany({ where: { gl_code: { not: null } }, select: { gl_code: true } });
-      const highest = used.reduce((m: number, r: any) => Math.max(m, Number(r.gl_code)), BANK_GL_FIRST - 1);
-      const glCode = String(highest + 1);
-
-      const parentGl = await tx.coa_gl.findUnique({ where: { code: BANK_GL_PARENT } });
-      if (!parentGl) throw httpError(422, `GL ${BANK_GL_PARENT} (Bank) is not in the Chart of Accounts.`);
-      const parentFin = await tx.fin_coa_accounts.findUnique({ where: { account_code: BANK_GL_PARENT } });
-      if (!parentFin) throw httpError(422, `GL ${BANK_GL_PARENT} (Bank) is missing from the posting chart.`);
-
-      // A code that already exists in the chart (12000001 is the generic "Bank" SL) is reused, not duplicated.
-      let coaSl = await tx.coa_sl.findUnique({ where: { code: glCode } });
-      if (!coaSl) {
-        coaSl = await tx.coa_sl.create({
-          data: {
-            gl_id: parentGl.id,
-            class_id: parentGl.class_id,
-            group_id: parentGl.group_id,
-            type_id: parentGl.type_id,
-            gl_code: parentGl.code,
-            class_code: parentGl.class_code,
-            group_code: parentGl.group_code,
-            type_code: parentGl.type_code,
-            code: glCode,
-            name: `${bank.name} - ${accountTitle}`,
-            normal_balance: parentGl.normal_balance,
-            is_active: true,
-          },
-        });
-      }
-      let finSl = await tx.fin_coa_accounts.findUnique({ where: { account_code: glCode } });
-      if (!finSl) {
-        finSl = await tx.fin_coa_accounts.create({
-          data: {
-            account_code: glCode,
-            account_name: `${bank.name} - ${accountTitle}`,
-            account_type: parentFin.account_type,
-            parent_id: parentFin.id,
-            parent_account_id: parentFin.id,
-            group_name: parentFin.group_name,
-            class_name: parentFin.class_name,
-            account_level: 'SL',
-            is_active: true,
-          },
-        });
-      }
-
-      const account = await tx.fin_bank_accounts.create({
-        data: {
-          bank_id: bankId,
-          account_number: accountNumber,
-          account_title: accountTitle,
-          currency,
-          opening_balance: 0,
-          gl_code: glCode,
-        },
-      });
-      return { account, glCode, bankName: bank.name, coaSlId: coaSl.id, finAccountId: finSl.id };
-    });
-
+    const result = await createBankAccountWithCoa(req.body || {});
     res.status(201).json({ data: result });
   } catch (e: any) {
     res.status(e?.status || 500).json({ error: e.message || 'Failed to create bank account' });
+  }
+});
+
+router.patch('/bank-accounts/:id', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_bank_accounts', 'write') || !dbAllowed(role, 'coa_sl', 'write')) {
+      return res.status(403).json({ error: 'Not authorized to update bank accounts' });
+    }
+    const id = Number(req.params.id);
+    const result = await updateBankAccountWithCoa(id, req.body || {});
+    res.json({ data: result });
+  } catch (e: any) {
+    res.status(e?.status || 500).json({ error: e.message || 'Failed to update bank account' });
+  }
+});
+
+router.post('/bank-accounts/sync-coa', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'coa_sl', 'write')) {
+      return res.status(403).json({ error: 'Not authorized to sync Chart of Accounts' });
+    }
+    const result = await txn((tx) => syncBankAccountsToCoa(tx));
+    res.json({ data: result });
+  } catch (e: any) {
+    res.status(e?.status || 500).json({ error: e.message || 'Failed to sync bank accounts to Chart of Accounts' });
   }
 });
 
@@ -698,7 +653,8 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
              COALESCE(l.description, v.description) AS description,
              l.debit_amount AS debit,
              l.credit_amount AS credit,
-             p.title AS property_name,
+             COALESCE(p.title, cc.name) AS property_name,
+             cc.name AS cost_center_name,
              u.unit_ref AS unit_ref,
              COALESCE(cu.display_name, cu.full_name) AS tenant_name
         FROM fin_voucher_lines l
@@ -706,6 +662,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
         LEFT JOIN fin_accounting_events e ON e.id = v.accounting_event_id
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
         LEFT JOIN properties p ON p.id = COALESCE(l.property_id, e.property_id)
+        LEFT JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id
         LEFT JOIN units u ON u.id = COALESCE(l.unit_id, e.unit_id)
         LEFT JOIN customers cu ON cu.id = COALESCE(l.customer_id, e.customer_id)
        WHERE LOWER(v.status) = 'posted'
@@ -728,6 +685,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
       debit: Number(r.debit) || 0,
       credit: Number(r.credit) || 0,
       property_name: r.property_name || '',
+      cost_center_name: r.cost_center_name || '',
       unit_ref: r.unit_ref || '',
       tenant_name: r.tenant_name || '',
     }));
@@ -977,10 +935,13 @@ router.get('/journals', async (req: Request, res: Response) => {
       SELECT v.id AS vid, v.voucher_number AS je_no, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS posting_date,
              v.reference_no AS reference, v.description AS narration, v.total_amount AS amount,
              l.id AS lid, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name,
-             l.debit_amount AS debit, l.credit_amount AS credit
+             l.debit_amount AS debit, l.credit_amount AS credit,
+             COALESCE(p.title, cc.name) AS property_name
         FROM fin_vouchers v
         JOIN fin_voucher_lines l ON l.voucher_id = v.id
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
+        LEFT JOIN properties p ON p.id = l.property_id
+        LEFT JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id
        WHERE LOWER(v.status) = 'posted' AND LOWER(v.voucher_type) IN ('journal', 'jv', 'journal voucher')
        ORDER BY v.voucher_date DESC, v.created_at DESC, l.created_at ASC
        LIMIT 5001`;
@@ -995,7 +956,7 @@ router.get('/journals', async (req: Request, res: Response) => {
         byVoucher.set(r.vid, j);
       }
       const debit = Number(r.debit) || 0; const credit = Number(r.credit) || 0;
-      j.lines.push({ id: String(r.lid), type: debit > 0 ? 'DR' : 'CR', account: r.account_name || r.account_code, account_code: r.account_code, amount: debit > 0 ? debit : credit });
+      j.lines.push({ id: String(r.lid), type: debit > 0 ? 'DR' : 'CR', account: r.account_name || r.account_code, account_code: r.account_code, amount: debit > 0 ? debit : credit, property_name: r.property_name || '' });
       if (debit > 0 && !j.dr_code) { j.dr_code = r.account_code; j.dr_account = r.account_name || r.account_code; }
       if (credit > 0 && !j.cr_code) { j.cr_code = r.account_code; j.cr_account = r.account_name || r.account_code; }
     }
@@ -2400,6 +2361,219 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
 
     res.status(201).json({ data: result });
   } catch (e: any) { fail(res, 'vendor-payment', e, 'Failed to post supplier payment voucher'); }
+});
+
+// Sync missing GL recognition vouchers (Dr 12900001 PDC In Hand / Cr 21400xxx Customer PDC Liability)
+// for In Hand PDC register entries (and reversed entries lacking an initial receipt) without an active GL posting.
+export async function runSyncMissingPdcVouchers(opts: { dryRun?: boolean; userId?: string | null } = {}) {
+  const dryRun = Boolean(opts.dryRun);
+  const userId = opts.userId ?? null;
+  const pdcRows = await prisma.$queryRaw<any[]>`
+      SELECT id, cheque_number, amount, status, lease_id, unit_id, property_id, customer_id,
+             DATE_FORMAT(created_at, '%Y-%m-%d') AS entry_ymd
+        FROM fin_pdc_register
+       WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('in hand', 'cancelled', 'cleared', 'returned')
+       ORDER BY id ASC`;
+
+    const [leaseRows, unitRows, postedVouchers, reversalVouchers, openPeriods] = await Promise.all([
+      prisma.$queryRaw<any[]>`SELECT id, lease_number, unit_id, property_id, customer_id FROM leases`,
+      prisma.$queryRaw<any[]>`SELECT id, unit_ref, property_id FROM units`,
+      prisma.$queryRaw<any[]>`
+        SELECT description, reference_no
+          FROM fin_vouchers
+         WHERE LOWER(status) = 'posted' AND description LIKE 'PDC Received%'`,
+      prisma.$queryRaw<any[]>`
+        SELECT reference_no, total_amount
+          FROM fin_vouchers
+         WHERE LOWER(status) = 'posted'
+           AND (description LIKE 'PDC Cancelled%' OR description LIKE 'PDC Cleared%' OR description LIKE 'PDC Returned%')`,
+      prisma.$queryRaw<any[]>`
+        SELECT year, month
+          FROM fin_posting_periods
+         WHERE LOWER(COALESCE(status, '')) = 'open'
+         ORDER BY CAST(year AS UNSIGNED) ASC, month ASC`,
+    ]);
+
+    const leaseByKey = new Map<string, any>();
+    for (const l of leaseRows) {
+      if (l.id) leaseByKey.set(String(l.id), l);
+      if (l.lease_number) leaseByKey.set(String(l.lease_number), l);
+    }
+    const unitById = new Map<string, any>(unitRows.map((u) => [String(u.id), u]));
+
+    const postedKeyCounts = new Map<string, number>();
+    for (const v of postedVouchers) {
+      const m = /^PDC Received\s*[–-]\s*(.+?)\s*[–-]\s*(.+?)\s*$/i.exec(String(v.description || ''));
+      if (m) {
+        const key = `${m[1].trim()}|${m[2].trim().toLowerCase()}`;
+        postedKeyCounts.set(key, (postedKeyCounts.get(key) || 0) + 1);
+      }
+    }
+    // Track cheques that already posted a lifecycle reversal (Cancelled/Cleared/Returned) so a missing initial receipt is backfilled.
+    const reversalKeys = new Set<string>(
+      reversalVouchers.map((v) => `${String(v.reference_no || '').trim()}|${money2(v.total_amount)}`)
+    );
+
+    const openPeriodMonths = openPeriods
+      .map((p) => {
+        const y = String(p.year || '').trim();
+        const m = Number(p.month);
+        return y && Number.isFinite(m) && m >= 1 && m <= 12
+          ? `${y.padStart(4, '0')}-${String(m).padStart(2, '0')}`
+          : '';
+      })
+      .filter(Boolean);
+    const openPeriodMonthSet = new Set(openPeriodMonths);
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    const isOpenDate = (d: string) => openPeriodMonthSet.has(d.slice(0, 7));
+    const latestOpenYm = openPeriodMonths[openPeriodMonths.length - 1];
+    const fallbackOpenDate = isOpenDate(todayYmd)
+      ? todayYmd
+      : (latestOpenYm ? `${latestOpenYm}-01` : todayYmd);
+
+    const missing: Array<{
+      id: number;
+      chequeNumber: string;
+      amount: number;
+      leaseId: string | null;
+      unitId: string;
+      propertyId: string;
+      customerId: string | null;
+      unitRef: string;
+      postDate: string;
+    }> = [];
+
+    for (const r of pdcRows) {
+      const chequeNumber = String(r.cheque_number || '').trim();
+      const amount = money2(r.amount);
+      if (!chequeNumber || amount <= 0) continue;
+
+      const statusNorm = String(r.status || '').trim().toLowerCase();
+      if (statusNorm !== 'in hand' && !reversalKeys.has(`${chequeNumber}|${amount}`)) continue;
+
+      const lease = r.lease_id ? leaseByKey.get(String(r.lease_id)) : undefined;
+      const unitId = String(lease?.unit_id || r.unit_id || '').trim();
+      const unit = unitId ? unitById.get(unitId) : undefined;
+      const unitRef = String(unit?.unit_ref || '').trim();
+      const propertyId = String(lease?.property_id || unit?.property_id || r.property_id || '').trim();
+      const customerId = lease?.customer_id || r.customer_id ? String(lease?.customer_id || r.customer_id) : null;
+      const leaseId = lease?.id ? String(lease.id) : (r.lease_id ? String(r.lease_id) : null);
+      if (!unitId || !unitRef || !propertyId) continue;
+
+      const key = `${chequeNumber}|${unitRef.toLowerCase()}`;
+      const existingCount = postedKeyCounts.get(key) || 0;
+      if (existingCount > 0) {
+        postedKeyCounts.set(key, existingCount - 1);
+        continue;
+      }
+
+      const candidateDate = /^\d{4}-\d{2}-\d{2}$/.test(String(r.entry_ymd || '')) ? String(r.entry_ymd) : fallbackOpenDate;
+      const postDate = isOpenDate(candidateDate) ? candidateDate : fallbackOpenDate;
+      missing.push({
+        id: Number(r.id),
+        chequeNumber,
+        amount,
+        leaseId,
+        unitId,
+        propertyId,
+        customerId,
+        unitRef,
+        postDate,
+      });
+    }
+
+  if (dryRun) {
+    const totalMissingAmount = money2(missing.reduce((s, m) => s + m.amount, 0));
+    return { missingCount: missing.length, totalMissingAmount, postedCount: 0, failedCount: 0, errors: [] as string[] };
+  }
+
+  const slCache = new Map<string, string>();
+    let postedCount = 0;
+    const errors: string[] = [];
+
+    for (const item of missing) {
+      try {
+        const slKey = `${item.unitId}|${item.propertyId}`;
+        let liabilityCode = slCache.get(slKey);
+        if (!liabilityCode) {
+          const [sl] = await resolveUnitSl(item.unitId, item.propertyId, '21400', item.unitRef);
+          liabilityCode = sl?.sl_code || '21400';
+          slCache.set(slKey, liabilityCode);
+        }
+
+        // Remove any stale DRAFT/FAILED event left behind from prior partial runs for the exact cheque/unit
+        await prisma.$executeRaw`
+          DELETE l FROM fin_accounting_event_lines l
+          JOIN fin_accounting_events e ON e.id = l.event_id
+          WHERE e.status <> 'POSTED'
+            AND e.reference_number = ${item.chequeNumber}
+            AND e.description = ${`PDC Received – ${item.chequeNumber} – ${item.unitRef}`}`;
+        await prisma.$executeRaw`
+          DELETE FROM fin_accounting_events
+          WHERE status <> 'POSTED'
+            AND reference_number = ${item.chequeNumber}
+            AND description = ${`PDC Received – ${item.chequeNumber} – ${item.unitRef}`}`;
+
+        await postManualVoucher({
+          voucher_date: item.postDate,
+          voucher_type: 'Receipt',
+          reference_no: item.chequeNumber,
+          description: `PDC Received – ${item.chequeNumber} – ${item.unitRef}`,
+          property_id: item.propertyId,
+          unit_id: item.unitId,
+          customer_id: item.customerId,
+          lease_id: item.leaseId,
+          source_type: 'PDC_EVENT',
+          source_id: item.leaseId || String(item.id),
+          created_by: userId,
+          idempotency_key: `SYNC-PDC-RCV|${item.id}|${item.unitId}|${item.chequeNumber}`,
+          lines: [
+            {
+              account_code: '12900001',
+              debit: item.amount,
+              credit: 0,
+              description: `PDC In Hand – ${item.chequeNumber} – ${item.unitRef}`,
+              property_id: item.propertyId,
+            },
+            {
+              account_code: liabilityCode,
+              debit: 0,
+              credit: item.amount,
+              description: `Customer PDC Liability – ${item.unitRef}`,
+              property_id: item.propertyId,
+            },
+          ],
+        });
+        postedCount += 1;
+      } catch (e: any) {
+        errors.push(`${item.chequeNumber} (${item.unitRef}): ${e?.message || 'Failed'}`);
+      }
+    }
+
+  const totalMissingAmount = money2(missing.reduce((s, m) => s + m.amount, 0));
+  return {
+    missingCount: missing.length,
+    totalMissingAmount,
+    postedCount,
+    failedCount: errors.length,
+    errors: errors.slice(0, 15),
+  };
+}
+
+router.post('/sync-missing-pdc-vouchers', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'write')) {
+      return res.status(403).json({ error: 'Not authorized to post PDC vouchers' });
+    }
+    const result = await runSyncMissingPdcVouchers({
+      dryRun: Boolean(req.body?.dryRun),
+      userId: (req as any).user?.id ?? null,
+    });
+    res.json({ data: result });
+  } catch (e: any) {
+    fail(res, 'sync-missing-pdc-vouchers', e, 'Failed to sync missing PDC ledger entries');
+  }
 });
 
 export default router;

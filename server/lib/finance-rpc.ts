@@ -267,11 +267,17 @@ export async function postAccountingEvent(eventId: string, externalTx?: any): Pr
     }
     const voucherId = randomUUID();
     const description = ev.description || `${ev.event_type} - ${ev.source_type}`;
+    let voucherType = 'Journal';
+    try {
+      const metaObj = typeof ev.metadata === 'string' ? JSON.parse(ev.metadata) : ev.metadata;
+      const metaVt = String(metaObj?.voucher_type || '').trim();
+      if (['Journal', 'Receipt', 'Payment', 'Contra'].includes(metaVt)) voucherType = metaVt;
+    } catch { /* ignore malformed metadata JSON */ }
 
     await tx.$executeRaw`INSERT INTO fin_vouchers
       (id, voucher_number, voucher_date, voucher_type, reference_no, description, total_amount, status,
        accounting_event_id, source_type, source_id, created_by, posted_at, created_at)
-      VALUES (${voucherId}, ${voucherNumber}, ${ev.posting_date}, 'Journal', ${ev.reference_number || ev.source_id || null},
+      VALUES (${voucherId}, ${voucherNumber}, ${ev.posting_date}, ${voucherType}, ${ev.reference_number || ev.source_id || null},
        ${description}, ${totalDebit}, 'Posted', ${eventId}, ${ev.source_type}, ${ev.source_id}, ${ev.created_by}, NOW(), NOW())`;
 
     for (const { line, coa } of resolved) {
@@ -585,8 +591,9 @@ export interface ManualVoucherInput {
   voucher_type?: 'Journal' | 'Receipt' | 'Payment' | 'Contra';
   reference_no?: string | null;
   description?: string | null;
-  lines: Array<{ account_code: string; debit?: number; credit?: number; description?: string | null }>;
+  lines: Array<{ account_code: string; debit?: number; credit?: number; description?: string | null; property_id?: string | null; cost_center_id?: string | null }>;
   property_id?: string | null;
+  cost_center_id?: string | null;
   unit_id?: string | null;
   customer_id?: string | null;
   /** Legacy alias for customer_id (the renter). The organisation is taken from the request, not from here. */
@@ -606,6 +613,8 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
     debit: money(l.debit),
     credit: money(l.credit),
     description: l.description ? String(l.description) : null,
+    property_id: l.property_id ? String(l.property_id).trim() : null,
+    cost_center_id: l.cost_center_id ? String(l.cost_center_id).trim() : null,
   })).filter((l) => l.account_code && (l.debit > 0 || l.credit > 0));
   if (lines.length < 2) throw new HttpError(400, 'A voucher needs at least two accounting lines.');
   if (lines.some((l) => l.debit > 0 && l.credit > 0)) throw new HttpError(400, 'A line cannot have both a debit and a credit.');
@@ -655,20 +664,50 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
       await tx.$executeRaw`DELETE FROM fin_accounting_events WHERE id = ${existing[0].id}`;
     }
 
+    const propUuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const rawPropCandidates = [input.property_id, ...lines.map((l) => l.property_id)]
+      .filter((v): v is string => Boolean(v && String(v).trim()))
+      .map((v) => String(v).trim());
+    const needLookup = rawPropCandidates.some((v) => !propUuidRegex.test(v));
+    const propRows = needLookup
+      ? await tx.$queryRaw<Array<{ id: string; title: string | null; property_code: string | null }>>`
+          SELECT id, title, property_code FROM properties`
+      : [];
+    const resolvePropId = (candidate?: string | null): string | null => {
+      const raw = String(candidate || '').trim();
+      if (!raw) return null;
+      const lower = raw.toLowerCase();
+      if (lower === 'all' || lower.startsWith('all /') || lower.includes('head office') || lower.includes('corporate') || lower === 'general' || lower === 'unassigned') {
+        return null;
+      }
+      if (propUuidRegex.test(raw)) return raw;
+      const compact = lower.replace(/[^a-z0-9]/g, '');
+      const hit = propRows.find((r) => {
+        const titleL = String(r.title || '').trim().toLowerCase();
+        const codeL = String(r.property_code || '').trim().toLowerCase();
+        return titleL === lower || codeL === lower || titleL.replace(/[^a-z0-9]/g, '') === compact || (codeL && codeL.replace(/[^a-z0-9]/g, '') === compact);
+      });
+      return hit ? String(hit.id) : null;
+    };
+    const headerPropId = resolvePropId(input.property_id);
+
     const eventId = randomUUID();
+    const metadataJson = JSON.stringify({ voucher_type: type });
     await tx.$executeRaw`INSERT INTO fin_accounting_events
       (id, event_type, status, event_date, posting_date, source_type, source_id, reference_number, description, idempotency_key,
-       property_id, unit_id, customer_id, tenant_id, lease_id, total_debit, total_credit, created_by)
+       property_id, unit_id, customer_id, tenant_id, lease_id, total_debit, total_credit, metadata, created_by)
       VALUES (${eventId}, 'MANUAL_JOURNAL', 'DRAFT', ${date}, ${date}, ${input.source_type || 'MANUAL_VOUCHER'}, ${input.source_id || null}, ${reference}, ${input.description || null},
-              ${idempotencyKey}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
-              ${orgId()}, ${input.lease_id || null}, ${totalDebit}, ${totalCredit}, ${input.created_by || null})`;
+              ${idempotencyKey}, ${headerPropId}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
+              ${orgId()}, ${input.lease_id || null}, ${totalDebit}, ${totalCredit}, ${metadataJson}, ${input.created_by || null})`;
     let n = 0;
     for (const l of lines) {
       n += 1;
+      const linePropId = resolvePropId(l.property_id) ?? headerPropId;
+      const lineCostCenterId = l.cost_center_id ?? (input.cost_center_id ? String(input.cost_center_id).trim() : null);
       await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
-        (id, event_id, line_number, account_code, account_name, debit, credit, description, property_id, unit_id, customer_id, tenant_id, lease_id)
+        (id, event_id, line_number, account_code, account_name, debit, credit, description, property_id, cost_center_id, unit_id, customer_id, tenant_id, lease_id)
         VALUES (${randomUUID()}, ${eventId}, ${n}, ${l.account_code}, ${names.get(l.account_code) || null}, ${l.debit}, ${l.credit},
-                ${l.description}, ${input.property_id || null}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
+                ${l.description}, ${linePropId}, ${lineCostCenterId}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
                 ${orgId()}, ${input.lease_id || null})`;
     }
 

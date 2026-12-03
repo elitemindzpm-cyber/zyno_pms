@@ -5,6 +5,7 @@ import prisma from '../lib/prisma';
 import { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { postGlEvent } from './posting';
+import { postManualVoucher, resolveUnitSl } from '../lib/finance-rpc';
 import { num, money } from '../lib/money';
 import { computeDepositSettlement } from '../lib/settlement';
 
@@ -43,16 +44,79 @@ const toDate = (v: unknown) => {
 const numericOrNull = (v: unknown) => (v !== undefined && v !== null && /^\d+$/.test(String(v)) ? BigInt(String(v)) : null);
 const strOrNull = (v: unknown) => (v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : null);
 
+const BANK_ALIASES: Array<[string, string[]]> = [
+  ['qnb', ['qatar national bank', 'qnb bank', 'qnb']],
+  ['cbq', ['commercial bank of qatar', 'commercial bank', 'cbq bank', 'cbq']],
+  ['qib', ['qatar islamic bank', 'qib']],
+  ['dukhan', ['dukhan bank', 'dukhan', 'barwa']],
+  ['alrayan', ['masraf al rayan', 'alrayan bank', 'al rayan', 'alrayan']],
+  ['doha', ['doha bank', 'doha']],
+  ['hsbc', ['hsbc qatar', 'hsbc']],
+  ['qiib', ['qatar international islamic bank', 'qiib']],
+  ['ahli', ['ahlibank', 'ahli bank', 'ahli']],
+  ['arab', ['arab bank', 'arab']],
+];
+
+export function matchBankFromList<T extends { id: any; name: string; code: string }>(
+  banks: T[],
+  bankName: string,
+): T | undefined {
+  const want = bankName.trim().toLowerCase();
+  if (!want) return undefined;
+  const parenMatch = want.match(/\(([^)]+)\)/);
+  const wantCode = parenMatch ? parenMatch[1].trim() : '';
+  const wantBase = want.replace(/\([^)]*\)/g, '').trim();
+
+  const direct =
+    banks.find((b) => b.name.trim().toLowerCase() === want || b.code.trim().toLowerCase() === want)
+    ?? (wantCode ? banks.find((b) => b.code.trim().toLowerCase() === wantCode || b.name.trim().toLowerCase() === wantCode) : undefined)
+    ?? banks.find((b) => {
+      const bn = b.name.trim().toLowerCase();
+      return (wantBase && (bn === wantBase || bn.includes(wantBase) || wantBase.includes(bn))) || want.includes(bn) || bn.includes(want);
+    });
+  if (direct) return direct;
+
+  for (const [, terms] of BANK_ALIASES) {
+    if (terms.some((t) => want.includes(t))) {
+      const hit = banks.find((b) => {
+        const bn = b.name.trim().toLowerCase();
+        const bc = b.code.trim().toLowerCase();
+        return terms.some((t) => bn.includes(t) || bc === t);
+      });
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
+/** Resolves a bank name to fin_banks.id, creating the bank row if the user entered a new bank name. */
+export async function resolveOrCreateBankId(name: string): Promise<number | null> {
+  const clean = name.trim();
+  if (!clean) return null;
+  const banks = await prisma.fin_banks.findMany({ select: { id: true, name: true, code: true } });
+  const hit = matchBankFromList(banks, clean);
+  if (hit) return Number(hit.id);
+
+  const baseCode = clean.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'BANK';
+  const existingCodes = new Set(banks.map((b) => b.code.trim().toUpperCase()));
+  let code = baseCode;
+  let suffix = 2;
+  while (existingCodes.has(code)) {
+    code = `${baseCode}-${suffix++}`;
+  }
+  const created = await prisma.fin_banks.create({
+    data: { code, name: clean, status: 'Active' },
+  });
+  return Number(created.id);
+}
+
 /** A cheque described by bank name (renewals, bulk imports) gets the matching fin_banks id so the bank shows everywhere. */
 async function withBankId(row: Record<string, any>): Promise<Record<string, any>> {
   if (numericOrNull(row.bank_id) !== null) return row;
   const name = strOrNull(row.bank_name ?? row.bank);
   if (!name) return row;
-  const banks = await prisma.fin_banks.findMany({ select: { id: true, name: true, code: true } });
-  const want = name.toLowerCase();
-  const hit = banks.find((b) => b.name.trim().toLowerCase() === want || b.code.trim().toLowerCase() === want)
-    ?? banks.find((b) => want.includes(b.name.trim().toLowerCase()) || b.name.trim().toLowerCase().includes(want));
-  return hit ? { ...row, bank_id: hit.id } : row;
+  const bankId = await resolveOrCreateBankId(name);
+  return bankId !== null ? { ...row, bank_id: bankId } : row;
 }
 
 /** Maps a PDC as the UI or API describes it onto fin_pdc_register columns. */
@@ -252,6 +316,7 @@ export async function createLease(input: Record<string, any>) {
       await tx.leases.updateMany({ where: { id: created.previous_lease_id }, data: { lease_status: 'RENEWED' } });
     }
 
+    const createdCheques: Array<{ cheque_number: string; amount: number; status: string; unit_id: string | null; property_id: string | null; customer_id: string | null }> = [];
     for (const chequeRow of cheques) {
       const row = await withBankId(chequeRow);
       const data = registerData(
@@ -264,15 +329,85 @@ export async function createLease(input: Record<string, any>) {
         created.id,
       );
       const dup = await tx.fin_pdc_register.findFirst({ where: { lease_id: created.id, cheque_number: data.cheque_number } });
-      if (!dup) await tx.fin_pdc_register.create({ data: data as any });
+      if (!dup) {
+        await tx.fin_pdc_register.create({ data: data as any });
+        createdCheques.push({
+          cheque_number: String(data.cheque_number),
+          amount: money(data.amount),
+          status: String(data.status || 'In Hand'),
+          unit_id: data.unit_id ? String(data.unit_id) : null,
+          property_id: data.property_id ? String(data.property_id) : null,
+          customer_id: data.customer_id ? String(data.customer_id) : null,
+        });
+      }
     }
-    return created;
+    return { created, createdCheques };
   });
+
+  // Post GL recognition entries (Dr 12900001 PDC In Hand / Cr 21400[unit SL]) for newly recorded
+  // non-placeholder In Hand cheques so renewals and new leases update the Trial Balance immediately.
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const inHandCheques = lease.createdCheques.filter(
+    (c) => c.status.trim().toUpperCase() === 'IN HAND' && c.amount > 0 && c.unit_id && c.property_id,
+  );
+  if (inHandCheques.length > 0) {
+    const unitIds = Array.from(new Set(inHandCheques.map((c) => c.unit_id!).filter(Boolean)));
+    const unitRows = await prisma.units.findMany({
+      where: { id: { in: unitIds } },
+      select: { id: true, unit_ref: true },
+    });
+    const unitRefMap = new Map(unitRows.map((u) => [String(u.id), String(u.unit_ref || '')]));
+    const slCache = new Map<string, string>();
+
+    for (const c of inHandCheques) {
+      try {
+        const unitRef = unitRefMap.get(c.unit_id!) || c.unit_id!;
+        const cacheKey = `${c.unit_id}|${c.property_id}`;
+        let liabilityCode = slCache.get(cacheKey);
+        if (!liabilityCode) {
+          const [sl] = await resolveUnitSl(c.unit_id!, c.property_id!, '21400', unitRef);
+          liabilityCode = sl?.sl_code || '21400';
+          slCache.set(cacheKey, liabilityCode);
+        }
+        await postManualVoucher({
+          voucher_date: todayYmd,
+          voucher_type: 'Receipt',
+          reference_no: c.cheque_number,
+          description: `PDC Received – ${c.cheque_number} – ${unitRef}`,
+          property_id: c.property_id,
+          unit_id: c.unit_id,
+          customer_id: c.customer_id,
+          lease_id: lease.created.id,
+          source_type: 'PDC_EVENT',
+          source_id: lease.created.id,
+          idempotency_key: `LEASE_PDC_RCV|${lease.created.id}|${c.unit_id}|${c.cheque_number}`,
+          lines: [
+            {
+              account_code: '12900001',
+              debit: c.amount,
+              credit: 0,
+              description: `PDC In Hand – ${c.cheque_number} – ${unitRef}`,
+              property_id: c.property_id,
+            },
+            {
+              account_code: liabilityCode,
+              debit: 0,
+              credit: c.amount,
+              description: `Customer PDC Liability – ${unitRef}`,
+              property_id: c.property_id,
+            },
+          ],
+        });
+      } catch (err: any) {
+        console.warn(`[createLease] GL posting skipped for cheque ${c.cheque_number}:`, err?.message || err);
+      }
+    }
+  }
 
   // The security deposit on the lease is the AGREED amount, not money received. It is booked (Dr Bank/Cash,
   // Cr Deposits liability) when it is actually collected, through the collection flow. Posting it here as
   // "received" put a deposit in the trial balance and the customer's statement for leases that had none.
-  return lease;
+  return lease.created;
 }
 
 /** E5: Server-side lease termination settlement preview without mutating DB state. */

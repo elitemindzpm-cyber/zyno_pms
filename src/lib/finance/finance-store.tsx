@@ -456,6 +456,7 @@ export interface FinanceVoucher {
   account_code?: string;
   payment_mode?: string;
   reference_number?: string;
+  source_type?: string;
   lines?: JournalLedgerLine[];
 }
 
@@ -855,8 +856,10 @@ export function resolvePdcBankGl(bank?: string | number | null): { glCode: strin
  * and realtime INSERT subscription so both paths stay consistent.
  */
 function mapDbVoucherRow(r: any): FinanceVoucher {
-  const isPV = r.voucher_type === "PV";
-  const isRV = r.voucher_type === "RV";
+  const vtUpper = String(r.voucher_type || "").trim().toUpperCase();
+  const vnUpper = String(r.voucher_number || "").trim().toUpperCase();
+  const isPV = vtUpper === "PV" || vtUpper === "PAYMENT" || vtUpper === "PAYMENT VOUCHER" || vnUpper.startsWith("VCH-PAY-") || vnUpper.startsWith("PV-");
+  const isRV = vtUpper === "RV" || vtUpper === "RECEIPT" || vtUpper === "RECEIPT VOUCHER" || vnUpper.startsWith("VCH-REC-") || vnUpper.startsWith("RV-");
   const lines: Array<{
     id?: string;
     account_code: string;
@@ -1042,6 +1045,7 @@ function mapDbVoucherRow(r: any): FinanceVoucher {
     amount: normalizedAmt,
     ...(isSdGuaranteeCheque ? { method: "Guarantee Cheque", payment_mode: "Guarantee Cheque" } : {}),
     status: (String(r.status || "").toLowerCase() === "posted" ? "Posted" : "Draft") as FinanceVoucher["status"],
+    source_type: r.source_type ? String(r.source_type) : undefined,
     property_name: vchProp,
     unit_ref: vchUnit,
     tenant_name: vchTenant,
@@ -1337,8 +1341,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           db.from("pdcs").select("*").order("created_at", { ascending: true }).range(from, to)
         ),
       ]);
-      const finPdcRes = { data: finPdcRows2 };
-      const pdcsTableRes = { data: pdcsRows2 };
+      const isScheduledPlaceholderFsd = (r: any) => String(r?.status || r?.status_pdc || "").trim().toUpperCase() === "SCHEDULED";
+      const finPdcRes = { data: (finPdcRows2 || []).filter((r: any) => !isScheduledPlaceholderFsd(r)) };
+      const pdcsTableRes = { data: (pdcsRows2 || []).filter((r: any) => !isScheduledPlaceholderFsd(r)) };
 
       // Helper to normalize date strings to YYYY-MM-DD
       const toYmdFSD = (d: any) => {

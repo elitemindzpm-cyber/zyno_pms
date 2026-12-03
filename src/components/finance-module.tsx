@@ -41,6 +41,11 @@ import {
 } from "@/lib/db-finance";
 import { toast } from "sonner";
 import { saveCompanyBankAccount } from "@/lib/finance/bankAccounts";
+import {
+  resolveBankTrialBalanceMatch,
+  isManualJournalVoucher,
+  resolvePropertyUuid,
+} from "@/lib/finance/finance-reconciliation";
 import { request as apiRequest } from "@/lib/api-client";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { useAppData } from "@/lib/app-data-context";
@@ -76,6 +81,7 @@ import { PdcMaturityForecastReportSubModule } from "@/components/finance/pdc-mat
 import { LeaseExpiryVacancyReportSubModule } from "@/components/finance/lease-expiry-vacancy-report";
 import { UtilityRechargeRecoverySubModule } from "@/components/finance/utility-recharge-report";
 import { SecurityDepositReconciliationSubModule } from "@/components/finance/security-deposit-reconciliation-report";
+import { AccrualSetupSubModule } from "@/components/finance/accrual-setup";
 
 export function isDateInClosedPostingPeriod(dateStr?: string): { closed: boolean; periodName?: string } {
   return checkPostingPeriodClosed(dateStr);
@@ -141,6 +147,7 @@ const FINANCE_NAV = [
       { key: "receipt_voucher", label: "Receipt Voucher", icon: ReceiptIcon },
       { key: "debit_note", label: "Debit Note", icon: MinusCircle },
       { key: "credit_note", label: "Credit Note", icon: PlusCircle },
+      { key: "accrual_setup", label: "Accrual Setup", icon: Calendar },
     ],
   },
   {
@@ -280,6 +287,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "payment_voucher": return <VoucherManagerSubModule type="Payment Voucher" />;
     case "receivable_invoice": return <ReceivableInvoiceSubModule role={role} />;
     case "receipt_voucher": return <VoucherManagerSubModule type="Receipt Voucher" />;
+    case "accrual_setup": return <AccrualSetupSubModule role={role} />;
 
     // Receivables & Operations
     case "pdc_management": return <PdcManagement />;
@@ -1557,7 +1565,7 @@ function FinanceDashboardSubModule() {
           db.from("fin_vouchers").select("voucher_number, voucher_date, description, total_amount, created_at").order("created_at", { ascending: false }),
           db.from("fin_voucher_lines").select("debit_amount, credit_amount"),
         ]);
-        const pdcs = (pdcRes.data || []).filter((p: any) => String(p.status || "").toLowerCase().replace(/s+/g, "") === "inhand");
+        const pdcs = (pdcRes.data || []).filter((p: any) => String(p.status || "").toLowerCase().replace(/\s+/g, "") === "inhand");
         const deps = (depRes.data || []).filter((d: any) => !["refunded", "cancelled"].includes(String(d.status || "").toLowerCase()));
         const vchs = vchRes.data || [];
         const lines = lineRes.data || [];
@@ -2060,7 +2068,19 @@ function ChartOfAccountsSubModule() {
     );
   }, [hierarchyData.gls, form.type_code, form.group_code, form.class_code]);
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    const handleCoaSync = async () => {
+      await loadData();
+      setGlSLs({});
+    };
+    window.addEventListener("banks-updated", handleCoaSync);
+    window.addEventListener("fin_custom_coa_updated", handleCoaSync);
+    return () => {
+      window.removeEventListener("banks-updated", handleCoaSync);
+      window.removeEventListener("fin_custom_coa_updated", handleCoaSync);
+    };
+  }, []);
 
   async function loadData() {
     setLoading(true);
@@ -5274,7 +5294,7 @@ function PayableInvoiceSubModule() {
 function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment Voucher" | "Receipt Voucher" }) {
   useGlAccountOptions();
   const { vouchers: sharedVouchers, setVouchers: setSharedVouchers, leases, units } = useAppData();
-  const { addVoucher: addFinanceStoreVoucher } = useFinanceStore();
+  const { vouchers: storeVouchers, addVoucher: addFinanceStoreVoucher } = useFinanceStore();
   const [open, setOpen] = useState(false);
   const submitLockRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
@@ -5428,12 +5448,54 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
 
   const isBalanced = Math.abs(totalDr - totalCr) < 0.01 && totalDr > 0 && hasValidDrAndCr;
 
-  const filtered = (sharedVouchers || []).filter(v => {
-    if (type.includes("Journal")) return v.method === "Batch" || v.name.includes("Income") || v.name.includes("Doc") || v.name.includes("Journal") || (v as any).voucher_type === "Journal Voucher";
-    if (type.includes("Payment")) return (v as any).voucher_type === "Payment Voucher" || v.name.includes("Payment") || v.name.includes("Refund") || v.debit.includes("Payable");
-    if (type.includes("Receipt")) return (v as any).voucher_type === "Receipt Voucher" || v.name.includes("Receipt") || v.name.includes("Direct Rent Collection") || v.method === "PDC" || v.method === "Cash" || v.credit.includes("Income") || v.credit.includes("Receivables");
-    return true;
-  });
+  const mergedVouchers = useMemo(() => {
+    const byKey = new Map<string, any>();
+    for (const sv of storeVouchers || []) {
+      const key = String(sv.voucher_no || sv.id || "").trim().toUpperCase();
+      if (!key) continue;
+      byKey.set(key, {
+        ...sv,
+        receiptNo: sv.voucher_no,
+        period: sv.date,
+      });
+    }
+    for (const v of sharedVouchers || []) {
+      const key = String(v.receiptNo || (v as any).voucher_no || v.id || "").trim().toUpperCase();
+      if (!key || byKey.has(key)) continue;
+      byKey.set(key, v);
+    }
+    return Array.from(byKey.values());
+  }, [storeVouchers, sharedVouchers]);
+
+  const filtered = useMemo(() => {
+    return mergedVouchers.filter(v => {
+      if (type.includes("Journal")) return isManualJournalVoucher(v);
+      if (type.includes("Payment")) {
+        return (
+          (v as any).voucher_type === "Payment Voucher" ||
+          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("VCH-PAY-") ||
+          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("PV-") ||
+          v.name.includes("Payment") ||
+          v.name.includes("Refund") ||
+          v.debit.includes("Payable")
+        );
+      }
+      if (type.includes("Receipt")) {
+        return (
+          (v as any).voucher_type === "Receipt Voucher" ||
+          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("VCH-REC-") ||
+          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("RV-") ||
+          v.name.includes("Receipt") ||
+          v.name.includes("Direct Rent Collection") ||
+          v.method === "PDC" ||
+          v.method === "Cash" ||
+          v.credit.includes("Income") ||
+          v.credit.includes("Receivables")
+        );
+      }
+      return true;
+    });
+  }, [mergedVouchers, type]);
 
   async function handleAdd() {
     if (submitLockRef.current) return;
@@ -5516,14 +5578,31 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
       }
 
       try {
+        const { data: propRows } = await db.from("properties").select("id, title, property_code");
         const resolvedProp = resolveCanonicalPropertyName(form.property, undefined, "");
-        const postingLines = journalLines.map(l => ({
-          account_code: accountCode(l.account),
-          account_name: l.account,
-          debit: l.type === "DR" ? parseFloat(l.amount) || 0 : 0,
-          credit: l.type === "CR" ? parseFloat(l.amount) || 0 : 0,
-          description: l.description || form.name,
-        }));
+        const linePropUuids = journalLines.map(l => {
+          const linePropLabel = l.property || form.property;
+          const canonicalLineProp = resolveCanonicalPropertyName(linePropLabel, undefined, linePropLabel);
+          return resolvePropertyUuid(canonicalLineProp || linePropLabel, propRows || []);
+        });
+        const uniqueUuidSet = new Set(linePropUuids.filter((id): id is string => Boolean(id)));
+        const headerPropUuid =
+          resolvePropertyUuid(resolvedProp || form.property, propRows || []) ||
+          (uniqueUuidSet.size === 1 ? Array.from(uniqueUuidSet)[0] : undefined);
+
+        const postingLines = journalLines.map((l, idx) => {
+          const linePropLabel = l.property || form.property;
+          const linePropName = resolveCanonicalPropertyName(linePropLabel, undefined, linePropLabel);
+          const baseDesc = l.description || form.name;
+          return {
+            account_code: accountCode(l.account),
+            account_name: l.account,
+            debit: l.type === "DR" ? parseFloat(l.amount) || 0 : 0,
+            credit: l.type === "CR" ? parseFloat(l.amount) || 0 : 0,
+            description: linePropName && !baseDesc.includes(`[${linePropName}]`) ? `${baseDesc} [${linePropName}]` : baseDesc,
+            property_id: linePropUuids[idx] || headerPropUuid,
+          };
+        });
 
         const result = await postVoucher({
           voucher_date: form.date,
@@ -5531,8 +5610,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           description: form.name,
           reference_no: form.voucher_no,
           source_type: "FINANCE_VOUCHER",
-          property_id: resolvedProp || (form.property !== "All / Corporate" ? form.property : undefined),
+          property_id: headerPropUuid,
           metadata: {
+            voucher_type: "Journal",
             property_name: resolvedProp || (form.property !== "All / Corporate" ? form.property : undefined),
             client_voucher_no: form.voucher_no,
           },
@@ -5613,11 +5693,13 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     }
 
     try {
+      const { data: propRows } = await db.from("properties").select("id, title, property_code");
       const effectiveProperty = resolveCanonicalPropertyName(
         selectedReceiptLease?.property || form.property,
         selectedReceiptLease?.unit,
         ""
       );
+      const effectivePropUuid = resolvePropertyUuid(effectiveProperty || form.property, propRows || []);
       const voucherName = selectedReceiptLease
         ? `${form.name} — ${selectedReceiptLease.tenantName} (${selectedReceiptLease.unit})`
         : form.name;
@@ -5628,8 +5710,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         reference_no: form.voucher_no,
         source_type: "FINANCE_VOUCHER",
         lease_id: selectedReceiptLease?.id,
-        property_id: effectiveProperty || (form.property !== "All / Corporate" ? form.property : undefined),
+        property_id: effectivePropUuid,
         metadata: {
+          voucher_type: type === "Payment Voucher" ? "Payment" : type === "Receipt Voucher" ? "Receipt" : "Journal",
           property_name: effectiveProperty || undefined,
           unit_ref: selectedReceiptLease?.unit,
           tenant_name: selectedReceiptLease?.tenantName,
@@ -5641,6 +5724,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             account_name: form.debit,
             debit: amt,
             credit: 0,
+            property_id: effectivePropUuid,
             description: selectedReceiptLease
               ? `${form.debit} — ${selectedReceiptLease.tenantName}, ${selectedReceiptLease.unit}`
               : form.debit,
@@ -5650,6 +5734,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             account_name: form.credit,
             debit: 0,
             credit: amt,
+            property_id: effectivePropUuid,
             description: selectedReceiptLease
               ? `${form.credit} — ${selectedReceiptLease.tenantName}, ${selectedReceiptLease.unit}`
               : form.credit,
@@ -5734,7 +5819,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...filtered].sort((a, b) => new Date(b.period || "2026-08-18").getTime() - new Date(a.period || "2026-08-18").getTime()).map((v) => (
+            {[...filtered].sort((a, b) => new Date((b as any).date || b.period || "2026-08-18").getTime() - new Date((a as any).date || a.period || "2026-08-18").getTime()).map((v) => (
               <TableRow key={v.id} className="hover:bg-muted/30 text-xs">
                 <TableCell className="font-mono text-muted-foreground">{(() => {
                   const raw = (v as any).date || v.period || "2026-08-18";
@@ -5742,7 +5827,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                   const d = new Date(raw);
                   return !isNaN(d.getTime()) ? d.toISOString().split("T")[0] : "2026-08-18";
                 })()}</TableCell>
-                <TableCell className="font-mono font-bold text-primary">{v.receiptNo || v.id}</TableCell>
+                <TableCell className="font-mono font-bold text-primary">{(v as any).voucher_no || v.receiptNo || v.id}</TableCell>
                 <TableCell className="font-medium">{v.name}</TableCell>
                 <TableCell className="text-muted-foreground font-medium">{(v as any).property_name || "Corporate"}</TableCell>
                 <TableCell><Badge variant="outline" className="text-[10px]">{v.method || "System"}</Badge></TableCell>
@@ -7033,8 +7118,9 @@ function BankSubModule() {
           swift_code: updatedBank.swift_code,
           status: updatedBank.status
         });
-      } catch (err) {
-        console.warn("DB bank update error:", err);
+      } catch (err: any) {
+        toast.error(`Bank was not updated: ${err?.message || "the server rejected it"}`);
+        return;
       }
 
       setData(prev => {
@@ -7043,6 +7129,7 @@ function BankSubModule() {
         return next;
       });
       window.dispatchEvent(new Event("banks-updated"));
+      window.dispatchEvent(new Event("fin_custom_coa_updated"));
       toast.success(`Bank "${updatedBank.name}" updated successfully`);
     } else {
       const newBankPayload = {
@@ -7341,31 +7428,24 @@ function BankAccountSubModule() {
       };
 
       try {
-        await FinBankAccountsApi.update(String(editingAccount.id), {
-          bank_id: updatedAccount.bank_id,
-          account_number: updatedAccount.account_number,
-          account_title: updatedAccount.account_title,
-          currency: updatedAccount.currency,
-          opening_balance: updatedAccount.opening_balance,
-          status: updatedAccount.status
+        // Updates fin_bank_accounts and renames its GL 12000 sub-ledger across coa_sl, fin_coa_accounts, and erp_chart_of_accounts in one transaction.
+        await apiRequest(`/api/accounting/bank-accounts/${editingAccount.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            bank_id: updatedAccount.bank_id,
+            account_number: updatedAccount.account_number,
+            account_title: updatedAccount.account_title,
+            currency: updatedAccount.currency,
+            opening_balance: updatedAccount.opening_balance,
+            status: updatedAccount.status,
+          }),
         });
       } catch (err: any) {
         toast.error(`Bank account was not updated: ${err?.message || "the server rejected it"}`);
         return;
       }
-      // The Chart of Accounts shows this account as "<bank> - <title>": keep that name in step with the edit.
-      try {
-        const glCode = String((editingAccount as any).gl_code || "").trim();
-        const bankName = banksList.find((x) => String(x.id) === String(updatedAccount.bank_id))?.name;
-        if (glCode && bankName) {
-          const coaName = `${bankName} - ${updatedAccount.account_title}`;
-          await db.from("fin_coa_accounts").update({ account_name: coaName }).eq("account_code", glCode);
-          await db.from("coa_sl").update({ name: coaName }).eq("code", glCode);
-        }
-      } catch (err: any) {
-        toast.error(`Bank account saved, but the Chart of Accounts name was not updated: ${err?.message || "request failed"}`);
-      }
       window.dispatchEvent(new Event("banks-updated"));
+      window.dispatchEvent(new Event("fin_custom_coa_updated"));
       await load();
       toast.success(`Bank account ${updatedAccount.account_number} updated successfully`);
     } else {
@@ -7392,6 +7472,7 @@ function BankAccountSubModule() {
         return;
       }
       window.dispatchEvent(new Event("banks-updated"));
+      window.dispatchEvent(new Event("fin_custom_coa_updated"));
       await load();
       toast.success("Bank account created with its own GL account. It now appears in the deposit and receipt pickers.");
     }
@@ -7451,7 +7532,7 @@ function BankAccountSubModule() {
             <TableRow className="bg-muted/50 text-xs">
               <TableHead className="font-bold">Bank Name</TableHead>
               <TableHead className="font-bold">IBAN / Account #</TableHead>
-              <TableHead className="font-bold">Account Title</TableHead>
+              <TableHead className="font-bold">Account Title &amp; GL</TableHead>
               <TableHead className="font-bold">Currency</TableHead>
               <TableHead className="text-right font-bold">Current Balance (QAR)</TableHead>
               <TableHead className="font-bold">Status</TableHead>
@@ -7471,17 +7552,28 @@ function BankAccountSubModule() {
                 const resolvedBank = resolvePdcBankGl(
                   [(a as any).gl_code, a.account_number, a.account_title, getBankName(a.bank_id ?? "")].filter(Boolean).join(" ")
                 );
-                const glMatch = trialBalanceDetailed.find(t =>
-                  t.code === ((a as any).gl_code || resolvedBank.glCode) ||
-                  t.name.toLowerCase().includes((a.account_title || "").toLowerCase())
+                const glMatch = resolveBankTrialBalanceMatch(
+                  { gl_code: (a as any).gl_code, account_title: a.account_title },
+                  trialBalanceDetailed,
+                  resolvedBank.glCode
                 );
+                const linkedGlCode = String((a as any).gl_code || glMatch?.code || resolvedBank.glCode || "").trim();
                 const currentBalance = (Number(a.opening_balance) || 0) + (glMatch ? glMatch.balance : 0);
 
                 return (
                   <TableRow key={a.id} className="hover:bg-muted/30 text-xs">
                     <TableCell className="font-semibold text-primary">{getBankName(a.bank_id ?? "")}</TableCell>
                     <TableCell className="font-mono font-bold">{a.account_number}</TableCell>
-                    <TableCell className="font-medium">{a.account_title}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <span>{a.account_title}</span>
+                        {linkedGlCode && (
+                          <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground" title={glMatch ? `Linked GL: ${glMatch.code} — ${glMatch.name}` : `Configured GL: ${linkedGlCode}`}>
+                            {linkedGlCode}
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell><Badge variant="outline" className="text-[10px]">{a.currency}</Badge></TableCell>
                     <TableCell className="text-right font-mono font-bold text-emerald-600">{currentBalance.toLocaleString()} QAR</TableCell>
                     <TableCell>

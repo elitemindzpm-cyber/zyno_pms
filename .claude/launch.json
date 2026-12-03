@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "api",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "api:dev"],
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set API_PORT=3002&& set CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080,http://localhost:8081,http://localhost:3000,http://localhost:5173,http://localhost:4173&& npx tsx server/index.ts"],
       "port": 3002
     },
     {

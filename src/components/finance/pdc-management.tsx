@@ -1,5 +1,7 @@
 import { findUnitByName } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
+import { request as apiRequest } from "@/lib/api-client";
+import { computePdcTotals } from "@/lib/finance/finance-reconciliation";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearch } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -651,6 +653,7 @@ export function PdcManagement() {
           .limit(500),
       ]);
       const rawFinRegister = (rawFinRegisterAll || []).filter((r: any) => !isPlaceholderSlot(r));
+      const rawPdcsFiltered = (rawPdcsTable || []).filter((r: any) => !isPlaceholderSlot(r));
 
       // Build bank name lookup tables (fin_pdc_register.bank_id commonly references fin_bank_accounts.id)
       const bankAccountById = new Map<number, { accountTitle: string; bankId?: number }>();
@@ -880,7 +883,7 @@ export function PdcManagement() {
       // Step 3: Primary dataset is pdcs table (authoritative for property, unit, tenant, date, amount)
       const dbDataMap = new Map<string, any>();
 
-      for (const p of rawPdcsTable) {
+      for (const p of rawPdcsFiltered) {
         const chq = String(p.cheque_number || p.id || "").trim();
         const pDate = toYmd(p.maturity_date || p.cheque_date || p.deposit_date || p.created_at);
         const pAmt = Number(p.amount) || 0;
@@ -1248,9 +1251,8 @@ export function PdcManagement() {
     return filteredPdcs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   }, [filteredPdcs, page]);
 
-  const totalFilteredAmount = useMemo(() => {
-    return filteredPdcs.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-  }, [filteredPdcs]);
+  const pdcTotals = useMemo(() => computePdcTotals(filteredPdcs), [filteredPdcs]);
+  const totalFilteredAmount = pdcTotals.activeTotal;
 
   // ── Bank Accounts & Deposit State ─────────────────────────────────────────
   const [bankAccounts, setBankAccounts] = useState<CompanyBankAccount[]>(DEFAULT_COMPANY_BANK_ACCOUNTS);
@@ -2279,44 +2281,8 @@ export function PdcManagement() {
         const bankLabel = row.bank || "Qatar National Bank (QNB)";
         const finBankId = resolveBankAccountId(bankLabel);
 
-        let insertedPdc: { id?: string; sl_no?: number } | null = null;
         let finRow: any = null;
         try {
-          const { data: existingPdc } = await db
-            .from("pdcs")
-            .select("id, sl_no")
-            .eq("cheque_number", row.chequeNo)
-            .eq("unit_name", unit)
-            .eq("maturity_date", row.chequeDate)
-            .limit(1)
-            .maybeSingle();
-
-          if (existingPdc?.id) {
-            insertedPdc = existingPdc;
-          } else {
-            const pdcsPayload = {
-              cheque_number: row.chequeNo,
-              maturity_date: row.chequeDate,
-              amount: amt,
-              property_code: prop,
-              unit_name: unit,
-              tenant_name: tenant,
-              bank: bankLabel,
-              status: "In Hand",
-              lease_id: validLeaseUuid,
-            };
-            const firstTry = await db.from("pdcs").insert(pdcsPayload).select("id, sl_no").maybeSingle();
-            if (firstTry.error && validLeaseUuid) {
-              console.warn("[handleAddPdc] pdcs insert with lease_id failed, retrying without lease_id:", firstTry.error.message);
-              const retry = await db.from("pdcs").insert({ ...pdcsPayload, lease_id: null }).select("id, sl_no").maybeSingle();
-              if (retry.error) console.warn("[handleAddPdc] pdcs insert retry error:", retry.error.message);
-              insertedPdc = retry.data ?? null;
-            } else {
-              if (firstTry.error) console.warn("[handleAddPdc] pdcs insert error:", firstTry.error.message);
-              insertedPdc = firstTry.data ?? null;
-            }
-          }
-
           finRow = await receivePdc({
             cheque_number: row.chequeNo,
             cheque_date: row.chequeDate,
@@ -2325,9 +2291,10 @@ export function PdcManagement() {
             property_id: String(propertyId),
             unit_id: String(unitId),
             bank_id: finBankId,
+            bank_name: bankLabel,
             unitCode: unit,
             lease_id: validLeaseUuid || String(selectedLeaseId || ""),
-            original_pdc_id: insertedPdc?.sl_no,
+            strict: true,
           });
         } catch (e: any) {
           console.warn("[receivePdc] Notice during receive:", e?.message);
@@ -2361,8 +2328,9 @@ export function PdcManagement() {
         });
 
         const persistedId =
-          insertedPdc?.id ||
-          (finRow?.id != null ? `fin-${finRow.id}` : `pdc-${Date.now()}-${rowIdx}-${row.chequeNo}`);
+          finRow?.id != null
+            ? `fin-${finRow.id}`
+            : `pdc-${Date.now()}-${rowIdx}-${row.chequeNo}`;
 
         const sharedItem = {
           id: persistedId,
@@ -2427,56 +2395,46 @@ export function PdcManagement() {
 
 
   // ── Export to CSV ──────────────────────────────────────────────────────────
-  // Cheques saved without their "PDC Received" ledger entry (the earlier bulk upload skipped repeated cheque numbers) get
-  // their entry posted here. A cheque that already has its entry is never posted twice.
+  // Cheques saved without their "PDC Received" ledger entry (earlier bulk imports or renewals)
+  // get their entry posted atomically on the server. A cheque that already has its entry is never posted twice.
   const [postingMissing, setPostingMissing] = useState(false);
   async function postMissingLedgerEntries() {
     if (postingMissing) return;
     setPostingMissing(true);
     try {
-      const { postPdcCollection } = await import("@/lib/finance/posting-engine");
-      const fetchAll = async (table: string, select: string, filter?: (q: any) => any) => {
-        let rows: any[] = [];
-        for (let from = 0; ; from += 1000) {
-          let q: any = db.from(table).select(select);
-          if (filter) q = filter(q);
-          const { data } = await q.order("id", { ascending: true }).range(from, from + 999);
-          rows = rows.concat(data || []);
-          if (!data || data.length < 1000) break;
-        }
-        return rows;
-      };
-      const [reg, leaseRows, vch, unitRows] = await Promise.all([
-        fetchAll("fin_pdc_register", "id, cheque_number, amount, status, lease_id"),
-        fetchAll("leases", "id, lease_number, unit_id, property_id, customer_id"),
-        fetchAll("fin_vouchers", "id, description", (q) => q.ilike("description", "PDC Received%")),
-        fetchAll("units", "id, unit_ref"),
-      ]);
-      const leaseBy = new Map<string, any>();
-      for (const l of leaseRows) { leaseBy.set(String(l.id), l); if (l.lease_number) leaseBy.set(String(l.lease_number), l); }
-      const unitRef = new Map<string, string>(unitRows.map((u: any) => [String(u.id), String(u.unit_ref || "")]));
-      const posted = new Set<string>();
-      for (const v of vch) {
-        const m = /^PDC Received\s*–\s*(.+?)\s*–\s*(.+?)\s*$/.exec(String(v.description || ""));
-        if (m) posted.add(`${m[1].trim()}|${m[2].trim().toLowerCase()}`);
+      const previewRes = await apiRequest<{
+        data: { missingCount: number; totalMissingAmount: number };
+      }>("/api/accounting/sync-missing-pdc-vouchers", {
+        method: "POST",
+        body: JSON.stringify({ dryRun: true }),
+      });
+      const preview = previewRes?.data;
+      if (!preview || preview.missingCount === 0) {
+        toast.success("Every In Hand cheque already has its PDC Received ledger entry.");
+        return;
       }
-      const todo = reg.filter((r: any) => String(r.status || "").trim() === "In Hand" && r.lease_id).map((r: any) => {
-        const l = leaseBy.get(String(r.lease_id));
-        const unit = l ? unitRef.get(String(l.unit_id)) || "" : "";
-        return { r, l, unit };
-      }).filter((x: any) => x.l && x.unit && !posted.has(`${String(x.r.cheque_number).trim()}|${x.unit.toLowerCase()}`));
-      if (todo.length === 0) { toast.success("Every cheque already has its ledger entry."); return; }
-      if (!window.confirm(`${todo.length} cheques have no PDC Received ledger entry. Post them now?`)) return;
-      let ok = 0; const failed: string[] = [];
-      for (const x of todo) {
-        try {
-          await postPdcCollection(Number(x.r.amount) || 0, x.l.customer_id, x.l.property_id, x.l.unit_id, String(x.r.cheque_number), x.unit, "RENT_PDC" as any, x.l.id);
-          posted.add(`${String(x.r.cheque_number).trim()}|${x.unit.toLowerCase()}`);
-          ok++;
-        } catch (e: any) { failed.push(`${x.r.cheque_number} (${x.unit}): ${e?.message || e}`); }
+      if (
+        !window.confirm(
+          `${preview.missingCount} In Hand cheques (QAR ${Number(preview.totalMissingAmount || 0).toLocaleString()}) have no PDC Received ledger entry. Post them to the General Ledger now?`
+        )
+      ) {
+        return;
       }
-      if (failed.length) { console.warn("[post missing ledger entries] failed", failed); toast.error(`${ok} posted, ${failed.length} failed. First: ${failed[0]}`); }
-      else toast.success(`${ok} ledger entries posted.`);
+      const syncRes = await apiRequest<{
+        data: { missingCount: number; postedCount: number; failedCount: number; errors: string[] };
+      }>("/api/accounting/sync-missing-pdc-vouchers", {
+        method: "POST",
+        body: JSON.stringify({ dryRun: false }),
+      });
+      const resData = syncRes?.data;
+      if (resData?.failedCount) {
+        console.warn("[post missing ledger entries] failed", resData.errors);
+        toast.error(
+          `${resData.postedCount} posted, ${resData.failedCount} failed. First: ${resData.errors?.[0] || "Unknown error"}`
+        );
+      } else {
+        toast.success(`${resData?.postedCount ?? 0} PDC ledger entries posted.`);
+      }
       await refreshFinanceData?.();
       window.dispatchEvent(new Event("pdcs_updated"));
     } catch (e: any) {
@@ -2766,7 +2724,12 @@ export function PdcManagement() {
               {selectedMonth !== "all" ? ` • Month: ${selectedMonth}` : ""}
             </span>
             <span className="font-mono">
-              Filtered Total: <strong className="text-emerald-600 font-bold">QR {totalFilteredAmount.toLocaleString()}</strong>
+              Active Total: <strong className="text-emerald-600 font-bold">QR {totalFilteredAmount.toLocaleString()}</strong>
+              {pdcTotals.excludedCount > 0 && (
+                <span className="text-muted-foreground ml-2">
+                  (excl. {pdcTotals.excludedCount} cancelled/returned; gross QR {pdcTotals.grossTotal.toLocaleString()})
+                </span>
+              )}
             </span>
           </div>
 

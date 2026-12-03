@@ -35,6 +35,7 @@ interface PropertyPnlMetrics {
   payrollExpense: number;
   utilitiesExpense: number;
   cleaningExpense: number;
+  rentToLandlordExpense: number;
   otherExpense: number;
   totalExpenses: number;
   netProfit: number;
@@ -149,9 +150,16 @@ export function PropertyWiseProfitAndLossSubModule() {
         properties.set(normalizePropertyName(lease.property), lease.property.trim());
       }
     });
+    allLedgerTransactions.forEach((tx) => {
+      const txProp = (tx.property_name || "").trim();
+      if (txProp && !isCorporateOrHeadOfficeProperty(txProp)) {
+        const key = normalizePropertyName(txProp);
+        if (!properties.has(key)) properties.set(key, txProp);
+      }
+    });
     const sortedBuildings = Array.from(properties.values()).sort((a, b) => a.localeCompare(b));
-    return sortedBuildings;
-  }, [units, leases]);
+    return [...sortedBuildings, CORPORATE_HEAD_OFFICE_LABEL];
+  }, [units, leases, allLedgerTransactions]);
 
   const knownBuildingKeys = useMemo(() => {
     const set = new Set<string>();
@@ -292,6 +300,7 @@ export function PropertyWiseProfitAndLossSubModule() {
       let payrollExpense = 0;
       let utilitiesExpense = 0;
       let cleaningExpense = 0;
+      let rentToLandlordExpense = 0;
       let otherExpense = 0;
 
       allLedgerTransactions.forEach((tx) => {
@@ -321,6 +330,8 @@ export function PropertyWiseProfitAndLossSubModule() {
             utilitiesExpense += net;
           } else if (tx.account_code === "51004007" || tx.account_code === "51001002" || tx.account_code === "51002002" || tx.account_code.startsWith("503") || tx.account_code === "52100007") {
             cleaningExpense += net;
+          } else if (tx.account_code.startsWith("51005")) {
+            rentToLandlordExpense += net;
           } else {
             otherExpense += net;
           }
@@ -331,7 +342,7 @@ export function PropertyWiseProfitAndLossSubModule() {
       const finalRentalRevenue = ledgerRentalRev;
       const totalRevenue = finalRentalRevenue + otherRevenue;
       const uninvoicedContractRent = Math.max(0, Math.min(contractRentMonth - finalRentalRevenue, unbilledFromUnits));
-      const totalExpenses = maintenanceExpense + payrollExpense + utilitiesExpense + cleaningExpense + otherExpense;
+      const totalExpenses = maintenanceExpense + payrollExpense + utilitiesExpense + cleaningExpense + rentToLandlordExpense + otherExpense;
       const netProfit = totalRevenue - totalExpenses;
       const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
@@ -352,6 +363,7 @@ export function PropertyWiseProfitAndLossSubModule() {
         payrollExpense,
         utilitiesExpense,
         cleaningExpense,
+        rentToLandlordExpense,
         otherExpense,
         totalExpenses,
         netProfit,
@@ -963,6 +975,14 @@ export function PropertyWiseProfitAndLossSubModule() {
                     <span className="text-muted-foreground">Cleaning &amp; AMC:</span>
                     <span className="font-mono font-medium">QR {activePropertyData.cleaningExpense.toLocaleString()}</span>
                   </div>
+                  <div className="flex justify-between border-b pb-1">
+                    <span className="text-muted-foreground">Rent to Landlord (51005):</span>
+                    <span className="font-mono font-medium">QR {activePropertyData.rentToLandlordExpense.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between border-b pb-1">
+                    <span className="text-muted-foreground">Other Operating (Bank Charges, etc.):</span>
+                    <span className="font-mono font-medium">QR {activePropertyData.otherExpense.toLocaleString()}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1056,7 +1076,7 @@ export function PropertyWiseProfitAndLossSubModule() {
                 <td className="p-2 text-right font-mono font-bold">{m.totalRevenue.toLocaleString()}</td>
                 <td className="p-2 text-right font-mono">{m.maintenanceExpense.toLocaleString()}</td>
                 <td className="p-2 text-right font-mono">{m.utilitiesExpense.toLocaleString()}</td>
-                <td className="p-2 text-right font-mono">{(m.payrollExpense + m.cleaningExpense + m.otherExpense).toLocaleString()}</td>
+                <td className="p-2 text-right font-mono">{(m.payrollExpense + m.cleaningExpense + m.rentToLandlordExpense + m.otherExpense).toLocaleString()}</td>
                 <td className="p-2 text-right font-mono font-bold text-rose-600">-{m.totalExpenses.toLocaleString()}</td>
                 <td className="p-2 text-right font-mono font-bold text-emerald-600">{m.netProfit.toLocaleString()}</td>
                 <td className="p-2 text-center font-mono">{m.profitMargin.toFixed(1)}%</td>

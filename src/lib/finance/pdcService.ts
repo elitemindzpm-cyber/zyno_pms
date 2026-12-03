@@ -132,14 +132,14 @@ async function resolveUuidScope(args: {
   propertyId?: string | null;
   propertyName?: string | null;
 }): Promise<{ tenant_id?: string; property_id?: string; unit_id?: string }> {
+  const rawLeaseRef = args.leaseId != null ? String(args.leaseId).trim() : '';
   const leaseId = normalizeUuid(args.leaseId as any);
   try {
-    if (leaseId) {
-      const { data: lease } = await db
-        .from('leases')
-        .select('customer_id, property_id, unit_id')
-        .eq('id', leaseId)
-        .maybeSingle();
+    if (leaseId || rawLeaseRef) {
+      const q = db.from('leases').select('customer_id, property_id, unit_id');
+      const { data: lease } = leaseId
+        ? await q.eq('id', leaseId).maybeSingle()
+        : await q.eq('lease_number', rawLeaseRef).maybeSingle();
       if (lease?.unit_id) {
         return {
           tenant_id:   normalizeUuid(lease.customer_id),

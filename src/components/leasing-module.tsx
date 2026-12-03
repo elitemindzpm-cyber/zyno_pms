@@ -908,6 +908,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
   const [editPdcModalOpen, setEditPdcModalOpen] = useState(false);
   const [savingPdc, setSavingPdc] = useState(false);
+  const [registeredBanks, setRegisteredBanks] = useState<Array<{ id: number; code: string; name: string; status?: string }>>([]);
+  const [editPdcCustomBank, setEditPdcCustomBank] = useState(false);
+  const [editPdcApplyMissingLease, setEditPdcApplyMissingLease] = useState(false);
   const [editPdcForm, setEditPdcForm] = useState({
     voucherId: "",
     pdcId: "",
@@ -979,8 +982,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       try {
         const [regRows, bankRows] = await Promise.all([
           fetchAllRows((from, to) => db.from("fin_pdc_register").select("*").order("id", { ascending: true }).range(from, to)),
-          db.from("fin_banks").select("id, name"),
+          db.from("fin_banks").select("id, code, name, status").order("name"),
         ]);
+        if (bankRows.data) {
+          setRegisteredBanks((bankRows.data as any[]).map((b) => ({
+            id: Number(b.id),
+            code: String(b.code || ""),
+            name: String(b.name || ""),
+            status: b.status,
+          })));
+        }
         const bankName = new Map<string, string>(((bankRows.data || []) as any[]).map((b) => [String(b.id), String(b.name || "")]));
         const haveSl = new Set((pdcsTableData as any[]).filter((x) => x.sl_no != null).map((x) => String(x.sl_no)));
         const haveKey = new Set((pdcsTableData as any[]).map((x) => `${x.lease_id || ""}|${String(x.cheque_number || "").trim()}`));
@@ -1177,6 +1188,25 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const chq = vv.cheque_number || (voucher.receiptNo ? voucher.receiptNo.replace(/^RV-PDC-/, "") : "") || "";
     const pDate = vv.maturity_date || vv.period || today.toISOString().split("T")[0];
     const rawPdc = vv.raw_pdc || {};
+    const currentBank = String(vv.bank || rawPdc.bank || "").trim();
+    const realLeaseId = String(rawPdc.lease_id || (voucher.leaseId && /^[0-9a-f-]{36}$/i.test(String(voucher.leaseId)) ? voucher.leaseId : "") || "");
+
+    if (registeredBanks.length === 0) {
+      void db.from("fin_banks").select("id, code, name, status").order("name").then(({ data }) => {
+        if (data?.length) {
+          setRegisteredBanks((data as any[]).map((b) => ({
+            id: Number(b.id),
+            code: String(b.code || ""),
+            name: String(b.name || ""),
+            status: b.status,
+          })));
+        }
+      });
+    }
+
+    const matchesKnown = !currentBank || registeredBanks.some((b) => b.name.trim().toLowerCase() === currentBank.toLowerCase());
+    setEditPdcCustomBank(Boolean(currentBank) && !matchesKnown);
+    setEditPdcApplyMissingLease(false);
 
     setEditPdcForm({
       voucherId: voucher.id,
@@ -1188,13 +1218,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       rentFromDate: vv.rent_from_date ? String(vv.rent_from_date).split("T")[0] : (rawPdc.rent_from_date ? String(rawPdc.rent_from_date).split("T")[0] : ""),
       rentToDate: vv.rent_to_date ? String(vv.rent_to_date).split("T")[0] : (rawPdc.rent_to_date ? String(rawPdc.rent_to_date).split("T")[0] : ""),
       amount: voucher.amount || rawPdc.amount || 0,
-      bank: vv.bank || rawPdc.bank || "",
+      bank: currentBank,
       bankBranch: vv.bank_branch || rawPdc.bank_branch || "",
       status: "in hand",
       propertyCode: vv.property_name || rawPdc.property_code || "",
       unitName: vv.unit_name || rawPdc.unit_name || "",
       tenantName: vv.tenant_name || rawPdc.tenant_name || "",
-      leaseId: voucher.leaseId || rawPdc.lease_id || "",
+      leaseId: realLeaseId,
       chequeFrontUrl: vv.cheque_front_url || rawPdc.cheque_front_url || "",
       chequeBackUrl: vv.cheque_back_url || rawPdc.cheque_back_url || "",
       newFrontFile: null,
@@ -1285,7 +1315,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const registerRowId = fromRegister ? String(editPdcForm.pdcId).slice(4) : "";
       if (!editPdcForm.pdcId) throw new Error("This cheque cannot be identified, so it was not changed.");
       if (!fromRegister) {
-        await db.from("pdcs").update(pdcUpdate).eq("id", editPdcForm.pdcId);
+        const { error: pdcErr } = await db.from("pdcs").update(pdcUpdate).eq("id", editPdcForm.pdcId);
+        if (pdcErr) throw pdcErr;
       }
 
       // 3. Update fin_pdc_register table (status strictly In Hand; reset any previous clearance/deposit dates)
@@ -1299,16 +1330,62 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         returned_date: null,
       };
 
-      if (editPdcForm.bank.trim()) {
-        const { data: bks } = await db.from("fin_banks").select("id, name");
-        const want = editPdcForm.bank.trim().toLowerCase();
-        const hit = ((bks || []) as any[]).find((b) => String(b.name || "").trim().toLowerCase() === want);
-        if (hit?.id != null) finUpdate.bank_id = Number(hit.id);
+      const typedBank = editPdcForm.bank.trim();
+      let resolvedBankName = typedBank;
+      if (typedBank) {
+        const { data: bks, error: bksErr } = await db.from("fin_banks").select("id, code, name, status");
+        if (bksErr) throw bksErr;
+        const bankList = (bks || []) as Array<{ id: number; code: string; name: string; status?: string }>;
+        const want = typedBank.toLowerCase();
+        const parenMatch = want.match(/\(([^)]+)\)/);
+        const wantCode = parenMatch ? parenMatch[1].trim() : "";
+        const wantBase = want.replace(/\([^)]*\)/g, "").trim();
+        let hit =
+          bankList.find((b) => String(b.name || "").trim().toLowerCase() === want || String(b.code || "").trim().toLowerCase() === want)
+          ?? (wantCode ? bankList.find((b) => String(b.code || "").trim().toLowerCase() === wantCode || String(b.name || "").trim().toLowerCase() === wantCode) : undefined)
+          ?? bankList.find((b) => {
+            const bn = String(b.name || "").trim().toLowerCase();
+            return (wantBase && (bn === wantBase || bn.includes(wantBase) || wantBase.includes(bn))) || want.includes(bn) || bn.includes(want);
+          });
+        if (!hit) {
+          const baseCode = typedBank.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "BANK";
+          const usedCodes = new Set(bankList.map((b) => String(b.code || "").trim().toUpperCase()));
+          let code = baseCode;
+          let suffix = 2;
+          while (usedCodes.has(code)) code = `${baseCode}-${suffix++}`;
+          const { data: createdBank, error: createBankErr } = await db
+            .from("fin_banks")
+            .insert({ code, name: typedBank, status: "Active" })
+            .select("id, code, name, status")
+            .single();
+          if (createBankErr || !createdBank?.id) {
+            throw new Error(createBankErr?.message || `Could not save bank "${typedBank}" in fin_banks.`);
+          }
+          hit = createdBank as any;
+          setRegisteredBanks((prev) => [...prev, { id: Number(hit!.id), code: hit!.code, name: hit!.name, status: hit!.status }]);
+        }
+        if (hit?.id == null) {
+          throw new Error(`Could not resolve bank "${typedBank}" to a registered bank.`);
+        }
+        finUpdate.bank_id = Number(hit.id);
+        resolvedBankName = String(hit.name || typedBank);
       }
+
       if (fromRegister) {
-        await db.from("fin_pdc_register").update(finUpdate).eq("id", registerRowId);
+        const { error: regErr } = await db.from("fin_pdc_register").update(finUpdate).eq("id", registerRowId);
+        if (regErr) throw regErr;
       } else {
-        await db.from("fin_pdc_register").update(finUpdate).eq("original_pdc_id", editPdcForm.pdcId);
+        const { error: regErr } = await db.from("fin_pdc_register").update(finUpdate).eq("original_pdc_id", editPdcForm.pdcId);
+        if (regErr && !String(regErr.message || "").includes("No matching records")) throw regErr;
+      }
+
+      if (editPdcApplyMissingLease && editPdcForm.leaseId && finUpdate.bank_id != null) {
+        const { error: bulkErr } = await db
+          .from("fin_pdc_register")
+          .update({ bank_id: finUpdate.bank_id })
+          .eq("lease_id", editPdcForm.leaseId)
+          .is("bank_id", null);
+        if (bulkErr && !String(bulkErr.message || "").includes("No matching records")) throw bulkErr;
       }
 
       // 4. Update fin_vouchers if matched
@@ -1324,10 +1401,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         console.warn("[handleSaveEditedPdc] fin_vouchers update warning:", e);
       }
 
-      // 5. Update local directPdcVouchers state
+      // 5. Update local directPdcVouchers state (strictly by voucher/pdc id, never by cheque number)
       setDirectPdcVouchers((prev) =>
         prev.map((v) => {
-          const isTarget = v.id === editPdcForm.voucherId || (v as any).pdc_id === editPdcForm.pdcId || (v as any).cheque_number === editPdcForm.originalChequeNumber;
+          const isTarget = v.id === editPdcForm.voucherId || (v as any).pdc_id === editPdcForm.pdcId;
           if (!isTarget) return v;
           return {
             ...v,
@@ -1344,7 +1421,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             deposit_date: editPdcForm.depositDate,
             rent_from_date: editPdcForm.rentFromDate,
             rent_to_date: editPdcForm.rentToDate,
-            bank: editPdcForm.bank,
+            bank: resolvedBankName,
             bank_branch: editPdcForm.bankBranch,
             cheque_front_url: frontUrl,
             cheque_back_url: backUrl,
@@ -1355,7 +1432,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       // 6. Update AppData context (pdcs, vouchers, units, leases)
       setPdcs((prev) =>
         prev.map((p) => {
-          const isMatch = p.id === editPdcForm.pdcId || p.chequeNo === editPdcForm.originalChequeNumber;
+          const isMatch = p.id === editPdcForm.pdcId;
           if (!isMatch) return p;
           return {
             ...p,
@@ -1363,7 +1440,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             date: editPdcForm.maturityDate,
             period: editPdcForm.maturityDate,
             amount: Number(editPdcForm.amount),
-            bank: editPdcForm.bank,
+            bank: resolvedBankName,
             status: editPdcForm.status as any,
             file: frontUrl || p.file,
           };
@@ -1372,7 +1449,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
       setVouchers((prev) =>
         prev.map((v) => {
-          const isMatch = v.id === editPdcForm.voucherId || (v.receiptNo && v.receiptNo.includes(editPdcForm.originalChequeNumber));
+          const isMatch = v.id === editPdcForm.voucherId;
           if (!isMatch) return v;
           return {
             ...v,
@@ -1382,6 +1459,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           };
         })
       );
+
+      if (editPdcApplyMissingLease) {
+        void fetchVouchersDirectly();
+      }
 
       if (editPdcForm.unitName) {
         setUnits((prev) =>
@@ -5565,6 +5646,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             cheque_number: String(p.chequeNo || "").trim(),
             maturity_date: p.date,
             amount: Number(p.amount) || 0,
+            bank: String(p.bank || "").trim() || undefined,
+            bank_name: String(p.bank || "").trim() || undefined,
             status: "In Hand",
           })).filter((p: any) => p.cheque_number && p.maturity_date),
           payment_frequency: data.paymentFrequency || "Monthly",
@@ -13098,12 +13181,60 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
                 <div>
                   <Label className="text-xs font-medium">Drawn On Bank</Label>
-                  <Input
-                    className="h-8 text-xs mt-1"
-                    placeholder="e.g. Qatar National Bank (QNB)"
-                    value={editPdcForm.bank}
-                    onChange={(e) => setEditPdcForm(f => ({ ...f, bank: e.target.value }))}
-                  />
+                  {registeredBanks.length > 0 && !editPdcCustomBank ? (
+                    <Select
+                      value={
+                        registeredBanks.find((b) => b.name.trim().toLowerCase() === editPdcForm.bank.trim().toLowerCase())?.name
+                        || (editPdcForm.bank.trim() ? "__custom__" : "__none__")
+                      }
+                      onValueChange={(val) => {
+                        if (val === "__custom__") {
+                          setEditPdcCustomBank(true);
+                        } else if (val === "__none__") {
+                          setEditPdcForm((f) => ({ ...f, bank: "" }));
+                        } else {
+                          setEditPdcForm((f) => ({ ...f, bank: val }));
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1">
+                        <SelectValue placeholder="Select bank..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__" className="text-xs text-muted-foreground">— Not Set —</SelectItem>
+                        {registeredBanks
+                          .filter((b) => String(b.status || "Active").toLowerCase() !== "inactive")
+                          .map((b) => (
+                            <SelectItem key={b.id} value={b.name} className="text-xs">
+                              {b.name} ({b.code})
+                            </SelectItem>
+                          ))}
+                        <SelectItem value="__custom__" className="text-xs text-primary font-medium">
+                          + Other / Enter Bank Name…
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <div className="flex items-center gap-1 mt-1">
+                      <Input
+                        className="h-8 text-xs"
+                        placeholder="e.g. Qatar National Bank (QNB)"
+                        value={editPdcForm.bank}
+                        onChange={(e) => setEditPdcForm(f => ({ ...f, bank: e.target.value }))}
+                      />
+                      {registeredBanks.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-[11px] shrink-0"
+                          onClick={() => setEditPdcCustomBank(false)}
+                        >
+                          List
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -13116,6 +13247,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   />
                 </div>
               </div>
+              {editPdcForm.leaseId && editPdcForm.bank.trim() && (
+                <label className="flex items-center gap-2 pt-1 text-xs text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 rounded border-border accent-primary"
+                    checked={editPdcApplyMissingLease}
+                    onChange={(e) => setEditPdcApplyMissingLease(e.target.checked)}
+                  />
+                  <span>Also set <strong>{editPdcForm.bank.trim()}</strong> on all other cheques of this lease that currently have no bank</span>
+                </label>
+              )}
             </div>
 
             {/* Section 3: Re-upload PDC Cheque Scans */}
@@ -18808,7 +18950,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <span key="vprop" className="text-xs font-semibold text-foreground">{displayProp}</span>,
                             <span key="vunit" className="font-mono text-xs font-semibold text-primary">{displayUnit}</span>,
                             <span key="vcust" className="text-xs font-medium text-foreground">{displayCust}</span>,
-                            `${voucher.method || "—"} / ${voucher.period || "—"}`,
+                            `${voucher.method || "—"}${isPdc ? ` (${(vv.bank || "").trim() || "No Bank"})` : ""} / ${voucher.period || "—"}`,
                             formatMoney(Number(voucher.amount) || 0),
                             pdcStatusBadge,
                             copyCell,

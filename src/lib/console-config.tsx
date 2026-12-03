@@ -674,6 +674,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
               { to: "/admin/finance", search: { tab: "receipt_voucher" }, label: "Receipt Voucher", icon: <Receipt className="h-3.5 w-3.5" /> },
               { to: "/admin/finance", search: { tab: "debit_note" }, label: "Debit Note", icon: <MinusCircle className="h-3.5 w-3.5" /> },
               { to: "/admin/finance", search: { tab: "credit_note" }, label: "Credit Note", icon: <PlusCircle className="h-3.5 w-3.5" /> },
+              { to: "/admin/finance", search: { tab: "accrual_setup" }, label: "Accrual Setup", icon: <Calendar className="h-3.5 w-3.5" /> },
             ],
           },
           {
@@ -1264,6 +1265,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
               { to: "/finance", search: { tab: "payable_invoice" }, label: "Payable Invoices (AP)", icon: <Receipt className="h-3.5 w-3.5" /> },
               { to: "/finance", search: { tab: "grn_mapping" }, label: "GRN Cost Mapping", icon: <Layers className="h-3.5 w-3.5" /> },
               { to: "/finance", search: { tab: "payment_voucher" }, label: "Payment Voucher", icon: <CreditCard className="h-3.5 w-3.5" /> },
+              { to: "/finance", search: { tab: "accrual_setup" }, label: "Accrual Setup", icon: <Calendar className="h-3.5 w-3.5" /> },
             ],
           },
           {

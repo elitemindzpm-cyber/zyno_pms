@@ -12,6 +12,7 @@ import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
 import { createLease, terminateLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
+import { syncBankAccountsToCoa } from '../services/bank-accounts';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
 const DOMAIN_INSERT: Record<string, (row: any) => Promise<any>> = {
@@ -536,6 +537,11 @@ router.post('/:table/update', async (req: Request, res: Response) => {
     // B4: When filtering by id, return the updated row instead of just {count}
     if (where.id && !Array.isArray(where.id) && typeof where.id !== 'object') {
       const updated = await model.update({ where: { id: where.id }, data });
+      if (modelName === 'fin_bank_accounts') {
+        await txn((tx) => syncBankAccountsToCoa(tx, { accountIds: [Number(updated.id)] }));
+      } else if (modelName === 'fin_banks') {
+        await txn((tx) => syncBankAccountsToCoa(tx, { bankIds: [Number(updated.id)] }));
+      }
       return res.json({ data: updated, error: null });
     }
 
@@ -547,6 +553,16 @@ router.post('/:table/update', async (req: Request, res: Response) => {
     // B1: Treat zero-match updates as a 404
     if (result.count === 0) {
       return res.status(404).json({ data: null, error: `No matching records found in ${table} to update` });
+    }
+
+    if (modelName === 'fin_bank_accounts') {
+      const rows = await model.findMany({ where, select: { id: true } });
+      const ids = rows.map((r: any) => Number(r.id)).filter(Number.isFinite);
+      if (ids.length) await txn((tx) => syncBankAccountsToCoa(tx, { accountIds: ids }));
+    } else if (modelName === 'fin_banks') {
+      const rows = await model.findMany({ where, select: { id: true } });
+      const ids = rows.map((r: any) => Number(r.id)).filter(Number.isFinite);
+      if (ids.length) await txn((tx) => syncBankAccountsToCoa(tx, { bankIds: ids }));
     }
 
     return res.json({ data: result, error: null });

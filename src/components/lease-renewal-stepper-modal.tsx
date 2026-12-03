@@ -49,6 +49,7 @@ import {
   Info,
 } from "lucide-react";
 import { toast } from "sonner";
+import { db } from "@/lib/db";
 
 export interface PdcChequeItem {
   chequeNo: string;
@@ -241,6 +242,7 @@ export function LeaseRenewalStepperModal({
   const [pdcCount, setPdcCount] = useState<number>(12);
   const [pdcAmountPerCheque, setPdcAmountPerCheque] = useState<number>(0);
   const [pdcBank, setPdcBank] = useState<string>(COMMON_BANKS[0]);
+  const [bankOptions, setBankOptions] = useState<string[]>(COMMON_BANKS);
   const [startingChequeNo, setStartingChequeNo] = useState<string>("");
   const [firstChequeDate, setFirstChequeDate] = useState<string>("");
   const [pdcBatchFile, setPdcBatchFile] = useState<string>("");
@@ -248,6 +250,37 @@ export function LeaseRenewalStepperModal({
   const [pdcCheques, setPdcCheques] = useState<PdcChequeItem[]>([]);
   const [custodyOfficer, setCustodyOfficer] = useState<string>("Finance Cashier & Safe Custodian");
   const [vaultLocation, setVaultLocation] = useState<string>("Main Vault - Safe #02 (Leasing Section)");
+
+  // Load registered banks from fin_banks so renewals use the exact bank names from Banking -> Bank Master.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    db.from("fin_banks")
+      .select("name, status")
+      .order("name")
+      .then(({ data }) => {
+        if (!active || !data?.length) return;
+        const seen = new Set<string>();
+        const merged: string[] = [];
+        for (const b of data as any[]) {
+          if (String(b.status || "Active").toLowerCase() === "inactive") continue;
+          const n = String(b.name || "").trim();
+          if (n && !seen.has(n.toLowerCase())) {
+            seen.add(n.toLowerCase());
+            merged.push(n);
+          }
+        }
+        for (const c of COMMON_BANKS) {
+          if (!seen.has(c.toLowerCase())) {
+            seen.add(c.toLowerCase());
+            merged.push(c);
+          }
+        }
+        if (merged.length > 0) setBankOptions(merged);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [open]);
 
   // Initialize form when renewal or oldLease changes
   useEffect(() => {
@@ -1281,10 +1314,19 @@ ${renewalNotes}` : renewalNotes,
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Bank Name</Label>
-                    <Select value={pdcBank} onValueChange={setPdcBank}>
+                    <Select
+                      value={pdcBank}
+                      onValueChange={(nextBank) => {
+                        const prevBank = pdcBank;
+                        setPdcBank(nextBank);
+                        setPdcCheques((rows) =>
+                          rows.map((r) => (!r.bank || r.bank === prevBank ? { ...r, bank: nextBank } : r)),
+                        );
+                      }}
+                    >
                       <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {COMMON_BANKS.map((b) => (
+                        {bankOptions.map((b) => (
                           <SelectItem key={b} value={b}>{b}</SelectItem>
                         ))}
                       </SelectContent>
