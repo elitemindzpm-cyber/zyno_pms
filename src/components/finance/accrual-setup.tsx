@@ -173,6 +173,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
 
   // Properties & Cost Centres
   const [dimensionOptions, setDimensionOptions] = useState<DimensionOption[]>([]);
+  const [coaFallback, setCoaFallback] = useState<Array<{ value: string; label: string }>>([]);
 
   // Create Dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -222,10 +223,24 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
   const [postingDue, setPostingDue] = useState(false);
   const [postDueResult, setPostDueResult] = useState<PostDueResult | null>(null);
 
-  const glSelectOptions = useMemo(
-    () => glOptions.map((a) => ({ value: a.code, label: a.name })),
-    [glOptions],
-  );
+  // glOptions is mutated in-place by useGlAccountOptions(), so never memoize on [glOptions] reference alone.
+  const glSelectOptions = glOptions.length > 0
+    ? glOptions.map((a) => ({ value: a.code, label: a.name }))
+    : coaFallback;
+
+  const loadCoaFallback = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ data: Array<{ id: string; account_code: string; account_name: string; parent_id?: string | null; parent_account_id?: string | null }> }>("/api/accounting/coa");
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      if (rows.length === 0) return;
+      const parents = new Set(rows.flatMap((r) => [r.parent_id, r.parent_account_id]).filter(Boolean));
+      const leaves = rows.filter((r) => !parents.has(r.id));
+      const list = leaves.length > 0 ? leaves : rows;
+      setCoaFallback(list.map((r) => ({ value: String(r.account_code), label: `${r.account_code} - ${r.account_name}` })));
+    } catch {
+      // useGlAccountOptions handles primary load
+    }
+  }, []);
 
   const loadDimensions = useCallback(async () => {
     try {
@@ -318,8 +333,9 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
 
   useEffect(() => {
     void loadDimensions();
+    void loadCoaFallback();
     void loadSchedules();
-  }, [loadDimensions, loadSchedules]);
+  }, [loadDimensions, loadCoaFallback, loadSchedules]);
 
   // Debounced live schedule preview inside Create Modal
   useEffect(() => {
