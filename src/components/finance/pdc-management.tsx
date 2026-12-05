@@ -2395,55 +2395,6 @@ export function PdcManagement() {
 
 
   // ── Export to CSV ──────────────────────────────────────────────────────────
-  // Cheques saved without their "PDC Received" ledger entry (earlier bulk imports or renewals)
-  // get their entry posted atomically on the server. A cheque that already has its entry is never posted twice.
-  const [postingMissing, setPostingMissing] = useState(false);
-  async function postMissingLedgerEntries() {
-    if (postingMissing) return;
-    setPostingMissing(true);
-    try {
-      const previewRes = await apiRequest<{
-        data: { missingCount: number; totalMissingAmount: number };
-      }>("/api/accounting/sync-missing-pdc-vouchers", {
-        method: "POST",
-        body: JSON.stringify({ dryRun: true }),
-      });
-      const preview = previewRes?.data;
-      if (!preview || preview.missingCount === 0) {
-        toast.success("Every In Hand cheque already has its PDC Received ledger entry.");
-        return;
-      }
-      if (
-        !window.confirm(
-          `${preview.missingCount} In Hand cheques (QAR ${Number(preview.totalMissingAmount || 0).toLocaleString()}) have no PDC Received ledger entry. Post them to the General Ledger now?`
-        )
-      ) {
-        return;
-      }
-      const syncRes = await apiRequest<{
-        data: { missingCount: number; postedCount: number; failedCount: number; errors: string[] };
-      }>("/api/accounting/sync-missing-pdc-vouchers", {
-        method: "POST",
-        body: JSON.stringify({ dryRun: false }),
-      });
-      const resData = syncRes?.data;
-      if (resData?.failedCount) {
-        console.warn("[post missing ledger entries] failed", resData.errors);
-        toast.error(
-          `${resData.postedCount} posted, ${resData.failedCount} failed. First: ${resData.errors?.[0] || "Unknown error"}`
-        );
-      } else {
-        toast.success(`${resData?.postedCount ?? 0} PDC ledger entries posted.`);
-      }
-      await refreshFinanceData?.();
-      window.dispatchEvent(new Event("pdcs_updated"));
-    } catch (e: any) {
-      toast.error(`Posting stopped: ${e?.message || e}`);
-    } finally {
-      setPostingMissing(false);
-    }
-  }
-
   function handleExportCsv() {
     const headers = ["Entry Date", "Cheque Date", "Cheque No", "Bank", "Property", "Unit", "Customer Name", "Amount (QAR)", "Status"];
     const rows = filteredPdcs.map(p => [
@@ -2509,9 +2460,6 @@ export function PdcManagement() {
                 <Loader2 className="h-3 w-3 animate-spin text-amber-600" /> Syncing DB &amp; GL...
               </span>
             )}
-            <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" disabled={postingMissing} onClick={postMissingLedgerEntries}>
-              {postingMissing ? "Posting…" : "Post missing ledger entries"}
-            </Button>
             <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={handleExportCsv}>
               <Download className="h-3.5 w-3.5" /> Export CSV
             </Button>
