@@ -107,9 +107,31 @@ app.use('/api/db',           dbRouter);
 app.use('/api/kv',           kvRouter);
 app.use('/api/portal',       portalRouter);
 
+// Open the database connections and touch the biggest tables right after start, so the first screen a user opens after a
+// restart does not pay for cold connections (it took about 90 s instead of about 12 s).
+async function warmUpDatabase() {
+  const started = Date.now();
+  try {
+    const conns = Math.min(Number(process.env.DB_CONNECTION_LIMIT || 20), 10);
+    await Promise.all(Array.from({ length: conns }, () => prisma.$queryRaw`SELECT 1`));
+    await Promise.all([
+      prisma.$queryRaw`SELECT COUNT(*) FROM fin_pdc_register`,
+      prisma.$queryRaw`SELECT COUNT(*) FROM fin_vouchers`,
+      prisma.$queryRaw`SELECT COUNT(*) FROM fin_voucher_lines`,
+      prisma.$queryRaw`SELECT COUNT(*) FROM units`,
+      prisma.$queryRaw`SELECT COUNT(*) FROM customers`,
+      prisma.$queryRaw`SELECT COUNT(*) FROM leases`,
+    ]);
+    console.log(`Database warm-up finished in ${Date.now() - started} ms`);
+  } catch (e: any) {
+    console.warn('Database warm-up skipped:', String(e?.message ?? e).slice(0, 200));
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`PMS API server running on port ${PORT}`);
   startScheduler();
+  void warmUpDatabase();
 });
 
 export default app;

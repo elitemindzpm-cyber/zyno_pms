@@ -950,7 +950,32 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   const [directPdcVouchers, setDirectPdcVouchers] = useState<Voucher[]>([]);
   const [vouchersLoading, setVouchersLoading] = useState(false);
 
-  const fetchVouchersDirectly = useCallback(async () => {
+  // One load at a time: a request that arrives while a load is running waits and runs once more afterwards,
+  // instead of starting another full download of every cheque and voucher.
+  const vouchersInFlight = useRef<Promise<void> | null>(null);
+  const vouchersQueued = useRef(false);
+  const fetchVouchersDirectly = useCallback((): Promise<void> => {
+    if (vouchersInFlight.current) {
+      vouchersQueued.current = true;
+      return vouchersInFlight.current;
+    }
+    const run = (async () => {
+      try {
+        await fetchVouchersDirectlyOnce();
+      } finally {
+        vouchersInFlight.current = null;
+      }
+      if (vouchersQueued.current) {
+        vouchersQueued.current = false;
+        await fetchVouchersDirectly();
+      }
+    })();
+    vouchersInFlight.current = run;
+    return run;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchVouchersDirectlyOnce = useCallback(async () => {
     setVouchersLoading(true);
     try {
       // Helper to fetch all rows across PostgREST 1000-row default pages
@@ -1164,22 +1189,25 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
   }, []);
 
+  // Names and banks come from direct queries, so the list does not need to reload each time the leases list changes.
   useEffect(() => {
     if (activeTab === "vouchers") {
       void fetchVouchersDirectly();
     }
-  }, [activeTab, fetchVouchersDirectly, leases]);
+  }, [activeTab, fetchVouchersDirectly]);
 
-  // Listen for global pdc updates from other tabs / cashier / pdc-management
+  // Listen for global pdc updates from other tabs / cashier / pdc-management (several can fire at once: reload once).
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const handlePdcUpdated = () => {
-      if (activeTab === "vouchers") {
-        void fetchVouchersDirectly();
-      }
+      if (activeTab !== "vouchers") return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void fetchVouchersDirectly(); }, 1500);
     };
     window.addEventListener("pdc_updated", handlePdcUpdated);
     window.addEventListener("finance_vouchers_updated", handlePdcUpdated);
     return () => {
+      if (timer) clearTimeout(timer);
       window.removeEventListener("pdc_updated", handlePdcUpdated);
       window.removeEventListener("finance_vouchers_updated", handlePdcUpdated);
     };
