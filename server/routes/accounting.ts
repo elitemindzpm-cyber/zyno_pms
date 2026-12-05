@@ -2576,4 +2576,87 @@ router.post('/sync-missing-pdc-vouchers', async (req: Request, res: Response) =>
   }
 });
 
+/** Keep the posted PDC Received voucher, voucher lines, and accounting event in sync when an In Hand PDC is edited. */
+export async function syncEditedPdcVoucher(opts: {
+  originalChequeNumber?: string;
+  chequeNumber: string;
+  unitRef: string;
+  amount: number;
+}) {
+  const newChq = String(opts.chequeNumber || '').trim();
+  const origChq = String(opts.originalChequeNumber || newChq).trim();
+  const unitRef = String(opts.unitRef || '').trim();
+  const amount = money2(opts.amount);
+  if (!newChq || !unitRef || amount <= 0) {
+    return { updated: 0 };
+  }
+
+  const oldDescEn = `PDC Received – ${origChq} – ${unitRef}`;
+  const oldDescAscii = `PDC Received - ${origChq} - ${unitRef}`;
+  const newDesc = `PDC Received – ${newChq} – ${unitRef}`;
+  const newDebitDesc = `PDC In Hand – ${newChq} – ${unitRef}`;
+
+  return prisma.$transaction(async (tx) => {
+    const vouchers = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+        FROM fin_vouchers
+       WHERE LOWER(status) = 'posted'
+         AND (description = ${oldDescEn} OR description = ${oldDescAscii})`;
+
+    if (vouchers.length === 0) return { updated: 0 };
+
+    for (const v of vouchers) {
+      await tx.$executeRaw`
+        UPDATE fin_vouchers
+           SET total_amount = ${amount},
+               reference_no = ${newChq},
+               description = ${newDesc}
+         WHERE id = ${v.id}`;
+
+      await tx.$executeRaw`
+        UPDATE fin_voucher_lines
+           SET debit_amount = CASE WHEN debit_amount > 0 THEN ${amount} ELSE 0 END,
+               credit_amount = CASE WHEN credit_amount > 0 THEN ${amount} ELSE 0 END,
+               description = CASE WHEN debit_amount > 0 THEN ${newDebitDesc} ELSE description END
+         WHERE voucher_id = ${v.id}`;
+
+      const events = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM fin_accounting_events WHERE voucher_id = ${v.id}`;
+      for (const ev of events) {
+        await tx.$executeRaw`
+          UPDATE fin_accounting_events
+             SET reference_number = ${newChq},
+                 description = ${newDesc}
+           WHERE id = ${ev.id}`;
+        await tx.$executeRaw`
+          UPDATE fin_accounting_event_lines
+             SET debit = CASE WHEN debit > 0 THEN ${amount} ELSE 0 END,
+                 credit = CASE WHEN credit > 0 THEN ${amount} ELSE 0 END,
+                 description = CASE WHEN debit > 0 THEN ${newDebitDesc} ELSE description END
+           WHERE event_id = ${ev.id}`;
+      }
+    }
+
+    return { updated: vouchers.length, amount };
+  });
+}
+
+router.post('/sync-pdc-edit', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_pdc_register', 'write') && !dbAllowed(role, 'fin_vouchers', 'write')) {
+      return res.status(403).json({ error: 'Not authorized to update PDC ledger entries' });
+    }
+    const result = await syncEditedPdcVoucher({
+      originalChequeNumber: req.body?.originalChequeNumber,
+      chequeNumber: req.body?.chequeNumber,
+      unitRef: req.body?.unitRef,
+      amount: Number(req.body?.amount),
+    });
+    res.json({ data: result });
+  } catch (e: any) {
+    fail(res, 'sync-pdc-edit', e, 'Failed to sync edited PDC ledger entry');
+  }
+});
+
 export default router;
