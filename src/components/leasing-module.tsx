@@ -1,5 +1,6 @@
 import { kvStore } from "@/lib/kv-store";
 import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
+import { HrmsMastersApi } from "@/lib/hrmsMastersService";
 import { leaseTermMonths } from "@/lib/lease-term";
 import { useRouterState, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
@@ -3720,13 +3721,25 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     return () => window.removeEventListener(DYNAMIC_MASTERS_UPDATED_EVENT, handleMastersUpdated);
   }, []);
 
+  // Nationalities come from the HRMS master (Countries). A standard list is used only while that master is still empty.
+  const [hrmsCountries, setHrmsCountries] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    HrmsMastersApi.getMasterItems("countries")
+      .then((items) => { if (!cancelled) setHrmsCountries(items.filter((i) => i.is_active !== false).map((i) => i.name)); })
+      .catch(() => { /* leave the list empty; the standard list is used */ });
+    return () => { cancelled = true; };
+  }, [mastersVersion]);
+
   const nationalityOptions = useMemo(() => {
     const fromMaster = DynamicMastersService.getMasterStringOptions("nationality");
+    const primary = [...hrmsCountries, ...fromMaster];
+    const names = primary.length > 0 ? primary : DEFAULT_NATIONALITIES;
     const seen = new Set<string>();
-    return [...fromMaster, ...DEFAULT_NATIONALITIES]
+    return names
       .filter((name) => { const k = name.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; })
       .map((name) => ({ label: name, value: name }));
-  }, [mastersVersion]);
+  }, [mastersVersion, hrmsCountries]);
 
   const professionOptions = useMemo(() => {
     return DynamicMastersService.getMasterStringOptions("profession").map((name) => ({
