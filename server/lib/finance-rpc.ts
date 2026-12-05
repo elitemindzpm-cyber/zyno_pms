@@ -345,14 +345,9 @@ function pdcPostingPlan(target: string, amount: number, fromStatus?: string, ban
     return null;
   }
   if (target === 'Cleared') {
-    // The bank receives the cheque: Dr the chosen bank account / Cr PDC In Hand (leaf account).
-    return {
-      eventType: 'PDC_CLEARED',
-      lines: [
-        { code: bankGl, debit: amount, credit: 0 },
-        { code: PDC_POST.pdcInHand, debit: 0, credit: amount },
-      ],
-    };
+    // The app posts Dr bank account / Cr PDC In Hand itself (when the cheque is deposited, or just before it is
+    // cleared), so posting it again here counted every cleared cheque twice in the bank and PDC In Hand balances.
+    return null;
   }
   if (target === 'Returned') {
     if (fromStatus === 'Cleared') {
