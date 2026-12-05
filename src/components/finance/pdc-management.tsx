@@ -606,7 +606,7 @@ export function PdcManagement() {
       ): Promise<T[]> {
         let rows: T[] = [];
         let from = 0;
-        const pageSize = 1000;
+        const pageSize = 5000;
         while (true) {
           try {
             const res = await Promise.resolve(queryFn(from, from + pageSize - 1));
