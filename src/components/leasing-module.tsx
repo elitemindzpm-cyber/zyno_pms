@@ -978,112 +978,18 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   const fetchVouchersDirectlyOnce = useCallback(async () => {
     setVouchersLoading(true);
     try {
-      // Helper to fetch all rows across PostgREST 1000-row default pages
-      async function fetchAllRows<T = any>(
-        queryFn: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>
-      ): Promise<T[]> {
-        let rows: T[] = [];
-        let from = 0;
-        const pageSize = 5000;
-        while (true) {
-          try {
-            const res = await Promise.resolve(queryFn(from, from + pageSize - 1));
-            if (res.error || !res.data || res.data.length === 0) break;
-            rows = rows.concat(res.data);
-            if (res.data.length < pageSize) break;
-            from += pageSize;
-          } catch {
-            break;
-          }
-        }
-        return rows;
-      }
-
-      // 1. Fetch from pdcs table with full pagination (all 1,809 PDCs with property, unit, tenant)
-      const pdcsTableData = await fetchAllRows((from, to) =>
-        db.from("pdcs").select("*").order("maturity_date", { ascending: false }).range(from, to)
-      );
-
-      // Cheques received through bulk upload, renewal or Register PDC live only in fin_pdc_register (the single PDC
-      // store). List them here too; a register row that already has its pdcs twin is not listed twice.
-      try {
-        const [regRows, bankRows] = await Promise.all([
-          fetchAllRows((from, to) => db.from("fin_pdc_register").select("*").order("id", { ascending: true }).range(from, to)),
-          db.from("fin_banks").select("id, code, name, status").order("name"),
-        ]);
-        if (bankRows.data) {
-          setRegisteredBanks((bankRows.data as any[]).map((b) => ({
-            id: Number(b.id),
-            code: String(b.code || ""),
-            name: String(b.name || ""),
-            status: b.status,
-          })));
-        }
-        const bankName = new Map<string, string>(((bankRows.data || []) as any[]).map((b) => [String(b.id), String(b.name || "")]));
-        const haveSl = new Set((pdcsTableData as any[]).filter((x) => x.sl_no != null).map((x) => String(x.sl_no)));
-        const haveKey = new Set((pdcsTableData as any[]).map((x) => `${x.lease_id || ""}|${String(x.cheque_number || "").trim()}`));
-        for (const r of regRows as any[]) {
-          if (String(r.status || "").trim().toUpperCase() === "SCHEDULED") continue;
-          if (r.original_pdc_id != null && haveSl.has(String(r.original_pdc_id))) continue;
-          if (haveKey.has(`${r.lease_id || ""}|${String(r.cheque_number || "").trim()}`)) continue;
-          (pdcsTableData as any[]).push({
-            id: `reg-${r.id}`,
-            reg_id: r.id,
-            lease_id: r.lease_id,
-            cheque_number: r.cheque_number,
-            maturity_date: r.cheque_date,
-            deposit_date: r.deposit_date,
-            amount: r.amount,
-            status: r.status,
-            created_at: r.created_at,
-            bank: r.bank_id != null ? bankName.get(String(r.bank_id)) || "" : "",
-          });
-        }
-      } catch { /* the register list is best-effort; the pdcs rows still show */ }
-
-      // fin_pdc_register stores only lease_id (its unit/property/tenant columns are numeric), so fill the
-      // property, unit and tenant labels from the lease for rows that do not carry them.
-      try {
-        const needLease = Array.from(new Set(pdcsTableData
-          .filter((p: any) => p.lease_id && !(p.unit_name || p.unit_ref) && !(p.property_code || p.property_name) && !(p.tenant_name || p.drawer_name))
-          .map((p: any) => String(p.lease_id))));
-        if (needLease.length > 0) {
-          // A cheque's lease_id is the lease's database id for some rows and its lease number (LS-2026-019) for others.
-          const [byIdRes, byNumRes] = await Promise.all([
-            db.from("leases").select("id, lease_number, unit_id, property_id, customer_id").in("id", needLease),
-            db.from("leases").select("id, lease_number, unit_id, property_id, customer_id").in("lease_number", needLease),
-          ]);
-          const lrows = [...(byIdRes.data || []), ...(byNumRes.data || [])] as any[];
-          const uniq = (k: string) => Array.from(new Set((lrows || []).map((l: any) => l[k]).filter(Boolean).map(String)));
-          const [uRes, pRes, cRes] = await Promise.all([
-            db.from("units").select("id, unit_ref, unit_code").in("id", uniq("unit_id")),
-            db.from("properties").select("id, title, property_code").in("id", uniq("property_id")),
-            db.from("customers").select("*").in("id", uniq("customer_id")),
-          ]);
-          const byId = (r: any) => new Map<string, any>((r?.data || []).map((x: any) => [String(x.id), x]));
-          const uMap = byId(uRes), pMap = byId(pRes), cMap = byId(cRes);
-          const lMap = new Map<string, any>();
-          for (const l of lrows as any[]) { lMap.set(String(l.id), l); if (l.lease_number) lMap.set(String(l.lease_number), l); }
-          for (const p of pdcsTableData as any[]) {
-            const l = lMap.get(String(p.lease_id));
-            if (!l) continue;
-            const u = uMap.get(String(l.unit_id)), pr = pMap.get(String(l.property_id)), c = cMap.get(String(l.customer_id));
-            p.unit_name = u?.unit_ref || u?.unit_code || p.unit_name;
-            p.property_name = pr?.title || pr?.property_code || p.property_name;
-            p.tenant_name = c?.display_name || c?.full_name || c?.name || p.tenant_name;
-          }
-        }
-      } catch { /* labels are best-effort */ }
-
-      // 2. Fetch all 341 Security Deposits from fin_vouchers
-      const sdVouchersData = await fetchAllRows((from, to) =>
-        db
-          .from("fin_vouchers")
-          .select("*")
-          .or("source_type.eq.SECURITY_DEPOSIT,voucher_number.ilike.VCH-SD-%")
-          .order("voucher_date", { ascending: false })
-          .range(from, to)
-      );
+      // One server call returns every cheque (pdcs rows plus register-only cheques, de-duplicated), with property, unit,
+      // customer and bank names already joined, and the security-deposit vouchers.
+      const resp: any = await apiRequest("/api/accounting/lease-vouchers");
+      const pdcsTableData: any[] = resp?.data?.pdcs || [];
+      const sdVouchersData: any[] = resp?.data?.securityDeposits || [];
+      const bankRows: any[] = resp?.data?.banks || [];
+      setRegisteredBanks(bankRows.map((b) => ({
+        id: Number(b.id),
+        code: String(b.code || ""),
+        name: String(b.name || ""),
+        status: b.status,
+      })));
 
       const todayStr = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
 

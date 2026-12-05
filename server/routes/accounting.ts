@@ -67,6 +67,99 @@ router.get('/vouchers', async (req: Request, res: Response) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
+// Everything the Leasing > Vouchers tab lists, in ONE call (it used to make ~40 separate table downloads).
+// Cheques from both stores (pdcs, and fin_pdc_register rows that have no pdcs twin) with property / unit / customer /
+// bank names already joined, plus the security-deposit vouchers.
+router.get('/lease-vouchers', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'pdcs', 'read') || !dbAllowed(role, 'fin_pdc_register', 'read') || !dbAllowed(role, 'fin_vouchers', 'read')) {
+      return res.status(403).json({ error: 'Not authorized to view lease vouchers' });
+    }
+    const [pdcRows, regRows, sdRows, bankRows] = await Promise.all([
+      prisma.$queryRaw<any[]>`
+        SELECT p.*, u.unit_ref AS l_unit_ref, u.unit_code AS l_unit_code, pr.title AS l_property_title, pr.property_code AS l_property_code,
+               c.display_name AS l_display_name, c.full_name AS l_full_name
+          FROM pdcs p
+          LEFT JOIN leases l ON l.id = p.lease_id OR l.lease_number = p.lease_id
+          LEFT JOIN units u ON u.id = l.unit_id
+          LEFT JOIN properties pr ON pr.id = l.property_id
+          LEFT JOIN customers c ON c.id = l.customer_id
+         ORDER BY p.maturity_date DESC`,
+      prisma.$queryRaw<any[]>`
+        SELECT r.id, r.lease_id, r.cheque_number, r.cheque_date, r.deposit_date, r.amount, r.status, r.created_at, r.original_pdc_id,
+               b.name AS bank_name,
+               u.unit_ref AS l_unit_ref, u.unit_code AS l_unit_code, pr.title AS l_property_title, pr.property_code AS l_property_code,
+               c.display_name AS l_display_name, c.full_name AS l_full_name
+          FROM fin_pdc_register r
+          LEFT JOIN fin_banks b ON b.id = r.bank_id
+          LEFT JOIN leases l ON l.id = r.lease_id OR l.lease_number = r.lease_id
+          LEFT JOIN units u ON u.id = COALESCE(r.unit_id, l.unit_id)
+          LEFT JOIN properties pr ON pr.id = COALESCE(r.property_id, l.property_id)
+          LEFT JOIN customers c ON c.id = COALESCE(r.customer_id, l.customer_id)
+         WHERE UPPER(TRIM(r.status)) <> 'SCHEDULED'
+         ORDER BY r.id ASC`,
+      prisma.$queryRaw<any[]>`
+        SELECT * FROM fin_vouchers
+         WHERE source_type = 'SECURITY_DEPOSIT' OR voucher_number LIKE 'VCH-SD-%'
+         ORDER BY voucher_date DESC`,
+      prisma.$queryRaw<any[]>`SELECT id, code, name, status FROM fin_banks ORDER BY name`,
+    ]);
+
+    const labels = (r: any) => ({
+      unit: r.l_unit_ref || r.l_unit_code || '',
+      property: r.l_property_title || r.l_property_code || '',
+      tenant: r.l_display_name || r.l_full_name || '',
+    });
+    const strip = (r: any) => {
+      const o: any = { ...r };
+      for (const k of ['l_unit_ref', 'l_unit_code', 'l_property_title', 'l_property_code', 'l_display_name', 'l_full_name', 'bank_name']) delete o[k];
+      return o;
+    };
+
+    // A lease matched by both its id and its number would repeat the row: keep the first.
+    const seen = new Set<string>();
+    const pdcs: any[] = [];
+    for (const p of pdcRows) {
+      const id = String(p.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const l = labels(p);
+      const o = strip(p);
+      if (!(o.unit_name || o.unit_ref) && l.unit) o.unit_name = l.unit;
+      if (!(o.property_code || o.property_name) && l.property) o.property_name = l.property;
+      if (!(o.tenant_name || o.drawer_name) && l.tenant) o.tenant_name = l.tenant;
+      pdcs.push(o);
+    }
+
+    // Register-only cheques (bulk upload, renewal, Register PDC): list them unless a pdcs row is already their twin.
+    const haveSl = new Set(pdcRows.filter((x) => x.sl_no != null).map((x) => String(x.sl_no)));
+    const haveKey = new Set(pdcRows.map((x) => `${x.lease_id || ''}|${String(x.cheque_number || '').trim()}`));
+    for (const r of regRows) {
+      if (r.original_pdc_id != null && haveSl.has(String(r.original_pdc_id))) continue;
+      if (haveKey.has(`${r.lease_id || ''}|${String(r.cheque_number || '').trim()}`)) continue;
+      const l = labels(r);
+      pdcs.push({
+        id: `reg-${r.id}`,
+        reg_id: r.id,
+        lease_id: r.lease_id,
+        cheque_number: r.cheque_number,
+        maturity_date: r.cheque_date,
+        deposit_date: r.deposit_date,
+        amount: r.amount,
+        status: r.status,
+        created_at: r.created_at,
+        bank: r.bank_name || '',
+        unit_name: l.unit || undefined,
+        property_name: l.property || undefined,
+        tenant_name: l.tenant || undefined,
+      });
+    }
+
+    res.json({ data: { pdcs, securityDeposits: sdRows, banks: bankRows } });
+  } catch (e: any) { console.error('[lease-vouchers]', e?.message); res.status(500).json({ error: 'Failed to load lease vouchers' }); }
+});
+
 // Chart of Accounts
 router.get('/coa', async (_req: Request, res: Response) => {
   try {
