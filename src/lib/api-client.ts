@@ -82,37 +82,79 @@ export async function deleteRecord(resource: string, id: string) {
 }
 
 // ── Universal Database Query API (Direct MariaDB Prisma Proxy) ───────────────
+// Many components ask for the same table at the same time (e.g. vouchers, customers). Identical
+// reads that are already in flight share one request, and at most a few run at once so the server
+// is not flooded (queued requests were taking 15-36 s). Any write drops the shared reads.
+const inFlightReads = new Map<string, Promise<any>>();
+const MAX_PARALLEL_READS = 6;
+let activeReads = 0;
+const readWaiters: Array<() => void> = [];
+async function withReadSlot<R>(fn: () => Promise<R>): Promise<R> {
+  if (activeReads >= MAX_PARALLEL_READS) await new Promise<void>((resolve) => readWaiters.push(resolve));
+  activeReads++;
+  try {
+    return await fn();
+  } finally {
+    activeReads--;
+    readWaiters.shift()?.();
+  }
+}
+function copyResult<R>(res: R): R {
+  const r: any = res;
+  return r && Array.isArray(r.data) ? ({ ...r, data: r.data.slice() } as R) : res;
+}
+async function writeCall<R>(fn: () => Promise<R>): Promise<R> {
+  inFlightReads.clear();
+  try {
+    return await fn();
+  } finally {
+    inFlightReads.clear();
+  }
+}
+
 export const dbApi = {
-  query: <T = any>(table: string, options: any) =>
-    request<{ data: T; error: string | null; count?: number }>(`/api/db/${table}/query`, {
-      method: 'POST',
-      body: JSON.stringify(options),
-    }),
+  query: <T = any>(table: string, options: any) => {
+    const body = JSON.stringify(options);
+    const key = `${getTenantId()}|${table}|${body}`;
+    let p = inFlightReads.get(key);
+    if (!p) {
+      p = withReadSlot(() =>
+        request<{ data: T; error: string | null; count?: number }>(`/api/db/${table}/query`, {
+          method: 'POST',
+          body,
+        }),
+      ).finally(() => {
+        if (inFlightReads.get(key) === p) inFlightReads.delete(key);
+      });
+      inFlightReads.set(key, p);
+    }
+    return p.then((res) => copyResult(res)) as Promise<{ data: T; error: string | null; count?: number }>;
+  },
   rpc: <T = any>(fn: string, params: any) =>
-    request<{ data: T; error: string | null }>(`/api/db/rpc/${fn}`, {
+    writeCall(() => request<{ data: T; error: string | null }>(`/api/db/rpc/${fn}`, {
       method: 'POST',
       body: JSON.stringify(params ?? {}),
-    }),
+    })),
   upsert: <T = any>(table: string, data: any, onConflict?: string) =>
-    request<{ data: T; error: string | null }>(`/api/db/${table}/upsert`, {
+    writeCall(() => request<{ data: T; error: string | null }>(`/api/db/${table}/upsert`, {
       method: 'POST',
       body: JSON.stringify({ data, onConflict }),
-    }),
+    })),
   insert: <T = any>(table: string, data: any) =>
-    request<{ data: T; error: string | null }>(`/api/db/${table}/insert`, {
+    writeCall(() => request<{ data: T; error: string | null }>(`/api/db/${table}/insert`, {
       method: 'POST',
       body: JSON.stringify({ data }),
-    }),
+    })),
   update: <T = any>(table: string, where: any, data: any) =>
-    request<{ data: T; error: string | null }>(`/api/db/${table}/update`, {
+    writeCall(() => request<{ data: T; error: string | null }>(`/api/db/${table}/update`, {
       method: 'POST',
       body: JSON.stringify({ where, data }),
-    }),
+    })),
   delete: <T = any>(table: string, where: any) =>
-    request<{ data: T; error: string | null }>(`/api/db/${table}/delete`, {
+    writeCall(() => request<{ data: T; error: string | null }>(`/api/db/${table}/delete`, {
       method: 'POST',
       body: JSON.stringify({ where }),
-    }),
+    })),
 };
 
 // ── Auth API ─────────────────────────────────────────────────────────────────

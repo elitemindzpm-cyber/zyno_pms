@@ -2769,6 +2769,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                     items: [
                       { key: "regions", label: "Operational Regions" },
                       { key: "countries", label: "Country Master" },
+                      { key: "nationalities", label: "Nationality Master" },
                       { key: "states", label: "State / Governorate Master" },
                       { key: "cities", label: "City & Municipality Master" },
                     ],
