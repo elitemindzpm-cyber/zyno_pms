@@ -10205,15 +10205,17 @@ function GeneralLedgerReportSubModule() {
   const [correctionReason, setCorrectionReason] = useState("");
   const [isSavingCorrection, setIsSavingCorrection] = useState(false);
 
-  const BANK_CORRECTION_OPTIONS: Array<{ code: string; name: string }> = [
-    { code: "12000001", name: "Commercial Bank of Qatar (CBQ)" },
-    { code: "12000002", name: "Al Ameen Dukhan Bank" },
-    { code: "12000003", name: "Bank Operating Account (QNB)" },
-    { code: "12000004", name: "Doha Bank Operating Account" },
-    { code: "12000005", name: "Qatar Islamic Bank (QIB)" },
-    { code: "12000006", name: "Al Ameen (Oryx) - Dukhan Bank" },
-    { code: "12100001", name: "Cash in Hand / Operating Cash" },
-  ];
+  // Bank and cash accounts come from the live chart of accounts (useGlAccountOptions above), so each code shows its real name.
+  const BANK_CORRECTION_OPTIONS: Array<{ code: string; name: string }> = (() => {
+    const seen = new Set<string>();
+    const out: Array<{ code: string; name: string }> = [];
+    for (const a of [...BANK_GL_ACCOUNTS, ...COMMON_GL_ACCOUNTS.filter((x) => x.code.startsWith("12100"))]) {
+      if (seen.has(a.code)) continue;
+      seen.add(a.code);
+      out.push({ code: a.code, name: a.name.replace(/^\S+\s-\s/, "") });
+    }
+    return out;
+  })();
 
   async function handleSaveDateCorrection() {
     const targetDate = correctionNewDate || selectedVoucherForCorrection?.currentDate || new Date().toISOString().split("T")[0];
@@ -11066,13 +11068,6 @@ function GeneralLedgerReportSubModule() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setCorrectionNewDate("2026-10-04")}
-                    className="text-[10px] text-primary hover:underline px-1.5 py-0.5 rounded bg-primary/10"
-                  >
-                    Set 04-10-2026
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setCorrectionNewDate(new Date().toISOString().split("T")[0])}
                     className="text-[10px] text-muted-foreground hover:underline px-1.5 py-0.5 rounded bg-muted"
                   >
@@ -11092,7 +11087,7 @@ function GeneralLedgerReportSubModule() {
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <Landmark className="h-3.5 w-3.5 text-primary" />
-                  Receiving Bank / Cash Account (12000001 - 12100001)
+                  Receiving Bank / Cash Account
                 </Label>
                 {correctionNewBankCode !== "unchanged" && (
                   <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/30">
@@ -11114,7 +11109,7 @@ function GeneralLedgerReportSubModule() {
                 </SelectContent>
               </Select>
               <p className="text-[10px] text-muted-foreground">
-                Select from CBQ, Al Ameen Dukhan, QNB, Doha Bank, QIB, Al Ameen (Oryx), or Cash in Hand to correct the receiving account.
+                Lists the bank and cash accounts in the chart of accounts. Leave as "Keep Existing" to change only the date.
               </p>
             </div>
 
@@ -11122,7 +11117,7 @@ function GeneralLedgerReportSubModule() {
               <Label className="text-xs font-semibold">Reason for Correction (Required for Audit Trail)</Label>
               <Textarea
                 rows={2}
-                placeholder="e.g. Direct transfer was received in Al Ameen Dukhan Bank (12000002) on 04-10-2026."
+                placeholder="e.g. Cheque was deposited at the bank on the cheque date."
                 value={correctionReason}
                 onChange={e => setCorrectionReason(e.target.value)}
                 className="text-xs"

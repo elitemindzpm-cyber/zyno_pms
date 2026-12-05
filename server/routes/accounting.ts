@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import prisma, { txn } from '../lib/prisma';
 import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/middleware';
 import { dbAllowed } from '../lib/db-policy';
-import { postManualVoucher, resolveUnitSl } from '../lib/finance-rpc';
+import { postManualVoucher, resolveUnitSl, assertPeriodOpen } from '../lib/finance-rpc';
 import { money as money2 } from '../lib/money';
 import {
   ensureStockInventoryAccountTx,
@@ -65,6 +65,99 @@ router.get('/vouchers', async (req: Request, res: Response) => {
     ]);
     res.json(paginatedResponse(data, total, page, limit));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// Correct the posting date and/or the receiving bank / cash account of a POSTED voucher. Posted vouchers are locked
+// against the generic edit API, so this is the one audited way to change them. The voucher, its lines and its accounting
+// event move together, the posting periods involved must be open, and an audit-log row records old and new values.
+router.post('/correct-voucher', async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    if (!dbAllowed(user?.role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized to correct posted vouchers' });
+    const voucherNumber = String(req.body?.voucherNumber || '').trim();
+    const newDate = req.body?.newDate ? String(req.body.newDate).slice(0, 10) : '';
+    const newBankCode = req.body?.newBankCode ? String(req.body.newBankCode).trim() : '';
+    const reason = String(req.body?.reason || '').trim();
+    if (!voucherNumber) return res.status(400).json({ error: 'Voucher reference is required' });
+    if (!newDate && !newBankCode) return res.status(400).json({ error: 'Give a new date and/or a new bank account' });
+    if (newDate && (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || Number.isNaN(new Date(newDate + 'T00:00:00Z').getTime()))) {
+      return res.status(400).json({ error: 'New date must be YYYY-MM-DD' });
+    }
+    if (!reason) return res.status(400).json({ error: 'A reason is required for the audit trail' });
+    if (newBankCode && !/^(12000\d+|12100\d+)$/.test(newBankCode)) {
+      return res.status(400).json({ error: 'The receiving account must be a bank (12000…) or cash (12100…) account' });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const vouchers = await tx.$queryRaw<any[]>`
+        SELECT id, voucher_number, voucher_date, accounting_event_id, status FROM fin_vouchers WHERE voucher_number = ${voucherNumber} FOR UPDATE`;
+      if (vouchers.length === 0) throw Object.assign(new Error(`Voucher ${voucherNumber} was not found`), { status: 404 });
+      if (vouchers.length > 1) throw Object.assign(new Error(`More than one voucher is numbered ${voucherNumber}`), { status: 409 });
+      const v = vouchers[0];
+      if (String(v.status).toLowerCase() !== 'posted') throw Object.assign(new Error('Only posted vouchers are corrected here'), { status: 400 });
+      const oldDate = v.voucher_date instanceof Date ? v.voucher_date.toISOString().slice(0, 10) : String(v.voucher_date).slice(0, 10);
+
+      if (newDate && newDate !== oldDate) {
+        await assertPeriodOpen(tx, oldDate);
+        await assertPeriodOpen(tx, newDate);
+      }
+
+      const lines = await tx.$queryRaw<any[]>`SELECT id, account_code, account_name FROM fin_voucher_lines WHERE voucher_id = ${v.id}`;
+      let oldBankCode = '';
+      let oldBankName = '';
+      let newBankName = '';
+      if (newBankCode) {
+        const coa = await tx.$queryRaw<any[]>`SELECT id, account_code, account_name FROM fin_coa_accounts WHERE account_code = ${newBankCode} AND is_active = TRUE LIMIT 1`;
+        if (!coa.length) throw Object.assign(new Error(`Account ${newBankCode} is not an active account in the chart of accounts`), { status: 400 });
+        const bankLines = lines.filter((l) => /^(12000\d+|12100\d+)$/.test(String(l.account_code)));
+        if (bankLines.length !== 1) {
+          throw Object.assign(new Error(`This voucher has ${bankLines.length} bank / cash lines, so the account cannot be changed automatically`), { status: 400 });
+        }
+        oldBankCode = String(bankLines[0].account_code);
+        oldBankName = String(bankLines[0].account_name || '');
+        newBankName = String(coa[0].account_name);
+        if (oldBankCode !== newBankCode) {
+          await tx.$executeRaw`UPDATE fin_voucher_lines SET account_id = ${coa[0].id}, account_code = ${newBankCode}, account_name = ${newBankName} WHERE id = ${bankLines[0].id}`;
+          if (v.accounting_event_id) {
+            await tx.$executeRaw`UPDATE fin_accounting_event_lines SET account_id = ${coa[0].id}, account_code = ${newBankCode}, account_name = ${newBankName}
+              WHERE event_id = ${v.accounting_event_id} AND account_code = ${oldBankCode}`;
+          }
+        }
+      }
+      if (newDate && newDate !== oldDate) {
+        await tx.$executeRaw`UPDATE fin_vouchers SET voucher_date = ${newDate} WHERE id = ${v.id}`;
+        if (v.accounting_event_id) {
+          await tx.$executeRaw`UPDATE fin_accounting_events SET event_date = ${newDate}, posting_date = ${newDate} WHERE id = ${v.accounting_event_id}`;
+        }
+      }
+      await tx.security_audit_logs.create({
+        data: {
+          event_type: 'data_mutation',
+          severity: 'warning',
+          user_id: user?.sub ?? user?.id ?? null,
+          user_role: user?.role ?? null,
+          action: 'CORRECT_VOUCHER_DATE_OR_BANK',
+          resource: `fin_vouchers:${voucherNumber}`,
+          details: JSON.stringify({
+            voucher_number: voucherNumber,
+            old_date: oldDate,
+            new_date: newDate || oldDate,
+            old_bank_code: oldBankCode || null,
+            new_bank_code: newBankCode || null,
+            old_bank_name: oldBankName || null,
+            new_bank_name: newBankName || null,
+            reason,
+          }),
+        },
+      });
+      return { voucherNumber, oldDate, newDate: newDate || oldDate, oldBankCode, newBankCode, newBankName };
+    });
+    res.json({ data: result });
+  } catch (e: any) {
+    const status = Number(e?.status) || 500;
+    if (status >= 500) console.error('[correct-voucher]', e?.message);
+    res.status(status).json({ error: status >= 500 ? 'Failed to correct the voucher' : e.message });
+  }
 });
 
 // Everything the Leasing > Vouchers tab lists, in ONE call (it used to make ~40 separate table downloads).

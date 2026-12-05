@@ -2527,6 +2527,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return { success: false, message: "Missing required parameters." };
     }
 
+    // Posted vouchers are locked against the generic edit API, so the change goes through the server's audited
+    // correction. If the server refuses (closed period, unknown voucher, ...) nothing is changed and the error is shown.
+    await apiRequest("/api/accounting/correct-voucher", {
+      method: "POST",
+      body: JSON.stringify({ voucherNumber: voucherNo, newDate, newBankCode: newBankCode || undefined, reason }),
+    });
+
     const currentCorrections = getStoredVoucherDateCorrections();
     const existing = currentCorrections[voucherNo];
     const matchedVch = vouchers.find(v => v.voucher_no === voucherNo);
@@ -2576,20 +2583,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
-    // Best-effort remote update in DB fin_vouchers
-    try {
-      const updatePayload: Record<string, any> = { voucher_date: newDate };
-      if (newBankCode) {
-        updatePayload.reference_no = `${newBankCode} - ${newBankName || ""}`.trim();
-      }
-      await db
-        .from("fin_vouchers")
-        .update(updatePayload)
-        .eq("voucher_number", voucherNo);
-    } catch (e) {
-      console.warn("[correctVoucherDate] fin_vouchers update warning:", e);
-    }
-
     // If PDC voucher, also update pdcs table
     if (voucherNo.startsWith("VCH-DEP-") || voucherNo.startsWith("VCH-CLR-") || voucherNo.startsWith("VCH-PDC-")) {
       const pdcId = voucherNo.replace(/^(VCH-DEP-|VCH-CLR-|VCH-PDC-RCV-)/, "").trim();
@@ -2608,28 +2601,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // Record immutable audit log
-    try {
-      await db.from("security_audit_logs").insert({
-        event_type: "data_mutation",
-        severity: "warning",
-        action: "CORRECT_VOUCHER_DATE_OR_BANK",
-        resource: `fin_vouchers:${voucherNo}`,
-        details: {
-          voucher_number: voucherNo,
-          old_date: oldDate,
-          new_date: newDate,
-          old_bank_code: oldBankCode,
-          new_bank_code: newBankCode || oldBankCode,
-          old_bank_name: oldBankName,
-          new_bank_name: newBankName || oldBankName,
-          reason,
-          operator: user || "Finance Controller",
-        },
-      });
-    } catch (e) {
-      console.warn("[correctVoucherDate] audit log warning:", e);
-    }
+    // The ledger, Trial Balance and Cash Book read the database: ask them to reload.
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("finance_vouchers_updated"));
 
     const bankMsg = newBankCode ? ` & Bank updated to ${newBankCode} (${newBankName})` : "";
     toast.success(`Transaction ${voucherNo} updated: Date ${newDate}${bankMsg}`);
