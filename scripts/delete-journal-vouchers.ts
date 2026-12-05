@@ -28,7 +28,7 @@ async function main() {
     await tx.fin_voucher_lines.deleteMany({ where: { voucher_id: { in: ids } } });
     await tx.fin_vouchers.deleteMany({ where: { id: { in: ids } } });
     if (eventIds.length) {
-      await tx.fin_accounting_event_lines.deleteMany({ where: { accounting_event_id: { in: eventIds } } });
+      await tx.fin_accounting_event_lines.deleteMany({ where: { event_id: { in: eventIds } } });
       await tx.fin_accounting_events.deleteMany({ where: { id: { in: eventIds } } });
     }
     await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
