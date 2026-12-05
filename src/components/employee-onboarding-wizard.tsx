@@ -29,6 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { HrmsMastersApi, MasterItem } from "@/lib/hrmsMastersService";
+import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
 import { HrmsApi, calculateEmployeeLeaveEntitlement } from "@/lib/hrmsService";
 
 export interface EmployeeOnboardingWizardProps {
@@ -51,6 +52,7 @@ export function EmployeeOnboardingWizard({
   const [departments, setDepartments] = useState<MasterItem[]>([]);
   const [designations, setDesignations] = useState<MasterItem[]>([]);
   const [roles, setRoles] = useState<MasterItem[]>([]);
+  const [nationalities, setNationalities] = useState<string[]>([]);
 
   // Form State strictly mirroring the 31 columns of Excel Master
   const [form, setForm] = useState({
@@ -58,7 +60,7 @@ export function EmployeeOnboardingWizard({
     employee_id_code: "",
     employee_name: "",
     gender: "Male",
-    nationality: "India",
+    nationality: "",
     date_of_birth: "",
     mobile_number: "",
     email: "",
@@ -130,6 +132,15 @@ export function EmployeeOnboardingWizard({
         setDepartments(deptList);
         setDesignations(desigList);
         setRoles(mergedRoles);
+
+        // Nationality list comes from HR Masters > Nationality Master (the standard list only while it is empty).
+        try {
+          const items = await HrmsMastersApi.getMasterItems("nationalities");
+          const names = (items || []).filter((i) => i.is_active !== false).map((i) => String(i.name || "").trim()).filter(Boolean);
+          setNationalities(names.length > 0 ? names : [...DEFAULT_NATIONALITIES]);
+        } catch {
+          setNationalities([...DEFAULT_NATIONALITIES]);
+        }
       } catch (e) {
         console.error("Error loading masters for employee form:", e);
       }
@@ -169,7 +180,7 @@ export function EmployeeOnboardingWizard({
         employee_id_code: employeeToEdit.employee_id_code || "",
         employee_name: fullName,
         gender: employeeToEdit.gender || "Male",
-        nationality: employeeToEdit.nationality || "India",
+        nationality: employeeToEdit.nationality || "",
         date_of_birth: employeeToEdit.date_of_birth ? String(employeeToEdit.date_of_birth).slice(0, 10) : "",
         mobile_number: employeeToEdit.mobile_number || "",
         email: employeeToEdit.email || "",
@@ -214,7 +225,7 @@ export function EmployeeOnboardingWizard({
         employee_id_code: "",
         employee_name: "",
         gender: "Male",
-        nationality: "India",
+        nationality: "",
         date_of_birth: "",
         mobile_number: "",
         email: "",
@@ -414,12 +425,23 @@ export function EmployeeOnboardingWizard({
                 </div>
                 <div>
                   <Label className="text-xs font-semibold">Nationality</Label>
-                  <Input
-                    placeholder="India, Qatar, Sri Lanka, etc."
-                    className="mt-1 text-xs"
-                    value={form.nationality}
-                    onChange={(e) => setForm({ ...form, nationality: e.target.value })}
-                  />
+                  <Select
+                    value={form.nationality || undefined}
+                    onValueChange={(val) => setForm({ ...form, nationality: val })}
+                  >
+                    <SelectTrigger className="mt-1 text-xs">
+                      <SelectValue placeholder="Select nationality" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {/* Keep a value an employee already has even if it is not in the master. */}
+                      {form.nationality && !nationalities.includes(form.nationality) && (
+                        <SelectItem value={form.nationality}>{form.nationality}</SelectItem>
+                      )}
+                      {nationalities.map((n) => (
+                        <SelectItem key={n} value={n}>{n}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div>
                   <Label className="text-xs font-semibold">Date of Birth</Label>
