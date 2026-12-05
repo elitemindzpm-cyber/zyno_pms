@@ -3721,11 +3721,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     return () => window.removeEventListener(DYNAMIC_MASTERS_UPDATED_EVENT, handleMastersUpdated);
   }, []);
 
-  // Nationalities come from the HRMS master (Countries). A standard list is used only while that master is still empty.
+  // Nationalities come from the HRMS Nationality Master (HR Masters), where they can be added and edited. A standard list is used only while that master is still empty.
   const [hrmsCountries, setHrmsCountries] = useState<string[]>([]);
   useEffect(() => {
     let cancelled = false;
-    HrmsMastersApi.getMasterItems("countries")
+    HrmsMastersApi.getMasterItems("nationalities")
       .then((items) => { if (!cancelled) setHrmsCountries(items.filter((i) => i.is_active !== false).map((i) => i.name)); })
       .catch(() => { /* leave the list empty; the standard list is used */ });
     return () => { cancelled = true; };
