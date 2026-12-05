@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
 import { leaseTermMonths } from "@/lib/lease-term";
 import { useRouterState, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
@@ -1388,17 +1389,19 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         if (bulkErr && !String(bulkErr.message || "").includes("No matching records")) throw bulkErr;
       }
 
-      // 4. Update fin_vouchers if matched
+      // 4. Keep posted PDC Received GL voucher, voucher lines, and accounting event in sync
       try {
-        await db.from("fin_vouchers")
-          .update({
-            voucher_date: editPdcForm.maturityDate,
-            total_amount: Number(editPdcForm.amount),
-          })
-          .eq("reference_no", editPdcForm.originalChequeNumber)
-          .ilike("description", `%${editPdcForm.unitName.trim() || "zzz-no-match"}%`);
+        await apiRequest("/api/accounting/sync-pdc-edit", {
+          method: "POST",
+          body: JSON.stringify({
+            originalChequeNumber: editPdcForm.originalChequeNumber || editPdcForm.chequeNumber.trim(),
+            chequeNumber: editPdcForm.chequeNumber.trim(),
+            unitRef: editPdcForm.unitName.trim(),
+            amount: Number(editPdcForm.amount),
+          }),
+        });
       } catch (e) {
-        console.warn("[handleSaveEditedPdc] fin_vouchers update warning:", e);
+        console.warn("[handleSaveEditedPdc] sync-pdc-edit warning:", e);
       }
 
       // 5. Update local directPdcVouchers state (strictly by voucher/pdc id, never by cheque number)
@@ -3718,10 +3721,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   }, []);
 
   const nationalityOptions = useMemo(() => {
-    return DynamicMastersService.getMasterStringOptions("nationality").map((name) => ({
-      label: name,
-      value: name,
-    }));
+    const fromMaster = DynamicMastersService.getMasterStringOptions("nationality");
+    const seen = new Set<string>();
+    return [...fromMaster, ...DEFAULT_NATIONALITIES]
+      .filter((name) => { const k = name.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; })
+      .map((name) => ({ label: name, value: name }));
   }, [mastersVersion]);
 
   const professionOptions = useMemo(() => {
