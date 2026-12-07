@@ -37,6 +37,10 @@ export type PayrollSyncPayload = {
   payroll_run_id: string;
   period: string;
   lines: PayrollJournalLine[];
+  /** Ledger date (YYYY-MM-DD), normally the last day of the payroll month. Defaults to today. */
+  voucher_date?: string;
+  /** Narration for the journal. */
+  description?: string;
 };
 
 const SALARY_EXPENSE_GLS = new Set(['50100', '50100001', '51101', '51101001', '50120', '50130', '52300']);
@@ -149,14 +153,14 @@ export async function syncPayrollRun(payload: PayrollSyncPayload) {
   });
 
   try {
-    const today = new Date().toISOString().split('T')[0];
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.voucher_date || '')) ? String(payload.voucher_date) : new Date().toISOString().split('T')[0];
 
     // 6. Post Journal — posting engine will independently re-validate
     //    every account_code against fin_coa_accounts.
     await postVoucher({
       voucher_date: today,
       voucher_type: 'Journal',
-      description: `External Payroll Sync Run: ${payload.payroll_run_id}`,
+      description: payload.description || `External Payroll Sync Run: ${payload.payroll_run_id}`,
       reference_no: payload.payroll_run_id,
       lines: voucherLines
     });

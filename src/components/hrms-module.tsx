@@ -924,22 +924,38 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
         const currentPayslips = payslips.length > 0 ? payslips : await HrmsApi.getPayslipsByCycle(selectedCycleId);
 
         if (currentPayslips && currentPayslips.length > 0) {
-          const lines = currentPayslips.flatMap((p) => [
-            {
-              employee_id: p.employee_id,
-              department: p.employees?.departments?.name || "General Operations",
-              account_code: "50100", // Staff Salary (Expense)
-              debit: Number(p.gross_earnings || p.basic_pay || 0),
-              credit: 0
-            },
-            {
-              employee_id: p.employee_id,
-              department: p.employees?.departments?.name || "General Operations",
-              account_code: "21900", // Salary Payable (Liability)
-              debit: 0,
-              credit: Number(p.gross_earnings || p.basic_pay || 0)
-            }
-          ]);
+          // The journal carries what is actually owed: salary expense = gross less unpaid-day / fine deductions,
+          // Salary Payables = net salary. Loan recoveries and statutory pension need their own ledgers.
+          const loanAndStatutory = currentPayslips.reduce((s, p: any) => s + (Number(p.loan_deductions) || 0) + (Number(p.statutory_deductions) || 0), 0);
+          if (loanAndStatutory > 0.005) {
+            toast.error(`Payroll approved, but not posted to GL: QAR ${loanAndStatutory.toLocaleString()} of loan / pension deductions need their own ledgers. Contact support to map them.`);
+            loadAllHRMSData();
+            return;
+          }
+          const lines = currentPayslips.flatMap((p: any) => {
+            const net = Number(p.net_salary || 0);
+            return [
+              {
+                employee_id: p.employee_id,
+                department: p.employees?.departments?.name || "General Operations",
+                account_code: "50100", // Staff Salary (Expense): gross less unpaid-day deductions
+                debit: net,
+                credit: 0
+              },
+              {
+                employee_id: p.employee_id,
+                department: p.employees?.departments?.name || "General Operations",
+                account_code: "21900", // Salary Payable (Liability): net salary
+                debit: 0,
+                credit: net
+              }
+            ];
+          });
+          // Ledger date: the last day of the payroll month, not the day it is approved.
+          const cycleEnd = cycle?.end_date
+            ? String(cycle.end_date).slice(0, 10)
+            : (cycle ? new Date(Date.UTC(Number(cycle.cycle_year), Number(cycle.cycle_month), 0)).toISOString().slice(0, 10) : undefined);
+          const monthLabel = cycle ? new Date(Date.UTC(Number(cycle.cycle_year), Number(cycle.cycle_month) - 1, 1)).toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : periodStr;
 
           const runId = `HR-PAY-${selectedCycleId.slice(0, 8).toUpperCase()}-${Date.now().toString().slice(-4)}`;
           const totalSalary = lines.filter(l => l.debit > 0).reduce((s, l) => s + l.debit, 0);
@@ -948,11 +964,13 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
             const syncRes = await syncPayrollRun({
               payroll_run_id: runId,
               period: periodStr,
-              lines
+              lines,
+              voucher_date: cycleEnd,
+              description: `Payroll ${monthLabel} – net salary`,
             });
 
             if (syncRes?.success) {
-              toast.success(`Finance Sync: Salary Journal Voucher posted (Dr Staff Salary / Cr Salary Payable) — QAR ${totalSalary.toLocaleString()}!`);
+              toast.success(`Finance Sync: Salary Journal posted on ${cycleEnd || "today"} (Dr Staff Salary / Cr Salary Payables) — QAR ${totalSalary.toLocaleString()}`);
             }
           } catch (syncErr: any) {
             console.warn("Direct DB payroll sync note:", syncErr?.message || syncErr);
