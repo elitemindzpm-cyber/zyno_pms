@@ -233,7 +233,7 @@ function normalizeCycleDates<T extends { start_date?: any; end_date?: any }>(c: 
 const HRMS_PAYSLIPS_LOCAL_KEY = 'hrms_payslips_local_v1';
 const HRMS_PAYROLL_OVERRIDES_LOCAL_KEY = 'hrms_payroll_overrides_local_v1';
 
-/** Qatar Labour Law: daily wage = monthly wage / 30, regardless of the calendar month length. */
+/** Daily wage divisor used by end-of-service / leave-salary formulas. Monthly payroll uses the calendar days of the month. */
 export const PAYROLL_DAY_DIVISOR = 30;
 /** Overtime: 125% normal day hours; 150% for night (9pm-4am), weekly rest day and public holiday hours. */
 export const OT_NORMAL_MULTIPLIER = 1.25;
@@ -1142,6 +1142,12 @@ export const HrmsApi = {
       // 2. Fetch attendance, approved leaves & active loans for all employees in this period
       const startDate = cycle?.start_date || `${cycle?.cycle_year || new Date().getFullYear()}-${String(cycle?.cycle_month || new Date().getMonth() + 1).padStart(2, '0')}-01`;
       const endDate = cycle?.end_date || new Date().toISOString().split('T')[0];
+      // Calendar days of the payroll month (October = 31, February = 28/29): the per-day rate and working days use it.
+      const monthDays = (() => {
+        const y = Number(String(startDate).slice(0, 4));
+        const m = Number(String(startDate).slice(5, 7));
+        return y && m ? new Date(Date.UTC(y, m, 0)).getUTCDate() : 30;
+      })();
 
       const { data: attendanceRows } = await db
         .from('hrms_attendance_daily')
@@ -1199,7 +1205,7 @@ export const HrmsApi = {
         );
         const presentDays = empAttendance.length > 0
           ? empAttendance.filter((a: any) => a.status === 'PRESENT' || a.status === 'HALF_DAY').length
-          : Math.max(0, 30 - paidLeaves - unpaidLeaves);
+          : Math.max(0, monthDays - paidLeaves - unpaidLeaves);
         const overtimeMinutes = empAttendance.reduce((sum: any, a: any) => sum + (Number(a.overtime_minutes) || 0), 0);
         const premiumMinutes = empAttendance.reduce((sum: any, a: any) => sum + (Number(a.overtime_premium_minutes) || 0), 0);
         const normalOtHours = Math.round((overtimeMinutes / 60) * 10) / 10;
@@ -1212,8 +1218,8 @@ export const HrmsApi = {
           normalOtHours * hourlyRate * OT_NORMAL_MULTIPLIER + premiumOtHours * hourlyRate * OT_PREMIUM_MULTIPLIER
         );
 
-        // Unpaid leave deduction: (Basic + Allowances) / 30 per unpaid day
-        const unpaidLeaveDeduction = unpaidLeaves > 0 ? Math.round(((basic + allowances) / PAYROLL_DAY_DIVISOR) * unpaidLeaves) : 0;
+        // Unpaid leave deduction: (Basic + Allowances) / calendar days of the month per unpaid day
+        const unpaidLeaveDeduction = unpaidLeaves > 0 ? Math.round(((basic + allowances) / monthDays) * unpaidLeaves) : 0;
 
         const gross = basic + allowances + overtimePay + approvedLeaveSalary + incentives;
         
@@ -1234,7 +1240,7 @@ export const HrmsApi = {
           id: `pslip-${cycleId}-${emp.id}`,
           payroll_cycle_id: cycleId,
           employee_id: emp.id,
-          working_days: 30,
+          working_days: monthDays,
           present_days: presentDays,
           paid_leaves: paidLeaves,
           unpaid_leaves: unpaidLeaves,
