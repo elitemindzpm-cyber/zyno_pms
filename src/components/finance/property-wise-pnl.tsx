@@ -906,22 +906,6 @@ export function PropertyWiseProfitAndLossSubModule() {
       </Card>
 
       {/* ── PROPERTY DRILL-DOWN MODAL / PANEL ── */}
-      {/* Detailed ledger-wise P&L for every property shown */}
-      <Card className="p-4 shadow-sm space-y-4">
-        <div>
-          <h4 className="text-sm font-bold">Detailed Property P&amp;L — Ledger-wise</h4>
-          <p className="text-xs text-muted-foreground">Every income and expense ledger with postings in the period, by property.</p>
-        </div>
-        {filteredMetricsList.filter((m) => m.ledgers.length > 0).length === 0 ? (
-          <p className="text-xs italic text-muted-foreground">No income or expense postings in this period.</p>
-        ) : filteredMetricsList.filter((m) => m.ledgers.length > 0).map((m) => (
-          <div key={`detail-${m.property}`} className="space-y-1.5">
-            <div className="text-xs font-bold text-primary">{m.property}</div>
-            <PnlLedgerDetail ledgers={m.ledgers} />
-          </div>
-        ))}
-      </Card>
-
       {activePropertyData && (
         <Dialog open={Boolean(activePropertyData)} onOpenChange={() => setActiveDrillDownProperty(null)}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-0 rounded-xl">
@@ -969,6 +953,12 @@ export function PropertyWiseProfitAndLossSubModule() {
                     QR {activePropertyData.netProfit.toLocaleString()}
                   </span>
                 </div>
+              </div>
+
+              {/* Ledger-wise detail */}
+              <div className="p-4 rounded-lg border bg-muted/20 space-y-2">
+                <h4 className="font-bold text-xs text-foreground">Detailed Property P&amp;L — Ledger-wise</h4>
+                <PnlLedgerDetail ledgers={activePropertyData.ledgers} />
               </div>
 
               {/* Tenancy Schedule Details */}
@@ -1037,12 +1027,6 @@ export function PropertyWiseProfitAndLossSubModule() {
                     </TableBody>
                   </Table>
                 </div>
-              </div>
-
-              {/* Ledger-wise detail */}
-              <div className="p-4 rounded-lg border bg-muted/20 space-y-2">
-                <h4 className="font-bold text-xs text-foreground">Detailed P&amp;L — Income &amp; Expense Ledgers</h4>
-                <PnlLedgerDetail ledgers={activePropertyData.ledgers} />
               </div>
 
               {/* Expense Breakdown Card */}
