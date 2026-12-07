@@ -845,10 +845,11 @@ export async function postVoucher(
                 line.customer_id,
               ),
 
+            // Cost centers (fin_cost_centers) have numeric ids, so they are kept as they are, not UUID-checked.
             cost_center_id:
-              normalizeUuid(
-                line.cost_center_id,
-              ),
+              line.cost_center_id != null && String(line.cost_center_id).trim()
+                ? String(line.cost_center_id).trim()
+                : undefined,
 
             description:
               line.description,

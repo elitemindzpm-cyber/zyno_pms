@@ -1,6 +1,6 @@
 import { kvStore } from "@/lib/kv-store";
 import React, { useState, useMemo, useEffect } from "react";
-import { ageingApi } from "@/lib/api-client";
+import { ageingApi, request as apiRequest } from "@/lib/api-client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,7 +30,7 @@ import { openPrintable7DayLegalNotice, openPrintableRdcFilingPack } from "@/lib/
 export interface StatementLedgerRow {
   id: string;
   date: string;
-  docType: "INVOICE" | "RECEIPT" | "PDC_CLEARED" | "CREDIT_NOTE" | "OPENING_BALANCE" | "SECURITY_DEPOSIT";
+  docType: "INVOICE" | "RECEIPT" | "PDC_CLEARED" | "CREDIT_NOTE" | "DEBIT_NOTE" | "OPENING_BALANCE" | "SECURITY_DEPOSIT";
   refNo: string;
   description: string;
   property: string;
@@ -187,6 +187,7 @@ export function CustomerStatementSubModule({
 
   // How each lease's security deposit was paid, keyed by lease ID (from fin_deposits.payment_mode).
   const [depositModeByLease, setDepositModeByLease] = useState<Map<string, string>>(new Map());
+  const [creditDebitNotes, setCreditDebitNotes] = useState<any[]>([]);
   const [pdcSyncTick, setPdcSyncTick] = useState(0);
 
   useEffect(() => {
@@ -211,7 +212,7 @@ export function CustomerStatementSubModule({
     let cancelled = false;
     async function fetchLivePdcs() {
       try {
-        const [finRes, pdcsRes, banksRes, bankAcctsRes, vchRes, depRes] = await Promise.all([
+        const [finRes, pdcsRes, banksRes, bankAcctsRes, vchRes, depRes, cdnRes] = await Promise.all([
           db.from("fin_pdc_register").select("*").order("cheque_date", { ascending: true }).limit(2000),
           db.from("pdcs").select("*").order("created_at", { ascending: true }).limit(2000),
           db.from("fin_banks").select("id, code, name, swift_code"),
@@ -222,9 +223,12 @@ export function CustomerStatementSubModule({
             .or("voucher_number.ilike.VCH-PDC-REC-%,voucher_number.ilike.VCH-DEP-%,voucher_number.ilike.VCH-CLR-%")
             .limit(500),
           db.from("fin_deposits").select("lease_id, payment_mode").limit(2000),
+          apiRequest<{ data: any[] }>("/api/accounting/credit-debit-notes").catch(() => ({ data: [] })),
         ]);
 
         if (cancelled) return;
+
+        setCreditDebitNotes(Array.isArray(cdnRes?.data) ? cdnRes.data : []);
 
         setDepositModeByLease(
           new Map(
@@ -726,12 +730,59 @@ export function CustomerStatementSubModule({
       }
     });
 
+    // 3c. Posted Customer Credit & Debit Notes (Credit Notes reduce receivables; Debit Notes increase receivables)
+    creditDebitNotes.forEach((note) => {
+      if (String(note?.status || "").toUpperCase() !== "POSTED") return;
+      if (String(note?.party_type || "").toLowerCase() === "vendor") return;
+      const amt = Number(note?.amount) || 0;
+      if (amt <= 0) return;
+
+      const linkedInvNo = String(note?.linked_invoice || "").trim();
+      const linkedAgr = String(note?.linked_agreement || "").trim();
+      const invMatch = linkedInvNo
+        ? matchingInvoices.find((i) => String(i.invoice_no || "").trim() === linkedInvNo)
+        : undefined;
+      const leaseMatch = linkedAgr
+        ? customerLeases.find((l) => l.contractNumber === linkedAgr || String(l.id) === linkedAgr)
+        : undefined;
+
+      const notePartyId = String(note?.party_id || "").trim();
+      const idMatch = Boolean(notePartyId && (notePartyId === String(currentCustomer.id) || notePartyId === String(currentCustomer.customerId || "")));
+      const partyNameLower = String(note?.party_name || "").trim().toLowerCase();
+      const normParty = partyNameLower.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").trim();
+      const nameMatch = Boolean(partyNameLower && (partyNameLower === custNameLower || (normParty && normCust && normParty === normCust)));
+
+      if (!idMatch && !invMatch && !leaseMatch && !nameMatch) return;
+
+      const isCredit = String(note?.note_type || "").toUpperCase() === "CREDIT";
+      const noteDate = String(note?.note_date || note?.created_at || "").slice(0, 10);
+      const refNo = String(note?.note_number || note?.voucher_number || "").trim();
+      const reasonText = String(note?.reason || "").trim();
+      const descParts = [
+        isCredit ? "Credit Note" : "Debit Note",
+        linkedInvNo ? `for ${linkedInvNo}` : "",
+        reasonText ? `— ${reasonText}` : "",
+      ].filter(Boolean);
+
+      rows.push({
+        date: noteDate,
+        docType: isCredit ? "CREDIT_NOTE" : "DEBIT_NOTE",
+        refNo,
+        description: descParts.join(" "),
+        property: invMatch?.property || leaseMatch?.property || currentCustomer.property || "Portfolio",
+        unit: invMatch?.unit || leaseMatch?.unit || currentCustomer.unit || "—",
+        debit: isCredit ? 0 : amt,
+        credit: isCredit ? amt : 0,
+        status: isCredit ? "Settled" : "Pending",
+      });
+    });
+
     // A "Paid" invoice gets a synthetic settlement credit above. When the same money is already in the statement as a
-    // real receipt (a cleared cheque, or cash / bank transfer received in place of a cheque), counting both would
-    // credit the customer twice. Drop the synthetic credits that the real receipts already cover.
+    // real receipt (a cleared cheque, cash / bank transfer received in place of a cheque, or a posted credit note),
+    // counting both would credit the customer twice. Drop the synthetic credits that the real credits already cover.
     {
       let covered = rows
-        .filter(r => (r.docType === "RECEIPT" && !r.description.startsWith("Settlement for Invoice")) || r.docType === "PDC_CLEARED")
+        .filter(r => (r.docType === "RECEIPT" && !r.description.startsWith("Settlement for Invoice")) || r.docType === "PDC_CLEARED" || r.docType === "CREDIT_NOTE")
         .reduce((sum, r) => sum + r.credit, 0);
       for (let i = 0; i < rows.length && covered > 0.005; i++) {
         const r = rows[i];
@@ -743,14 +794,14 @@ export function CustomerStatementSubModule({
       }
     }
 
-    // Reconcile invoices with receipts (mark invoice as Settled if receipt credits match/settle it)
+    // Reconcile invoices with receipts & credit notes (mark invoice as Settled if credits match/settle it)
     const totalReceiptCredits = rows
-      .filter(r => r.docType === "RECEIPT" || r.docType === "PDC_CLEARED")
+      .filter(r => r.docType === "RECEIPT" || r.docType === "PDC_CLEARED" || r.docType === "CREDIT_NOTE")
       .reduce((sum, r) => sum + r.credit, 0);
 
     let remainingReceiptCredit = totalReceiptCredits;
     rows.forEach(r => {
-      if (r.docType === "INVOICE" && (r.status === "Pending" || r.status === "Overdue")) {
+      if ((r.docType === "INVOICE" || r.docType === "DEBIT_NOTE") && (r.status === "Pending" || r.status === "Overdue")) {
         if (remainingReceiptCredit >= r.debit && r.debit > 0) {
           r.status = "Settled";
           remainingReceiptCredit -= r.debit;
@@ -774,8 +825,8 @@ export function CustomerStatementSubModule({
         // Apply unit filter
         if (unitFilter !== "ALL" && r.unit !== unitFilter) return;
         // Apply type filter
-        if (typeFilter === "INVOICE" && r.docType !== "INVOICE") return;
-        if (typeFilter === "RECEIPT" && r.docType !== "RECEIPT" && r.docType !== "PDC_CLEARED") return;
+        if (typeFilter === "INVOICE" && r.docType !== "INVOICE" && r.docType !== "DEBIT_NOTE") return;
+        if (typeFilter === "RECEIPT" && r.docType !== "RECEIPT" && r.docType !== "PDC_CLEARED" && r.docType !== "CREDIT_NOTE") return;
         periodRows.push(r);
       }
     });
@@ -828,7 +879,7 @@ export function CustomerStatementSubModule({
         }
       }
     };
-  }, [currentCustomer, receivableInvoices, customerLeases, customerPdcs, vouchers, fromDate, toDate, unitFilter, typeFilter]);
+  }, [currentCustomer, receivableInvoices, customerLeases, customerPdcs, vouchers, creditDebitNotes, fromDate, toDate, unitFilter, typeFilter]);
 
   // Ageing comes from the server (same /api/accounting/ageing the AR/AP ageing report uses), by days past due
   // date, so this statement and that report always agree. The browser-side bucketing above is only a fallback
@@ -1718,7 +1769,7 @@ export function CustomerStatementSubModule({
                   <p className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
                     - QAR {summary.totalCredits.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
-                  <p className="text-[10px] text-muted-foreground">Receipts &amp; cleared PDCs</p>
+                  <p className="text-[10px] text-muted-foreground">Receipts, cleared PDCs &amp; credit notes</p>
                 </CardContent>
               </Card>
 
@@ -1947,10 +1998,24 @@ export function CustomerStatementSubModule({
                       <TableCell className="font-mono text-muted-foreground">{formatDateDDMMYYYY(row.date)}</TableCell>
                       <TableCell>
                         <Badge
-                          variant={row.docType === "INVOICE" ? "outline" : "default"}
-                          className={`text-[9px] ${row.docType === "INVOICE" ? "border-rose-400 text-rose-600" : "bg-emerald-600 text-white"}`}
+                          variant={row.docType === "INVOICE" || row.docType === "DEBIT_NOTE" ? "outline" : "default"}
+                          className={`text-[9px] ${
+                            row.docType === "INVOICE" || row.docType === "DEBIT_NOTE"
+                              ? "border-rose-400 text-rose-600"
+                              : row.docType === "CREDIT_NOTE"
+                                ? "bg-cyan-600 text-white"
+                                : "bg-emerald-600 text-white"
+                          }`}
                         >
-                          {row.docType === "INVOICE" ? "INV" : row.docType === "RECEIPT" ? "REC" : "PDC"}
+                          {row.docType === "INVOICE"
+                            ? "INV"
+                            : row.docType === "DEBIT_NOTE"
+                              ? "DN"
+                              : row.docType === "CREDIT_NOTE"
+                                ? "CN"
+                                : row.docType === "RECEIPT"
+                                  ? "REC"
+                                  : "PDC"}
                         </Badge>
                       </TableCell>
                       <TableCell className="font-mono font-bold">

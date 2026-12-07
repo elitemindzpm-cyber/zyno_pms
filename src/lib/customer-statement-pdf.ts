@@ -89,6 +89,8 @@ function translateDocType(type: string): { en: string; ar: string } {
       return { en: "Security Deposit", ar: "تأمين إيجاري" };
     case "CREDIT_NOTE":
       return { en: "Credit Adjustment", ar: "إشعار دائن" };
+    case "DEBIT_NOTE":
+      return { en: "Debit Adjustment", ar: "إشعار مدين" };
     case "OPENING_BALANCE":
       return { en: "Balance Forward", ar: "رصيد افتتاحي سابق" };
     default:

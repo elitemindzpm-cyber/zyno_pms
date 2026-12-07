@@ -143,19 +143,9 @@ function formatDateDDMMYYYY(dateStr?: string): string {
   return dateStr;
 }
 
-export function PropertyWiseProfitAndLossSubModule() {
+function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilter: string, searchQuery: string) {
   const { allLedgerTransactions, receivableInvoices, isSyncing, refreshFinanceData } = useFinanceStore();
   const { leases, units } = useAppData();
-  const branding = useMemo(() => getDocumentBranding(), []);
-  const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
-
-  const now = useMemo(() => new Date(), []);
-  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("2026-10");
-  const [selectedPropertyFilter, setSelectedPropertyFilter] = useState<string>("all");
-  const [activeDrillDownProperty, setActiveDrillDownProperty] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Period Options (Rolling months + Consolidated)
   const periodOptions = useMemo(() => {
@@ -483,6 +473,36 @@ export function PropertyWiseProfitAndLossSubModule() {
       propertyCount: filteredMetricsList.length,
     };
   }, [filteredMetricsList]);
+
+  return {
+    isSyncing,
+    refreshFinanceData,
+    periodOptions,
+    propertiesList,
+    propertyMetricsList,
+    filteredMetricsList,
+    portfolioSummary,
+  };
+}
+
+export function PropertyWiseProfitAndLossSubModule() {
+  const branding = useMemo(() => getDocumentBranding(), []);
+  const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
+
+  const [selectedPeriod, setSelectedPeriod] = useState<string>("2026-10");
+  const [selectedPropertyFilter, setSelectedPropertyFilter] = useState<string>("all");
+  const [activeDrillDownProperty, setActiveDrillDownProperty] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const {
+    isSyncing,
+    refreshFinanceData,
+    periodOptions,
+    propertiesList,
+    propertyMetricsList,
+    filteredMetricsList,
+    portfolioSummary,
+  } = usePropertyPnlData(selectedPeriod, selectedPropertyFilter, searchQuery);
 
   // Selected drill-down property
   const activePropertyData = useMemo(() => {
@@ -1191,6 +1211,327 @@ export function PropertyWiseProfitAndLossSubModule() {
               [{(branding.companyName || "COMPANY").toUpperCase()} FINANCE SEAL]
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PropertyWiseDetailedPnlSubModule() {
+  const branding = useMemo(() => getDocumentBranding(), []);
+  const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
+
+  const [selectedPeriod, setSelectedPeriod] = useState<string>("2026-10");
+  const [selectedPropertyFilter, setSelectedPropertyFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const {
+    isSyncing,
+    refreshFinanceData,
+    periodOptions,
+    propertiesList,
+    filteredMetricsList,
+    portfolioSummary,
+  } = usePropertyPnlData(selectedPeriod, selectedPropertyFilter, searchQuery);
+
+  const detailedList = useMemo(
+    () => filteredMetricsList.filter((m) => m.ledgers.length > 0 || selectedPropertyFilter === m.property),
+    [filteredMetricsList, selectedPropertyFilter],
+  );
+
+  const selectedPeriodLabel = useMemo(
+    () => periodOptions.find((p) => p.value === selectedPeriod)?.label || selectedPeriod,
+    [periodOptions, selectedPeriod],
+  );
+
+  const fmtAmt = (n: number) =>
+    n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const exportDetailedCSV = () => {
+    const rows: Array<Array<string>> = [
+      ["Property-Wise Profit and Loss Statement (Detailed, Ledger-wise)", selectedPeriodLabel],
+      [`Company: ${branding.companyName || "ZYNO Property Management System"}`, `Generated: ${new Date().toISOString().slice(0, 10)}`],
+      [],
+    ];
+
+    for (const m of detailedList) {
+      const incomeLedgers = m.ledgers.filter((l) => l.section === "Revenue").sort((a, b) => a.code.localeCompare(b.code));
+      const expenseLedgers = m.ledgers.filter((l) => l.section === "Expenses").sort((a, b) => a.code.localeCompare(b.code));
+      rows.push([`PROPERTY: ${m.property}`]);
+      rows.push(["Ledger Code", "Ledger Name", "Section", "Amount (QAR)"]);
+      for (const l of incomeLedgers) rows.push([l.code, l.name, "Income", l.amount.toFixed(2)]);
+      rows.push(["", "Total Operating Revenue (A)", "Income", m.totalRevenue.toFixed(2)]);
+      for (const l of expenseLedgers) rows.push([l.code, l.name, "Expenses", l.amount.toFixed(2)]);
+      rows.push(["", "Total Operating Expenses (B)", "Expenses", m.totalExpenses.toFixed(2)]);
+      rows.push(["", m.netProfit >= 0 ? "Net Operating Profit (A - B)" : "Net Operating Loss (A - B)", "Net Result", m.netProfit.toFixed(2)]);
+      rows.push([]);
+    }
+
+    rows.push(
+      ["PORTFOLIO GRAND TOTAL", `Properties: ${detailedList.length}`, "", ""],
+      ["", "Total Operating Revenue (A)", "Income", portfolioSummary.totalRevenue.toFixed(2)],
+      ["", "Total Operating Expenses (B)", "Expenses", portfolioSummary.totalExpenses.toFixed(2)],
+      ["", portfolioSummary.netProfit >= 0 ? "Net Operating Profit (A - B)" : "Net Operating Loss (A - B)", "Net Result", portfolioSummary.netProfit.toFixed(2)],
+    );
+
+    const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Property_Wise_PnL_Detailed_${selectedPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success("Property-Wise Detailed P&L exported to Excel/CSV");
+  };
+
+  const renderPropertyStatement = (m: PropertyPnlMetrics, compact = false) => {
+    const incomeLedgers = m.ledgers.filter((l) => l.section === "Revenue").sort((a, b) => a.code.localeCompare(b.code));
+    const expenseLedgers = m.ledgers.filter((l) => l.section === "Expenses").sort((a, b) => a.code.localeCompare(b.code));
+    const isProfit = m.netProfit >= 0;
+
+    return (
+      <Card key={m.property} className="p-0 overflow-hidden text-xs shadow-sm bg-card border" style={{ breakInside: "avoid" }}>
+        <div className="bg-muted/60 px-5 py-3 border-b flex flex-wrap justify-between items-center gap-2">
+          <div className="flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-primary shrink-0" />
+            <span className="font-bold text-sm text-foreground">{m.property}</span>
+            {m.totalUnits > 0 && (
+              <Badge variant="outline" className="text-[10px] font-mono">
+                {m.occupiedUnits}/{m.totalUnits} Units ({m.occupancyRate}%)
+              </Badge>
+            )}
+          </div>
+          <Badge
+            variant="outline"
+            className={`font-mono text-xs ${isProfit ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30" : "bg-rose-500/10 text-rose-700 border-rose-500/30"}`}
+          >
+            {isProfit ? "Net Profit" : "Net Loss"}: {m.netProfit < 0 ? "-" : ""}QAR {fmtAmt(Math.abs(m.netProfit))}
+          </Badge>
+        </div>
+
+        <div className="bg-muted/30 px-5 py-2 border-b flex justify-between items-center">
+          <span className="font-bold uppercase tracking-wider text-[11px] text-muted-foreground">Particulars / Ledger Head (Vertical Statement)</span>
+          <span className="font-bold uppercase tracking-wider text-[11px] text-muted-foreground font-mono">Amount (QAR)</span>
+        </div>
+
+        <div className={compact ? "p-4 space-y-4" : "p-5 space-y-5"}>
+          {/* I. OPERATING REVENUE */}
+          <div className="space-y-2">
+            <div className="font-bold text-xs uppercase tracking-wider text-emerald-700 bg-emerald-500/10 px-3 py-1.5 rounded border border-emerald-500/20">
+              I. Gross Rental &amp; Property Operating Revenue
+            </div>
+            <div className="divide-y border rounded-lg bg-background">
+              {incomeLedgers.length === 0 ? (
+                <div className="px-4 py-2 italic text-muted-foreground">No income postings in this period</div>
+              ) : (
+                incomeLedgers.map((l) => (
+                  <div key={`${m.property}-rev-${l.code}`} className="flex justify-between items-center px-4 py-2">
+                    <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
+                    <span className="font-mono font-medium">
+                      {l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}
+                    </span>
+                  </div>
+                ))
+              )}
+              <div className="flex justify-between items-center px-4 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/20 font-bold text-sm">
+                <span>Total Operating Revenue (A)</span>
+                <span className="text-emerald-600 font-mono text-base">
+                  {m.totalRevenue < 0 ? `(QAR ${fmtAmt(-m.totalRevenue)})` : `QAR ${fmtAmt(m.totalRevenue)}`}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* II. OPERATING EXPENSES */}
+          <div className="space-y-2">
+            <div className="font-bold text-xs uppercase tracking-wider text-rose-700 bg-rose-500/10 px-3 py-1.5 rounded border border-rose-500/20">
+              II. Less: Operating, Maintenance &amp; Administrative Expenses
+            </div>
+            <div className="divide-y border rounded-lg bg-background">
+              {expenseLedgers.length === 0 ? (
+                <div className="px-4 py-2 italic text-muted-foreground">No expense postings in this period</div>
+              ) : (
+                expenseLedgers.map((l) => (
+                  <div key={`${m.property}-exp-${l.code}`} className="flex justify-between items-center px-4 py-2">
+                    <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
+                    <span className="font-mono font-medium">
+                      {l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}
+                    </span>
+                  </div>
+                ))
+              )}
+              <div className="flex justify-between items-center px-4 py-2.5 bg-rose-50/60 dark:bg-rose-950/20 font-bold text-sm text-rose-600">
+                <span>Total Operating Expenses (B)</span>
+                <span className="font-mono text-base">
+                  (QAR {fmtAmt(m.totalExpenses)})
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* III. NET PROFIT / LOSS */}
+          <div className={`flex justify-between items-center font-bold text-sm px-4 py-3 rounded-lg border-2 ${isProfit ? "bg-emerald-500/10 border-emerald-500/30" : "bg-rose-500/10 border-rose-500/30"}`}>
+            <span className="text-foreground">III. Net Operating {isProfit ? "Profit" : "Loss"} (A − B)</span>
+            <span className={`font-mono text-base ${isProfit ? "text-emerald-600" : "text-rose-600"}`}>
+              {m.netProfit < 0 ? "-" : ""}QAR {fmtAmt(Math.abs(m.netProfit))}
+            </span>
+          </div>
+        </div>
+      </Card>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">Property Wise Profit &amp; Loss (Detailed — Ledger-wise)</h3>
+          <p className="text-xs text-muted-foreground">
+            Showing all properties one by one with every income and expense ledger head for: {selectedPeriodLabel}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+            <SelectTrigger className="h-8 text-xs w-[195px] bg-background">
+              <Calendar className="h-3.5 w-3.5 mr-1.5 text-primary" />
+              <SelectValue placeholder="Select Period" />
+            </SelectTrigger>
+            <SelectContent className="max-h-64">
+              {periodOptions.map((p) => (
+                <SelectItem key={p.value} value={p.value} className="text-xs">
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={exportDetailedCSV}
+            className="h-8 text-xs gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50"
+          >
+            <Download className="h-3.5 w-3.5" /> Export Excel / CSV
+          </Button>
+
+          <Button size="sm" variant="outline" onClick={() => window.print()} className="h-8 text-xs gap-1.5">
+            <Printer className="h-3.5 w-3.5" /> Print Report
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={refreshFinanceData}
+            disabled={isSyncing}
+            className="h-8 text-xs gap-1.5"
+            title="Refresh Ledger Transactions"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin text-primary" : ""}`} />
+            {isSyncing ? "Syncing..." : "Refresh"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-lg border bg-muted/20 text-xs">
+        <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+          <div className="w-full sm:w-64">
+            <Select value={selectedPropertyFilter} onValueChange={setSelectedPropertyFilter}>
+              <SelectTrigger className="h-8 text-xs bg-background">
+                <Building2 className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                <SelectValue placeholder="All Properties" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Properties (One by One)</SelectItem>
+                {propertiesList.map((p) => (
+                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Input
+              placeholder="Search property..."
+              className="h-8 pl-8 text-xs bg-background"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs font-mono">
+          <span>Properties: <strong>{detailedList.length}</strong></span>
+          <span>Revenue: <strong className="text-emerald-600">QAR {fmtAmt(portfolioSummary.totalRevenue)}</strong></span>
+          <span>Expenses: <strong className="text-rose-600">(QAR {fmtAmt(portfolioSummary.totalExpenses)})</strong></span>
+          <span>
+            Net:{" "}
+            <strong className={portfolioSummary.netProfit >= 0 ? "text-emerald-600" : "text-rose-600"}>
+              {portfolioSummary.netProfit < 0 ? "-" : ""}QAR {fmtAmt(Math.abs(portfolioSummary.netProfit))}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Property-by-Property Vertical Statements */}
+      {detailedList.length === 0 ? (
+        <Card className="p-8 text-center text-xs text-muted-foreground">
+          No income or expense postings found for the selected property / period.
+        </Card>
+      ) : (
+        <div className="space-y-5">
+          {detailedList.map((m) => renderPropertyStatement(m))}
+        </div>
+      )}
+
+      {/* Printable Template */}
+      <style dangerouslySetInnerHTML={{
+        __html: `
+        @media print {
+          @page { size: A4 portrait; margin: 10mm; }
+          html, body { overflow: visible !important; height: auto !important; background: #ffffff !important; }
+          body * { visibility: hidden; }
+          #printable-property-pnl-detailed, #printable-property-pnl-detailed * {
+            visibility: visible;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          #printable-property-pnl-detailed {
+            display: block !important;
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            background: #ffffff !important;
+          }
+        }
+      `}} />
+      <div id="printable-property-pnl-detailed" className="hidden text-left text-foreground bg-white p-6 space-y-5">
+        <div className="w-full rounded-lg overflow-hidden border border-border/40 max-h-24 bg-white flex items-center justify-center">
+          <img
+            src={bannerUrl}
+            alt={branding.companyName || "ZYNO Property Management System"}
+            className="w-full h-auto max-h-24 object-contain"
+          />
+        </div>
+        <div className="flex justify-between items-start border-b pb-3">
+          <div>
+            <h2 className="text-lg font-bold text-primary">{branding.companyName || "ZYNO Property Management System"}</h2>
+            <p className="text-xs text-muted-foreground">Property-Wise Profit &amp; Loss Statement (Detailed — Ledger-wise)</p>
+          </div>
+          <div className="text-right text-xs">
+            <p><strong>Period:</strong> {selectedPeriodLabel}</p>
+            <p><strong>Properties:</strong> {detailedList.length}</p>
+          </div>
+        </div>
+        <div className="space-y-4">
+          {detailedList.map((m) => renderPropertyStatement(m, true))}
         </div>
       </div>
     </div>

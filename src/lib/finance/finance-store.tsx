@@ -419,6 +419,8 @@ export interface PayableInvoiceLine {
   property: string;
   description?: string;
   amount: number;
+  /** fin_cost_centers id (e.g. a company vehicle), optional. */
+  cost_center_id?: string;
 }
 
 export interface PayableInvoice {

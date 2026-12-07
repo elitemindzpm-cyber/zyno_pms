@@ -1942,7 +1942,9 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
     const amount = money2(b.amount);
     if (!invoiceNo || !date || amount <= 0) return res.status(400).json({ error: 'invoice_no, a date and an amount above zero are required' });
     const lines: any[] = Array.isArray(b.lines) && b.lines.length ? b.lines : [{ account_code: b.account_code, amount }];
-    const debitLines = lines.filter((l) => l.account_code && Number(l.amount) > 0).map((l) => ({ account_code: String(l.account_code), debit: money2(l.amount), credit: 0, description: l.description || null }));
+    const debitLines = lines.filter((l) => l.account_code && Number(l.amount) > 0).map((l) => ({ account_code: String(l.account_code), debit: money2(l.amount), credit: 0, description: l.description || null,
+      // Optional cost center (e.g. a company vehicle) per expense line, or one for the whole invoice.
+      cost_center_id: (l.cost_center_id ?? b.cost_center_id) ? String(l.cost_center_id ?? b.cost_center_id) : null }));
     const total = money2(debitLines.reduce((a, l) => a + l.debit, 0));
     if (!debitLines.length) return res.status(400).json({ error: 'The invoice needs at least one expense line with an account and amount' });
 
@@ -2324,12 +2326,24 @@ router.post('/credit-debit-notes', async (req: Request, res: Response) => {
     }
     const noteNumber = String(b.note_number || '').trim() ||
       `${noteType === 'CREDIT' ? 'CN' : 'DN'}-${date.slice(0, 4)}-${String(Date.now()).slice(-6)}`;
+    const partyType = String(b.party_type || (noteType === 'CREDIT' ? 'Tenant' : 'Vendor'));
+    let partyId: string | null = b.party_id ? String(b.party_id) : null;
+    if (!partyId && partyType.toLowerCase() !== 'vendor') {
+      if (b.linked_invoice) {
+        const invRows = await prisma.$queryRaw<any[]>`SELECT customer_id FROM fin_ar_invoices WHERE invoice_no = ${String(b.linked_invoice)} AND customer_id IS NOT NULL LIMIT 1`;
+        partyId = invRows[0]?.customer_id ? String(invRows[0].customer_id) : null;
+      }
+      if (!partyId && b.linked_agreement) {
+        const leaseRows = await prisma.$queryRaw<any[]>`SELECT customer_id FROM leases WHERE (lease_number = ${String(b.linked_agreement)} OR id = ${String(b.linked_agreement)}) AND customer_id IS NOT NULL LIMIT 1`;
+        partyId = leaseRows[0]?.customer_id ? String(leaseRows[0].customer_id) : null;
+      }
+    }
     const created = await prisma.fin_credit_debit_notes.create({
       data: {
         note_number: noteNumber,
         note_type: noteType,
-        party_type: String(b.party_type || (noteType === 'CREDIT' ? 'Tenant' : 'Vendor')),
-        party_id: b.party_id ? String(b.party_id) : null,
+        party_type: partyType,
+        party_id: partyId,
         party_name: partyName,
         linked_agreement: b.linked_agreement ? String(b.linked_agreement) : null,
         linked_invoice: b.linked_invoice ? String(b.linked_invoice) : null,
@@ -2375,10 +2389,39 @@ router.post('/credit-debit-notes/:id/action', async (req: Request, res: Response
       const controlCode = isVendor
         ? (vendorName ? (await ensureVendorLedgerTx(tx, { vendorName })).code : AP_CONTROL_CODE)
         : AR_CONTROL_CODE;
+      // The note belongs to the property/unit/lease/customer of the invoice (or lease) it adjusts, so the Property P&L,
+      // General Ledger, and Customer Statement all show it under the right dimensions.
+      let propertyId: string | null = null;
+      let unitId: string | null = null;
+      let leaseId: string | null = null;
+      let customerId: string | null = !isVendor && note.party_id ? String(note.party_id) : null;
+      if (note.linked_invoice) {
+        const r = await tx.$queryRaw<any[]>`SELECT vl.property_id, vl.unit_id, vl.lease_id, vl.customer_id
+          FROM fin_voucher_lines vl JOIN fin_vouchers v ON v.id = vl.voucher_id
+          WHERE (v.voucher_number = ${String(note.linked_invoice)} OR v.reference_no = ${String(note.linked_invoice)})
+          ORDER BY (vl.property_id IS NOT NULL) DESC LIMIT 1`;
+        if (r[0]) {
+          propertyId = r[0].property_id ?? propertyId;
+          unitId = r[0].unit_id ?? unitId;
+          leaseId = r[0].lease_id ?? leaseId;
+          if (!isVendor) customerId = r[0].customer_id ?? customerId;
+        }
+      }
+      if ((!propertyId || !unitId || !leaseId || (!isVendor && !customerId)) && note.linked_agreement) {
+        const r = await tx.$queryRaw<any[]>`SELECT id, property_id, unit_id, customer_id FROM leases
+          WHERE lease_number = ${String(note.linked_agreement)} OR id = ${String(note.linked_agreement)} LIMIT 1`;
+        if (r[0]) {
+          propertyId = propertyId ?? r[0].property_id ?? null;
+          unitId = unitId ?? r[0].unit_id ?? null;
+          leaseId = leaseId ?? r[0].id ?? null;
+          if (!isVendor) customerId = customerId ?? r[0].customer_id ?? null;
+        }
+      }
+      const dims = propertyId ? { property_id: propertyId } : {};
       // Debit Note: Vendor -> Dr AP / Cr Expense; Customer -> Dr AR / Cr Revenue. Credit Note: reverse sides.
       const lines = note.note_type === 'DEBIT'
-        ? [{ account_code: controlCode, debit: amt, credit: 0 }, { account_code: note.account_code, debit: 0, credit: amt }]
-        : [{ account_code: note.account_code, debit: amt, credit: 0 }, { account_code: controlCode, debit: 0, credit: amt }];
+        ? [{ account_code: controlCode, debit: amt, credit: 0, ...dims }, { account_code: note.account_code, debit: 0, credit: amt, ...dims }]
+        : [{ account_code: note.account_code, debit: amt, credit: 0, ...dims }, { account_code: controlCode, debit: 0, credit: amt, ...dims }];
       const posted = await postManualVoucher({
         voucher_date: dateOnly(note.note_date),
         voucher_type: 'Journal',
@@ -2386,11 +2429,33 @@ router.post('/credit-debit-notes/:id/action', async (req: Request, res: Response
         idempotency_key: `CDN_POST|${note.note_number}`,
         description: `${note.note_type === 'CREDIT' ? 'Credit' : 'Debit'} Note ${note.note_number} — ${note.party_name}`,
         lines,
+        property_id: propertyId,
+        unit_id: unitId,
+        lease_id: leaseId,
+        customer_id: customerId,
         created_by: (req as any).user?.id ?? null,
       }, tx);
       const voucherNumber = posted?.[0]?.voucher_number ?? null;
-      await tx.$executeRaw`UPDATE fin_credit_debit_notes SET status = 'POSTED', voucher_number = ${voucherNumber} WHERE id = ${id}`;
-      return { ...note, status: 'POSTED', voucher_number: voucherNumber };
+      await tx.$executeRaw`UPDATE fin_credit_debit_notes SET status = 'POSTED', voucher_number = ${voucherNumber}, party_id = COALESCE(party_id, ${customerId}) WHERE id = ${id}`;
+      // A posted Tenant Credit Note linked to an AR invoice settles (or partially settles) that invoice so ageing and
+      // receivable status reflect the credit immediately without needing a separate receipt.
+      if (note.note_type === 'CREDIT' && !isVendor && note.linked_invoice) {
+        const invRows = await tx.$queryRaw<any[]>`SELECT id, amount, paid_amount, status FROM fin_ar_invoices WHERE invoice_no = ${String(note.linked_invoice)} LIMIT 1 FOR UPDATE`;
+        if (invRows.length && String(invRows[0].status) !== 'Paid') {
+          const totalAmount = money2(invRows[0].amount);
+          const currentPaid = money2(invRows[0].paid_amount || 0);
+          const remaining = money2(totalAmount - currentPaid);
+          const applyAmt = Math.min(amt, Math.max(0, remaining));
+          if (applyAmt > 0.005) {
+            const newPaid = money2(currentPaid + applyAmt);
+            const newStatus = newPaid >= totalAmount - 0.005 ? 'Paid' : 'Partial';
+            await tx.$executeRaw`UPDATE fin_ar_invoices
+              SET paid_amount = ${newPaid}, status = ${newStatus}, receipt_voucher_number = COALESCE(receipt_voucher_number, ${voucherNumber}), updated_at = NOW(6)
+              WHERE id = ${String(invRows[0].id)}`;
+          }
+        }
+      }
+      return { ...note, status: 'POSTED', voucher_number: voucherNumber, party_id: note.party_id ?? customerId };
     });
     res.json({ data: updated });
   } catch (e: any) { fail(res, 'credit-debit-notes:action', e, 'Failed to process credit/debit note'); }

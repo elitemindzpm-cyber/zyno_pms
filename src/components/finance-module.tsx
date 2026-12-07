@@ -74,7 +74,7 @@ import { BulkInvoiceDialog } from "@/components/finance/bulk-invoice-dialog";
 import { CustomerStatementSubModule } from "@/components/finance/customer-statement-submodule";
 import { RevenueRecognitionModal } from "@/components/leasing/revenue-recognition-modal";
 import { InvoiceViewDialog } from "@/components/finance/invoice-view-dialog";
-import { PropertyWiseProfitAndLossSubModule } from "@/components/finance/property-wise-pnl";
+import { PropertyWiseProfitAndLossSubModule, PropertyWiseDetailedPnlSubModule } from "@/components/finance/property-wise-pnl";
 import { UnbilledUnitsReportSubModule } from "@/components/finance/unbilled-units-report";
 import { ArApAgingReportSubModule } from "@/components/finance/ar-ap-aging-report";
 import { VendorStatementSubModule } from "@/components/finance/vendor-statement-submodule";
@@ -192,6 +192,7 @@ const FINANCE_NAV = [
       { key: "pdc_maturity_report", label: "PDC Maturity & Bounce Forecast", icon: FileCheck },
       // Hidden for the management presentation (vacancy loss needs per-unit base rent; utility recharge and deposit/snagging figures were misleading). Re-add the three entries to show them again.
       { key: "property_pnl", label: "Property wise Profit and Loss", icon: Building2 },
+      { key: "property_pnl_detailed", label: "Property Wise P&L (Detailed)", icon: Building2 },
       { key: "vehicle_expense_report", label: "Vehicle-Wise Expense Report", icon: Layers },
       { key: "revenue_generation", label: "Revenue Generation", icon: TrendingUp },
       { key: "trial_balance_simple", label: "Trial Balance (Simple)", icon: Scale },
@@ -317,6 +318,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "trial_balance": return <TrialBalanceFullSubModule />;
     case "profit_and_loss": return <ProfitAndLossSubModule />;
     case "property_pnl": return <PropertyWiseProfitAndLossSubModule />;
+    case "property_pnl_detailed": return <PropertyWiseDetailedPnlSubModule />;
     case "vehicle_expense_report": return <VehicleExpenseReportSubModule />;
     case "balance_sheet": return <BalanceSheetSubModule />;
     case "general_ledger": return <GeneralLedgerReportSubModule />;
@@ -730,7 +732,7 @@ function CostCenterSubModule() {
 
   const filteredData = data.filter((row: any) => {
     if (filterType === "ALL") return true;
-    const rowType = row.type || (COMPANY_VEHICLE_COST_CENTERS.some(v => v.code === String(row.code)) ? "Vehicle" : "Property");
+    const rowType = row.type || (row.manager === "Fleet & Transport" || COMPANY_VEHICLE_COST_CENTERS.some(v => v.code === String(row.code)) ? "Vehicle" : "Property");
     return rowType === filterType;
   });
 
@@ -4296,6 +4298,16 @@ function PayableInvoiceSubModule() {
   const { states: apEntryStates, reload: reloadApEntryStates } = useEntryStates();
   const [apEntryDialog, setApEntryDialog] = useState<{ key: string; mode: "view" | "edit" } | null>(null);
   const apStateFor = (invoiceNo: string) => (apEntryStates[`AP:${invoiceNo}`] === "DRAFT" ? "DRAFT" : "POSTED") as "DRAFT" | "POSTED";
+  // AP register search: invoice no, vendor, property, PO/GRN, GL account, dates, amount, status.
+  const [apSearch, setApSearch] = useState("");
+  const matchesApSearch = (row: any) => {
+    const q = apSearch.trim().toLowerCase();
+    if (!q) return true;
+    const hay = Object.values(row || {}).filter(x => x != null && typeof x !== "object").map(String)
+      .concat([apStateFor(row.invoice_no), formatDateDDMMYYYY(row.date), Number(row.amount || 0).toLocaleString()])
+      .join(" ").toLowerCase();
+    return q.split(/\s+/).every(t => hay.includes(t));
+  };
   async function printApEntry(invoiceNo: string) {
     try {
       const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(`AP:${invoiceNo}`)}`);
@@ -4515,7 +4527,13 @@ function PayableInvoiceSubModule() {
     property: string;
     description: string;
     amount: string;
+    /** fin_cost_centers id (e.g. a company vehicle), optional. */
+    costCenter?: string;
   };
+  const [apCostCenters, setApCostCenters] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    FinCostCentersApi.fetchAll().then((rows: any[]) => setApCostCenters((rows || []).map(r => ({ id: String(r.id), name: String(r.name) })))).catch(() => setApCostCenters([]));
+  }, []);
 
   const [expenseLines, setExpenseLines] = useState<ApExpenseLine[]>([
     {
@@ -4568,6 +4586,7 @@ function PayableInvoiceSubModule() {
       property: l.property || "Al Ameen Real Estate Head Office",
       description: l.description || `Invoice from ${form.vendor}`,
       amount: parseFloat(l.amount) || 0,
+      ...(l.costCenter ? { cost_center_id: l.costCenter } : {}),
     }));
 
     const primaryLine = formattedLines[0];
@@ -4783,6 +4802,11 @@ function PayableInvoiceSubModule() {
               <CreditCard className="h-4 w-4" /> Pay selected ({selectedPay.length})
             </Button>
           )}
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input value={apSearch} onChange={e => setApSearch(e.target.value)} placeholder="Search invoice, vendor, property, GL, amount…" className="h-9 w-72 pl-8 text-xs" />
+          </div>
+          {apSearch.trim() && <Badge variant="outline">{allInvoices.filter(matchesApSearch).length} of {allInvoices.length}</Badge>}
           <Button size="sm" onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> Create AP Invoice</Button>
         </div>
       </div>
@@ -4808,7 +4832,7 @@ function PayableInvoiceSubModule() {
             {allInvoices.length === 0 && (
               <TableRow><TableCell colSpan={11} className="text-center py-8 text-muted-foreground text-xs">No Accounts Payable invoices found.</TableCell></TableRow>
             )}
-            {allInvoices.map((row) => (
+            {allInvoices.filter(matchesApSearch).map((row) => (
               <TableRow key={row.invoice_no} className="hover:bg-muted/30 text-xs">
                 <TableCell>
                   {row.status !== "Paid" && (
@@ -5080,6 +5104,24 @@ function PayableInvoiceSubModule() {
                               ))}
                             </SelectContent>
                           </Select>
+                          {apCostCenters.length > 0 && (
+                            <Select
+                              value={line.costCenter || "none"}
+                              onValueChange={val =>
+                                setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l)))
+                              }
+                            >
+                              <SelectTrigger className="h-8 text-xs w-full mt-1">
+                                <SelectValue placeholder="Cost center / vehicle" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none" className="text-xs">No cost center</SelectItem>
+                                {apCostCenters.map(cc => (
+                                  <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
                         </td>
                         <td className="py-2 px-2">
                           <Input
@@ -5400,6 +5442,16 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   const { states: entryStates, reload: reloadEntryStates } = useEntryStates();
   const [entryDialog, setEntryDialog] = useState<{ key: string; mode: "view" | "edit" } | null>(null);
   const entryStateFor = (key: string) => (entryStates[key] === "DRAFT" ? "DRAFT" : "POSTED") as "DRAFT" | "POSTED";
+  // Register search: voucher number, date, name, property, accounts, method, amount, status.
+  const [registerSearch, setRegisterSearch] = useState("");
+  const matchesRegisterSearch = (v: any) => {
+    const q = registerSearch.trim().toLowerCase();
+    if (!q) return true;
+    const no = String(v.voucher_no || v.receiptNo || v.id || "");
+    const hay = [no, v.date, v.period, v.name, v.property_name, v.method, v.debit, v.credit, v.status, entryStateFor(no),
+      String(v.amount ?? ""), Number(v.amount || 0).toLocaleString()].join(" ").toLowerCase();
+    return q.split(/\s+/).every(t => hay.includes(t));
+  };
   async function printJournalEntry(key: string) {
     try {
       const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(key)}`);
@@ -5519,7 +5571,14 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     property: string;
     amount: string;
     description: string;
+    /** fin_cost_centers id (e.g. a company vehicle), optional. */
+    costCenter?: string;
   };
+  // Cost centers (company vehicles etc.) a journal line can be charged to.
+  const [jvCostCenters, setJvCostCenters] = useState<{ id: string; code: string; name: string }[]>([]);
+  useEffect(() => {
+    FinCostCentersApi.fetchAll().then((rows: any[]) => setJvCostCenters((rows || []).map(r => ({ id: String(r.id), code: String(r.code), name: String(r.name) })))).catch(() => setJvCostCenters([]));
+  }, []);
 
   const [journalLines, setJournalLines] = useState<JournalLine[]>([
     { id: "1", type: "DR", account: "", property: propertiesList[0] || "All / Corporate", amount: "0", description: "" },
@@ -5712,6 +5771,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             credit: l.type === "CR" ? parseFloat(l.amount) || 0 : 0,
             description: linePropName && !baseDesc.includes(`[${linePropName}]`) ? `${baseDesc} [${linePropName}]` : baseDesc,
             property_id: linePropUuids[idx] || headerPropUuid,
+            ...(l.costCenter ? { cost_center_id: l.costCenter } : {}),
           };
         });
 
@@ -5918,7 +5978,11 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           <p className="text-xs text-muted-foreground">Transactions and double-entry postings for {type.toLowerCase()} operations.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline">{filtered.length} Vouchers</Badge>
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input value={registerSearch} onChange={e => setRegisterSearch(e.target.value)} placeholder="Search number, name, property, account, amount…" className="h-9 w-72 pl-8 text-xs" />
+          </div>
+          <Badge variant="outline">{registerSearch.trim() ? `${filtered.filter(matchesRegisterSearch).length} of ${filtered.length}` : filtered.length} Vouchers</Badge>
           <Button size="sm" onClick={() => {
             setForm(f => ({ ...f, voucher_no: "", chequeNo: "" }));
             setOpen(true);
@@ -5945,7 +6009,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...filtered].sort((a, b) => new Date((b as any).date || b.period || "2026-08-18").getTime() - new Date((a as any).date || a.period || "2026-08-18").getTime()).map((v) => (
+            {[...filtered].filter(matchesRegisterSearch).sort((a, b) => new Date((b as any).date || b.period || "2026-08-18").getTime() - new Date((a as any).date || a.period || "2026-08-18").getTime()).map((v) => (
               <TableRow key={v.id} className="hover:bg-muted/30 text-xs">
                 <TableCell className="font-mono text-muted-foreground">{(() => {
                   const raw = (v as any).date || v.period || "2026-08-18";
@@ -6226,6 +6290,24 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                                 ))}
                               </SelectContent>
                             </Select>
+                            {jvCostCenters.length > 0 && (
+                              <Select
+                                value={line.costCenter || "none"}
+                                onValueChange={(val) => {
+                                  setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l));
+                                }}
+                              >
+                                <SelectTrigger className="h-8 text-xs w-full mt-1">
+                                  <SelectValue placeholder="Cost center / vehicle" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="none" className="text-xs">No cost center</SelectItem>
+                                  {jvCostCenters.map(cc => (
+                                    <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            )}
                           </td>
                           <td className="py-2 px-2">
                             <Input
@@ -12396,6 +12478,7 @@ function DebitNoteSubModule() {
       });
       const updatedNote = mapDbToDebitNote(res.data);
       setNotes(prev => prev.map(n => n.id === dn.id ? updatedNote : n));
+      window.dispatchEvent(new Event("finance_vouchers_updated"));
       toast.success(`${dn.dn_number} posted to GL.`);
     } catch (e: any) {
       toast.error(e.message || "Failed to post Debit Note to GL");
@@ -12842,6 +12925,7 @@ function CreditNoteSubModule() {
       });
       const updatedNote = mapDbToCreditNote(res.data);
       setNotes(prev => prev.map(n => n.id === cn.id ? updatedNote : n));
+      window.dispatchEvent(new Event("finance_vouchers_updated"));
       toast.success(`${cn.cn_number} posted to GL.`);
     } catch (e: any) {
       toast.error(e.message || "Failed to post Credit Note to GL");
