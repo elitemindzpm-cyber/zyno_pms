@@ -1082,6 +1082,8 @@ export async function postPdcDepositToBank(
     voucher_type: 'Receipt',
     voucher_date: (postingDate && /^\d{4}-\d{2}-\d{2}/.test(postingDate)) ? postingDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
+    // One bank deposit entry per cheque, whatever date it is saved with (see postPdcClear).
+    idempotency_key: `PDC-DEPOSIT|${tenantId}|${unitId}|${chequeNumber}|${amount}`,
     description: `PDC Deposited to ${bankAccount?.name || 'Bank'} – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,
     property_id: propertyId,
@@ -1118,6 +1120,9 @@ export async function postPdcClear(
     voucher_type: 'Journal',
     voucher_date: (postingDate && /^\d{4}-\d{2}-\d{2}/.test(postingDate)) ? postingDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
+    // One clearing entry per cheque: the key leaves out the date, so clearing the same cheque again (double click,
+    // a second save with another date) is recognised by the server as a repeat and not posted twice.
+    idempotency_key: `PDC-CLEAR|${tenantId}|${unitId}|${chequeNumber}|${amount}`,
     description: `PDC Cleared – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,
     property_id: propertyId,
