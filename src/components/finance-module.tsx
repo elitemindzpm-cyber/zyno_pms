@@ -5403,7 +5403,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   async function printJournalEntry(key: string) {
     try {
       const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(key)}`);
-      if (res?.data) printEntry(res.data, "Journal Voucher");
+      if (res?.data) printEntry(res.data, type === "Payment Voucher" ? "Payment Voucher" : "Journal Voucher");
     } catch (e: any) { toast.error(e?.message || "Could not load the voucher to print"); }
   }
   async function toggleJournalState(key: string, to: "DRAFT" | "POSTED") {
@@ -5664,8 +5664,10 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         window.dispatchEvent(new Event("finance_vouchers_updated"));
         window.dispatchEvent(new Event("ap_invoices_updated"));
         window.dispatchEvent(new Event("pms_vendor_invoices_updated"));
+        // A new Payment Voucher is saved as a DRAFT (in the ledger, editable) until posted from the register.
+        try { await setEntryState(String(d.voucher_number), "DRAFT"); } catch { /* state can be set from the register */ }
         toast.success(
-          `Payment Voucher ${d.voucher_number} posted (Dr ${d.vendor_gl_code} / Cr ${bankGlCode}).${d.closed_all ? " Vendor balance settled to 0 — all open GRNs closed!" : ` Remaining payable: QAR ${d.remaining_ledger_balance.toLocaleString()}`}`
+          `Payment Voucher ${d.voucher_number} saved as Draft (Dr ${d.vendor_gl_code} / Cr ${bankGlCode}).${d.closed_all ? " Vendor balance settled to 0 — all open GRNs closed!" : ` Remaining payable: QAR ${d.remaining_ledger_balance.toLocaleString()}`}`
         );
         setOpen(false);
         setSelectedAllocs({});
@@ -5894,7 +5896,13 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         tenant_name: selectedReceiptLease?.tenantName,
       }, { skipDbPersist: hasRealDbPost });
 
-      toast.success(`${type} ${persistedVoucherNo} posted. Receipt ${result.receipt_number} generated.`);
+      if (type === "Payment Voucher" && hasRealDbPost) {
+        try { await setEntryState(persistedVoucherNo, "DRAFT"); } catch { /* state can be set from the register */ }
+        void reloadEntryStates();
+      }
+      toast.success(type === "Payment Voucher"
+        ? `Payment Voucher ${persistedVoucherNo} saved as Draft. Post it from the register to lock it.`
+        : `${type} ${persistedVoucherNo} posted. Receipt ${result.receipt_number} generated.`);
       setOpen(false);
     } catch (error: any) {
       console.error(error);
@@ -5953,7 +5961,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                 <TableCell className="font-mono text-emerald-600 text-xs max-w-[200px] truncate" title={v.credit}>{v.credit}</TableCell>
                 <TableCell className="text-right font-mono font-bold">{Number(v.amount).toLocaleString()}</TableCell>
                 <TableCell>
-                  {type === "Journal Voucher" ? (
+                  {type === "Journal Voucher" || type === "Payment Voucher" ? (
                     <EntryStateBadge state={entryStateFor(String((v as any).voucher_no || v.receiptNo || v.id))} />
                   ) : (
                   <Badge
@@ -5965,7 +5973,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                   )}
                 </TableCell>
                 <TableCell className="text-right">
-                  {type === "Journal Voucher" ? (() => {
+                  {type === "Journal Voucher" || type === "Payment Voucher" ? (() => {
                     const key = String((v as any).voucher_no || v.receiptNo || v.id);
                     const st = entryStateFor(key);
                     return (
@@ -6004,11 +6012,11 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         </Table>
       </div>
 
-      {type === "Journal Voucher" && (
+      {(type === "Journal Voucher" || type === "Payment Voucher") && (
         <EntryVoucherDialog
           entryKey={entryDialog?.key || null}
           mode={entryDialog?.mode || "view"}
-          title="Journal Voucher"
+          title={type}
           onClose={() => setEntryDialog(null)}
           onSaved={() => void reloadEntryStates()}
         />
