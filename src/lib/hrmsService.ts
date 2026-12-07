@@ -223,6 +223,13 @@ export function calculateEmployeeLeaveEntitlement(
 const HRMS_EMP_LEAVE_META_KEY = 'hrms_employee_leave_meta_v1';
 const HRMS_LEAVE_APPS_LOCAL_KEY = 'hrms_leave_applications_local_v1';
 const HRMS_PAYROLL_CYCLES_LOCAL_KEY = 'hrms_payroll_cycles_local_v1';
+
+/** Payroll cycle dates as YYYY-MM-DD (the API can return DATE columns as full ISO timestamps). */
+function normalizeCycleDates<T extends { start_date?: any; end_date?: any }>(c: T): T {
+  if (!c) return c;
+  const ymd = (v: any) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : v);
+  return { ...c, start_date: ymd(c.start_date), end_date: ymd(c.end_date) };
+}
 const HRMS_PAYSLIPS_LOCAL_KEY = 'hrms_payslips_local_v1';
 const HRMS_PAYROLL_OVERRIDES_LOCAL_KEY = 'hrms_payroll_overrides_local_v1';
 
@@ -640,8 +647,8 @@ export const HrmsApi = {
    * then paid leave, then unpaid absence) so payroll's day counting picks them up.
    */
   async saveMonthlyAttendance(
-    startDate: string,
-    endDate: string,
+    startDateIn: string,
+    endDateIn: string,
     rows: {
       employee_id: string;
       absent: number;
@@ -652,6 +659,8 @@ export const HrmsApi = {
       absentDates?: string[];
     }[]
   ) {
+    const startDate = String(startDateIn || '').slice(0, 10);
+    const endDate = String(endDateIn || '').slice(0, 10);
     const days: string[] = [];
     for (let d = new Date(`${startDate}T00:00:00Z`); d <= new Date(`${endDate}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
       days.push(d.toISOString().split('T')[0]);
@@ -1010,7 +1019,7 @@ export const HrmsApi = {
 
   // Payroll
   async getPayrollCycles(): Promise<HrmsPayrollCycle[]> {
-    const localCycles = readLocalJson<HrmsPayrollCycle[]>(HRMS_PAYROLL_CYCLES_LOCAL_KEY, []);
+    const localCycles = readLocalJson<HrmsPayrollCycle[]>(HRMS_PAYROLL_CYCLES_LOCAL_KEY, []).map(normalizeCycleDates);
     try {
       const { data, error } = await db
         .from('hrms_payroll_cycles')
@@ -1018,9 +1027,11 @@ export const HrmsApi = {
         .order('cycle_year', { ascending: false })
         .order('cycle_month', { ascending: false });
       if (!error && data) {
+        // The API returns DATE columns as full timestamps ("2026-10-01T00:00:00.000Z"); the payroll screens and the
+        // attendance queries work on YYYY-MM-DD, so normalise them here.
         const merged = data.map((c: any) => {
           const loc = localCycles.find(l => l.id === c.id);
-          return loc ? { ...c, ...loc } : c;
+          return normalizeCycleDates(loc ? { ...c, ...loc } : c);
         });
         const dbIds = new Set(merged.map((c: any) => c.id));
         const onlyLocal = localCycles.filter(l => !dbIds.has(l.id));
@@ -1090,7 +1101,7 @@ export const HrmsApi = {
           .select('*')
           .eq('id', cycleId)
           .maybeSingle();
-        cycle = dbCycle;
+        cycle = dbCycle ? normalizeCycleDates(dbCycle) : dbCycle;
       }
       if (cycle && isPayrollCycleLocked(cycle.status)) {
         return { error: `Payroll cycle is ${cycle.status} and locked; it can no longer be recalculated.`, count: 0 };

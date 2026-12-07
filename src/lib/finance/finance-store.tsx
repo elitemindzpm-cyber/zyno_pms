@@ -2329,7 +2329,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return;
     }
     void invoiceAction("/api/accounting/ap-invoices", inv).then((r) => {
-      if (r) toast.success(`AP Invoice ${inv.invoice_no} created and posted!`);
+      if (r) toast.success(`AP Invoice ${inv.invoice_no} saved as Draft. Post it from the register to lock it.`);
     });
   }
 

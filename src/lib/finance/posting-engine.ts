@@ -1007,6 +1007,7 @@ export async function postPdcCollection(
   unitCode?: string,
   pdcType: PdcType = 'RENT_PDC',
   leaseId?: string | number,
+  transactionDate?: string,
 ): Promise<PostingResult> {
 
   const { debit: drAcct, credit: crAcct } = await resolveAccountingAccounts({
@@ -1021,7 +1022,7 @@ export async function postPdcCollection(
 
   return postVoucher({
     voucher_type: 'Receipt',
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: (transactionDate && /^\d{4}-\d{2}-\d{2}/.test(transactionDate)) ? transactionDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
     description: `PDC Received – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,

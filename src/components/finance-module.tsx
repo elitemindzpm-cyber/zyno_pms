@@ -47,6 +47,7 @@ import {
   resolvePropertyUuid,
 } from "@/lib/finance/finance-reconciliation";
 import { request as apiRequest } from "@/lib/api-client";
+import { EntryVoucherDialog, EntryStateBadge, useEntryStates, setEntryState, printEntry } from "@/components/finance/entry-voucher-dialog";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { useAppData } from "@/lib/app-data-context";
 import { PdcManagement } from "./finance/pdc-management";
@@ -4284,6 +4285,22 @@ function PayableInvoiceSubModule() {
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentReceipt | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [selectedInvoiceForView, setSelectedInvoiceForView] = useState<any | null>(null);
+  // Draft / Posted workflow: a new payable invoice is a Draft (in the ledger, editable) until it is posted (locked).
+  const { states: apEntryStates, reload: reloadApEntryStates } = useEntryStates();
+  const [apEntryDialog, setApEntryDialog] = useState<{ key: string; mode: "view" | "edit" } | null>(null);
+  const apStateFor = (invoiceNo: string) => (apEntryStates[`AP:${invoiceNo}`] === "DRAFT" ? "DRAFT" : "POSTED") as "DRAFT" | "POSTED";
+  async function printApEntry(invoiceNo: string) {
+    try {
+      const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(`AP:${invoiceNo}`)}`);
+      if (res?.data) printEntry(res.data, "Payable Invoice");
+    } catch (e: any) { toast.error(e?.message || "Could not load the invoice to print"); }
+  }
+  async function toggleApState(invoiceNo: string, to: "DRAFT" | "POSTED") {
+    try {
+      await setEntryState(`AP:${invoiceNo}`, to);
+      toast.success(to === "POSTED" ? `Invoice ${invoiceNo} posted and locked` : `Invoice ${invoiceNo} returned to Draft (editable)`);
+    } catch (e: any) { toast.error(e?.message || "Could not change the status"); }
+  }
 
   const propertiesList = useMemo(() => {
     const set = new Set<string>();
@@ -4333,9 +4350,34 @@ function PayableInvoiceSubModule() {
     };
   }, [loadInvoices]);
 
+  // Expense ledgers come from the live chart of accounts (every active expenditure ledger, plus asset ledgers such as
+  // prepayments / fixed assets), so the list matches Chart of Accounts exactly.
   useEffect(() => {
-    const refreshCoa = () => setExpenseAccountOptions(getAvailableExpenseGlAccounts());
-    window.addEventListener("fin_custom_coa_updated", refreshCoa);
+    let alive = true;
+    const loadCoa = () => apiRequest("/api/accounting/coa").then((res: any) => {
+      const rows: any[] = res?.data || [];
+      const opts = rows
+        .filter((a) => {
+          const code = String(a.account_code || "");
+          const t = String(a.account_type || "").toLowerCase();
+          if (code.length <= 5) return false; // group headings are not postable
+          if (t.startsWith("expen")) return true;
+          return t === "assets" && code.length === 8 && !/^(12000|12100|124|129)/.test(code);
+        })
+        .sort((a, b) => {
+          const ea = String(a.account_type).toLowerCase().startsWith("expen") ? 0 : 1;
+          const eb = String(b.account_type).toLowerCase().startsWith("expen") ? 0 : 1;
+          return ea - eb || String(a.account_code).localeCompare(String(b.account_code));
+        })
+        .map((a) => `${a.account_code} - ${a.account_name}`);
+      if (alive && opts.length) setExpenseAccountOptions(opts);
+    }).catch(() => { /* keep the built-in list */ });
+    void loadCoa();
+    window.addEventListener("fin_custom_coa_updated", loadCoa);
+    return () => { alive = false; window.removeEventListener("fin_custom_coa_updated", loadCoa); };
+  }, []);
+
+  useEffect(() => {
     const defaultFinVendors: FinVendor[] = DEFAULT_VENDORS.map((dv, idx) => ({
       id: dv.id,
       code: `VND-00${idx + 1}`,
@@ -4378,7 +4420,7 @@ function PayableInvoiceSubModule() {
       .catch(() => {
         setSupplierMaster(defaultFinVendors);
       });
-    return () => window.removeEventListener("fin_custom_coa_updated", refreshCoa);
+    return undefined;
   }, []);
 
   // Merge Store AP invoices and Procurement AP invoices
@@ -4793,8 +4835,9 @@ function PayableInvoiceSubModule() {
                 </TableCell>
                 <TableCell>
                   <Badge variant={row.status === "Paid" ? "default" : "secondary"} className={row.status === "Paid" ? "bg-emerald-600 text-[10px]" : "text-amber-600 border-amber-500/40 text-[10px]"}>
-                    {row.status === "Paid" ? "Paid & Settled" : "Unpaid / Draft"}
+                    {row.status === "Paid" ? "Paid & Settled" : "Unpaid"}
                   </Badge>
+                  <div className="mt-1"><EntryStateBadge state={apStateFor(row.invoice_no)} /></div>
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1.5">
@@ -4806,6 +4849,22 @@ function PayableInvoiceSubModule() {
                     >
                       <Eye className="h-3 w-3" /> View Proforma
                     </Button>
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1" title="View voucher" onClick={() => setApEntryDialog({ key: `AP:${row.invoice_no}`, mode: "view" })}>
+                      <FileText className="h-3 w-3" /> Voucher
+                    </Button>
+                    {apStateFor(row.invoice_no) === "DRAFT" && row.status !== "Paid" && (
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1" title="Edit" onClick={() => setApEntryDialog({ key: `AP:${row.invoice_no}`, mode: "edit" })}>
+                        <Pencil className="h-3 w-3" /> Edit
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" title="Print" onClick={() => void printApEntry(row.invoice_no)}>
+                      <Printer className="h-3 w-3" />
+                    </Button>
+                    {apStateFor(row.invoice_no) === "DRAFT" ? (
+                      <Button size="sm" className="h-7 px-2 text-xs bg-emerald-700 hover:bg-emerald-800" onClick={() => void toggleApState(row.invoice_no, "POSTED")}>Post</Button>
+                    ) : (
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs text-amber-700 border-amber-500/50" onClick={() => void toggleApState(row.invoice_no, "DRAFT")}>To Draft</Button>
+                    )}
                     {row.status !== "Paid" ? (
                       <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs" onClick={() => openPayModal(row)}>
                         <CreditCard className="h-3 w-3" /> Settle / Pay
@@ -4822,6 +4881,14 @@ function PayableInvoiceSubModule() {
           </TableBody>
         </Table>
       </div>
+
+      <EntryVoucherDialog
+        entryKey={apEntryDialog?.key || null}
+        mode={apEntryDialog?.mode || "view"}
+        title="Payable Invoice"
+        onClose={() => setApEntryDialog(null)}
+        onSaved={() => { void reloadApEntryStates(); void loadInvoices(); }}
+      />
 
       {/* Modal: Create AP Invoice */}
       <Dialog open={open} onOpenChange={setOpen}>
@@ -5321,9 +5388,26 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   const [selectedAllocs, setSelectedAllocs] = useState<Record<string, { checked: boolean; amount: string }>>({});
   const [unallocatedPayAmount, setUnallocatedPayAmount] = useState<string>("");
   const [paymentBankGl, setPaymentBankGl] = useState<string>("12000001 - Bank");
+  // Draft / Posted workflow (Journal Vouchers): View / Edit / Print dialog and per-voucher state.
+  const { states: entryStates, reload: reloadEntryStates } = useEntryStates();
+  const [entryDialog, setEntryDialog] = useState<{ key: string; mode: "view" | "edit" } | null>(null);
+  const entryStateFor = (key: string) => (entryStates[key] === "DRAFT" ? "DRAFT" : "POSTED") as "DRAFT" | "POSTED";
+  async function printJournalEntry(key: string) {
+    try {
+      const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(key)}`);
+      if (res?.data) printEntry(res.data, "Journal Voucher");
+    } catch (e: any) { toast.error(e?.message || "Could not load the voucher to print"); }
+  }
+  async function toggleJournalState(key: string, to: "DRAFT" | "POSTED") {
+    try {
+      await setEntryState(key, to);
+      toast.success(to === "POSTED" ? `${key} posted and locked` : `${key} returned to Draft (editable)`);
+    } catch (e: any) { toast.error(e?.message || "Could not change the status"); }
+  }
 
   const [form, setForm] = useState({
-    voucher_no: `VCH-${type.slice(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
+    // Blank = the next continuous number (PV-/JV-/RV-YYYY-NNNNNN) is allocated by the server on save.
+    voucher_no: "",
     date: new Date().toISOString().split("T")[0],
     name: "",
     property: "",
@@ -5332,6 +5416,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     credit: "",
     amount: "",
     method: type === "Payment Voucher" ? "Bank Transfer" : type === "Receipt Voucher" ? "Bank Transfer" : "Batch",
+    chequeNo: "",
+    chequeDate: new Date().toISOString().split("T")[0],
   });
 
   useEffect(() => {
@@ -5471,14 +5557,12 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     return mergedVouchers.filter(v => {
       if (type.includes("Journal")) return isManualJournalVoucher(v);
       if (type.includes("Payment")) {
-        return (
-          (v as any).voucher_type === "Payment Voucher" ||
-          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("VCH-PAY-") ||
-          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("PV-") ||
-          v.name.includes("Payment") ||
-          v.name.includes("Refund") ||
-          v.debit.includes("Payable")
-        );
+        // Payment vouchers only. Journals (VCH-JOU / JV numbers, voucher type Journal) belong to the Journal register
+        // even when their narration says "Payment".
+        const no = String(v.receiptNo || (v as any).voucher_no || "").toUpperCase();
+        const vt = String((v as any).voucher_type || "");
+        if (no.startsWith("VCH-JOU-") || no.startsWith("JV-") || /journal/i.test(vt)) return false;
+        return vt === "Payment Voucher" || vt === "Payment" || no.startsWith("VCH-PAY-") || no.startsWith("PV-");
       }
       if (type.includes("Receipt")) {
         return (
@@ -5500,6 +5584,17 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   async function handleAdd() {
     if (submitLockRef.current) return;
     const accountCode = (label: string) => label.trim().split(/\s+/)[0];
+    // Continuous numbering: when no number was typed, take the next one in the server sequence for this voucher type.
+    if (!form.voucher_no.trim()) {
+      try {
+        const kind = type === "Payment Voucher" ? "Payment" : type === "Receipt Voucher" ? "Receipt" : "Journal";
+        const r: any = await apiRequest("/api/accounting/next-voucher-number", { method: "POST", body: JSON.stringify({ type: kind, date: form.date }) });
+        form.voucher_no = String(r?.data?.voucher_number || "");
+      } catch (e: any) {
+        toast.error(e?.message || "Could not allocate a voucher number");
+        return;
+      }
+    }
 
     if (type === "Payment Voucher" && paymentMode === "supplier") {
       if (!selectedVendorKey) {
@@ -5527,6 +5622,10 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         toast.error("Enter a positive payment amount or select at least one GRN / invoice to pay.");
         return;
       }
+      if (form.method === "Cheque" && !form.chequeNo.trim()) {
+        toast.error("Enter the cheque number.");
+        return;
+      }
 
       const bankGlCode = form.method === "Cash" && !paymentBankGl.startsWith("12100")
         ? "12100001"
@@ -5542,6 +5641,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             vendor_name: vendor?.name ?? vendorLedgerInfo.vendor_gl_name,
             payment_date: form.date,
             payment_method: form.method,
+            cheque_number: form.method === "Cheque" ? form.chequeNo.trim() : undefined,
+            cheque_date: form.method === "Cheque" ? form.chequeDate : undefined,
             bank_gl_code: bankGlCode,
             reference_no: form.voucher_no,
             idempotency_key: form.voucher_no,
@@ -5667,7 +5768,11 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           })),
         }, { skipDbPersist: hasRealDbPost });
 
-        toast.success(`Journal Voucher ${persistedVoucherNo} posted successfully!`);
+        // A new Journal Voucher is saved as a DRAFT: it is in the ledger (financials) and stays editable until posted.
+        if (hasRealDbPost) {
+          try { await setEntryState(persistedVoucherNo, "DRAFT"); } catch { /* state can be set from the register */ }
+        }
+        toast.success(`Journal Voucher ${persistedVoucherNo} saved as Draft. Post it from the register to lock it.`);
         setOpen(false);
       } catch (error: any) {
         console.error(error);
@@ -5743,6 +5848,11 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
       });
       const hasRealDbPost = Boolean(result.voucher_id && result.voucher_id !== "00000000-0000-0000-0000-000000000002");
       const persistedVoucherNo = hasRealDbPost && result.voucher_number ? result.voucher_number : form.voucher_no;
+      if (form.method === "Cheque" && form.chequeNo.trim()) {
+        try {
+          await apiRequest("/api/accounting/voucher-cheque", { method: "POST", body: JSON.stringify({ voucher_number: persistedVoucherNo, cheque_number: form.chequeNo.trim(), cheque_date: form.chequeDate }) });
+        } catch (e: any) { toast.error(e?.message || "Voucher posted, but the cheque number could not be saved"); }
+      }
 
       setSharedVouchers(prev => [{
         id: result.voucher_id,
@@ -5794,7 +5904,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         <div className="flex items-center gap-2">
           <Badge variant="outline">{filtered.length} Vouchers</Badge>
           <Button size="sm" onClick={() => {
-            setForm(f => ({ ...f, voucher_no: `VCH-${type.slice(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}` }));
+            setForm(f => ({ ...f, voucher_no: "", chequeNo: "" }));
             setOpen(true);
           }} className="gap-2">
             <Plus className="h-4 w-4" /> Create {type}
@@ -5835,15 +5945,36 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                 <TableCell className="font-mono text-emerald-600 text-xs max-w-[200px] truncate" title={v.credit}>{v.credit}</TableCell>
                 <TableCell className="text-right font-mono font-bold">{Number(v.amount).toLocaleString()}</TableCell>
                 <TableCell>
+                  {type === "Journal Voucher" ? (
+                    <EntryStateBadge state={entryStateFor(String((v as any).voucher_no || v.receiptNo || v.id))} />
+                  ) : (
                   <Badge
                     variant={(v.status as string) === "posted" || (v.status as string) === "Posted" ? "default" : "secondary"}
                     className="text-[10px] capitalize"
                   >
                     {v.status || "Posted"}
                   </Badge>
+                  )}
                 </TableCell>
                 <TableCell className="text-right">
-                  {(v.status as string) === "draft" || (v.status as string) === "Draft" || (v.status as string) === "pending" || (v.status as string) === "Pending" ? (
+                  {type === "Journal Voucher" ? (() => {
+                    const key = String((v as any).voucher_no || v.receiptNo || v.id);
+                    const st = entryStateFor(key);
+                    return (
+                      <div className="flex justify-end gap-1">
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="View" onClick={() => setEntryDialog({ key, mode: "view" })}><Eye className="h-3 w-3" /> View</Button>
+                        {st === "DRAFT" && (
+                          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Edit" onClick={() => setEntryDialog({ key, mode: "edit" })}><Pencil className="h-3 w-3" /> Edit</Button>
+                        )}
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Print" onClick={() => void printJournalEntry(key)}><Printer className="h-3 w-3" /></Button>
+                        {st === "DRAFT" ? (
+                          <Button size="sm" className="h-7 px-2 text-[11px] bg-emerald-700 hover:bg-emerald-800" onClick={() => void toggleJournalState(key, "POSTED")}>Post</Button>
+                        ) : (
+                          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] text-amber-700 border-amber-500/50" onClick={() => void toggleJournalState(key, "DRAFT")}>To Draft</Button>
+                        )}
+                      </div>
+                    );
+                  })() : (v.status as string) === "draft" || (v.status as string) === "Draft" || (v.status as string) === "pending" || (v.status as string) === "Pending" ? (
                     <Button
                       size="sm"
                       variant="default"
@@ -5864,6 +5995,16 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           </TableBody>
         </Table>
       </div>
+
+      {type === "Journal Voucher" && (
+        <EntryVoucherDialog
+          entryKey={entryDialog?.key || null}
+          mode={entryDialog?.mode || "view"}
+          title="Journal Voucher"
+          onClose={() => setEntryDialog(null)}
+          onSaved={() => void reloadEntryStates()}
+        />
+      )}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className={type === "Journal Voucher" ? "sm:max-w-5xl w-[95vw] max-h-[90vh] overflow-y-auto" : type === "Payment Voucher" ? "sm:max-w-4xl w-[95vw] max-h-[90vh] overflow-y-auto" : "max-w-md"}>
@@ -5909,7 +6050,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
               </div>
               <div>
                 <Label className="text-[11px] font-semibold">Voucher / Reference # *</Label>
-                <Input className="h-8 text-xs font-mono font-bold bg-background" value={form.voucher_no} onChange={e => setForm({ ...form, voucher_no: e.target.value })} />
+                <Input className="h-8 text-xs font-mono font-bold bg-background" placeholder="Auto: next number on save" value={form.voucher_no} onChange={e => setForm({ ...form, voucher_no: e.target.value })} />
               </div>
               <div>
                 <Label className="text-[11px] font-semibold flex items-center gap-1">
@@ -6207,6 +6348,18 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       onValueChange={setPaymentBankGl}
                     />
                   </div>
+                  {form.method === "Cheque" && (
+                    <>
+                      <div>
+                        <Label className="text-[11px] font-semibold">Cheque Number *</Label>
+                        <Input className="h-8 text-xs font-mono bg-background" value={form.chequeNo} onChange={e => setForm(f => ({ ...f, chequeNo: e.target.value }))} placeholder="e.g. 971020" />
+                      </div>
+                      <div>
+                        <Label className="text-[11px] font-semibold">Cheque Date</Label>
+                        <Input type="date" className="h-8 text-xs bg-background" value={form.chequeDate} onChange={e => setForm(f => ({ ...f, chequeDate: e.target.value }))} />
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {selectedVendorKey && (
@@ -6389,6 +6542,18 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       </SelectContent>
                     </Select>
                   </div>
+                  {form.method === "Cheque" && (
+                    <>
+                      <div>
+                        <Label className="text-[11px] font-semibold">Cheque Number *</Label>
+                        <Input className="h-8 text-xs font-mono bg-background" value={form.chequeNo} onChange={e => setForm(f => ({ ...f, chequeNo: e.target.value }))} placeholder="e.g. 971020" />
+                      </div>
+                      <div>
+                        <Label className="text-[11px] font-semibold">Cheque Date</Label>
+                        <Input type="date" className="h-8 text-xs bg-background" value={form.chequeDate} onChange={e => setForm(f => ({ ...f, chequeDate: e.target.value }))} />
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Live GL / COA Impact Preview */}
@@ -7835,108 +8000,209 @@ function BankClearanceSubModule() {
 }
 
 function BankReconciliationSubModule() {
+  // Banks come from the chart of accounts (12000xxx). The GL book balance and every bank line (with its cheque number)
+  // are read from the ledger; lines are ticked as cleared when they appear on the bank statement.
+  type RecLine = { line_id: string; date: string; voucher_number: string; voucher_type: string; description: string; cheque_number: string; cheque_date: string; reference_no: string; debit: number; credit: number; cleared_date: string | null };
   const { bankReconciliations, addBankReconciliation } = useFinanceStore();
-  const [open, setOpen] = useState(false);
-  const [data, setData] = useState([]);
+  const today = new Date().toISOString().split("T")[0];
+  const [banks, setBanks] = useState<Array<{ code: string; name: string }>>([]);
+  const [bankCode, setBankCode] = useState("");
+  const [asOf, setAsOf] = useState(today);
+  const [statementBalance, setStatementBalance] = useState("");
+  const [bookBalance, setBookBalance] = useState(0);
+  const [lines, setLines] = useState<RecLine[]>([]);
+  const [cleared, setCleared] = useState<Record<string, string | null>>({});
+  const [search, setSearch] = useState("");
+  const [showCleared, setShowCleared] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const [form, setForm] = useState({
-    account_number: "",
-    statement_date: new Date().toISOString().split("T")[0],
-    entry_date: new Date().toISOString().split("T")[0],
-    book_balance: "",
-    statement_balance: "",
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ as_of: asOf });
+      if (bankCode) qs.set("bank_code", bankCode);
+      const res: any = await apiRequest(`/api/accounting/bank-rec/workbench?${qs.toString()}`);
+      const d = res?.data || {};
+      setBanks(d.banks || []);
+      setBookBalance(Number(d.book_balance) || 0);
+      setLines(d.lines || []);
+      const c: Record<string, string | null> = {};
+      (d.lines || []).forEach((l: RecLine) => { c[l.line_id] = l.cleared_date; });
+      setCleared(c);
+    } catch (e: any) {
+      toast.error(e?.message || "Could not load the bank reconciliation");
+    } finally {
+      setLoading(false);
+    }
+  }, [bankCode, asOf]);
+  useEffect(() => { void load(); }, [load]);
+
+  // A line counts as cleared for this statement when it was ticked on or before the statement date.
+  const isCleared = (id: string) => { const d = cleared[id]; return Boolean(d && d <= asOf); };
+  const unclearedReceipts = lines.filter((l) => l.debit > 0 && !isCleared(l.line_id)).reduce((s, l) => s + l.debit, 0);
+  const unpresentedPayments = lines.filter((l) => l.credit > 0 && !isCleared(l.line_id)).reduce((s, l) => s + l.credit, 0);
+  const expectedBank = bookBalance - unclearedReceipts + unpresentedPayments;
+  const stmt = parseFloat(statementBalance) || 0;
+  const diff = Math.round((stmt - expectedBank) * 100) / 100;
+  const fmt = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const visible = lines.filter((l) => {
+    if (!showCleared && isCleared(l.line_id)) return false;
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return [l.voucher_number, l.cheque_number, l.description, l.reference_no].some((x) => String(x || "").toLowerCase().includes(q));
   });
 
-  const combinedReconciliations = [...bankReconciliations, ...data];
-  const bBal = parseFloat(form.book_balance) || 0;
-  const sBal = parseFloat(form.statement_balance) || 0;
-  const diff = bBal - sBal;
+  async function saveCleared() {
+    if (!bankCode) return;
+    setSaving(true);
+    try {
+      const items = lines.filter((l) => (cleared[l.line_id] || null) !== (l.cleared_date || null)).map((l) => ({ line_id: l.line_id, cleared_date: cleared[l.line_id] || null }));
+      if (items.length) await apiRequest("/api/accounting/bank-rec/clear", { method: "POST", body: JSON.stringify({ bank_code: bankCode, items }) });
+      toast.success(`Saved ${items.length} cleared item change(s)`);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not save cleared items");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  function handleAdd() {
+  async function complete() {
+    if (!bankCode) { toast.error("Select a bank account"); return; }
+    if (statementBalance === "") { toast.error("Enter the bank statement balance"); return; }
+    await saveCleared();
     addBankReconciliation({
-      account_number: form.account_number,
-      statement_date: form.statement_date,
-      book_balance: bBal,
-      statement_balance: sBal,
+      account_number: `${bankCode} - ${banks.find((b) => b.code === bankCode)?.name || ""}`,
+      statement_date: asOf,
+      book_balance: bookBalance,
+      statement_balance: stmt,
       difference: diff,
-      status: diff === 0 ? "Reconciled" : "Discrepancy"
-    });
-    setOpen(false);
+      status: Math.abs(diff) < 0.01 ? "Reconciled" : "Discrepancy",
+    } as any);
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <div>
-          <h3 className="text-sm font-semibold">Bank Reconciliation Workbench</h3>
-          <p className="text-xs text-muted-foreground">Match bank statement closing balance against General Ledger cash/bank balance.</p>
-        </div>
-        <Button size="sm" onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> New Reconciliation</Button>
+      <div>
+        <h3 className="text-sm font-semibold">Bank Reconciliation Workbench</h3>
+        <p className="text-xs text-muted-foreground">Tick the ledger lines (with cheque numbers) that appear on the bank statement, then compare with the statement balance.</p>
       </div>
 
+      <Card className="p-4 space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="sm:col-span-2">
+            <Label className="text-[11px]">Bank Account</Label>
+            <Select value={bankCode} onValueChange={setBankCode}>
+              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={banks.length ? "Select bank account…" : "Loading bank accounts…"} /></SelectTrigger>
+              <SelectContent>
+                {banks.length === 0 && <SelectItem value="none" disabled>No bank accounts in the chart of accounts (12000xxx)</SelectItem>}
+                {banks.map((b) => <SelectItem key={b.code} value={b.code}>{b.code} - {b.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-[11px]">Statement Date</Label>
+            <Input type="date" className="h-8 text-xs" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+          </div>
+          <div>
+            <Label className="text-[11px]">Bank Statement Balance (QAR)</Label>
+            <Input type="number" className="h-8 text-xs font-mono" value={statementBalance} onChange={(e) => setStatementBalance(e.target.value)} />
+          </div>
+        </div>
+
+        {bankCode && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="rounded border p-2"><div className="text-muted-foreground">GL Book Balance</div><div className="font-mono font-bold">{fmt(bookBalance)}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Less: Uncleared Receipts</div><div className="font-mono font-bold">{fmt(unclearedReceipts)}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Add: Unpresented Cheques / Payments</div><div className="font-mono font-bold">{fmt(unpresentedPayments)}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Expected Bank Balance</div><div className="font-mono font-bold">{fmt(expectedBank)}</div></div>
+            <div className={`rounded border p-2 ${Math.abs(diff) < 0.01 ? "bg-emerald-50 border-emerald-300" : "bg-rose-50 border-rose-300"}`}>
+              <div className="text-muted-foreground">Difference (Statement − Expected)</div>
+              <div className={`font-mono font-bold ${Math.abs(diff) < 0.01 ? "text-emerald-700" : "text-rose-700"}`}>{fmt(diff)}</div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {bankCode && (
+        <Card className="p-0 overflow-hidden">
+          <div className="flex flex-wrap items-center gap-2 p-3 border-b text-xs">
+            <Input className="h-8 text-xs w-64" placeholder="Search cheque #, voucher #, description…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={showCleared} onChange={(e) => setShowCleared(e.target.checked)} /> Show cleared</label>
+            <div className="ml-auto flex gap-2">
+              <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => void saveCleared()}>Save Cleared Items</Button>
+              <Button size="sm" className="h-8 text-xs" disabled={saving} onClick={() => void complete()}>Complete Reconciliation</Button>
+            </div>
+          </div>
+          <div className="max-h-[480px] overflow-y-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/50 text-xs">
+                  <TableHead className="w-16">Cleared</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Voucher #</TableHead>
+                  <TableHead>Cheque #</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead className="text-right">Receipt (Dr)</TableHead>
+                  <TableHead className="text-right">Payment (Cr)</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading && <TableRow><TableCell colSpan={7} className="text-center text-xs py-6 text-muted-foreground">Loading…</TableCell></TableRow>}
+                {!loading && visible.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-xs py-6 text-muted-foreground">No uncleared lines up to the statement date.</TableCell></TableRow>}
+                {visible.map((l) => (
+                  <TableRow key={l.line_id} className="text-xs">
+                    <TableCell>
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark ${l.voucher_number} cleared`}
+                        checked={isCleared(l.line_id)}
+                        onChange={(e) => setCleared((c) => ({ ...c, [l.line_id]: e.target.checked ? asOf : null }))}
+                      />
+                    </TableCell>
+                    <TableCell className="font-mono">{l.date}</TableCell>
+                    <TableCell className="font-mono">{l.voucher_number}</TableCell>
+                    <TableCell className="font-mono font-semibold">{l.cheque_number || "—"}{l.cheque_date ? <div className="text-[10px] text-muted-foreground">{l.cheque_date}</div> : null}</TableCell>
+                    <TableCell className="max-w-[320px] truncate" title={l.description}>{l.description}</TableCell>
+                    <TableCell className="text-right font-mono">{l.debit ? fmt(l.debit) : ""}</TableCell>
+                    <TableCell className="text-right font-mono">{l.credit ? fmt(l.credit) : ""}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </Card>
+      )}
+
       <div className="border rounded-lg overflow-hidden bg-card">
+        <div className="px-3 py-2 text-xs font-semibold border-b">Completed Reconciliations</div>
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/50 text-xs">
-              <TableHead className="font-bold">Entry Date</TableHead>
-              <TableHead className="font-bold">Account #</TableHead>
-              <TableHead className="font-bold">Statement Date</TableHead>
-              <TableHead className="text-right font-bold">GL Book Balance (QAR)</TableHead>
-              <TableHead className="text-right font-bold">Bank Statement Balance (QAR)</TableHead>
-              <TableHead className="text-right font-bold">Difference</TableHead>
-              <TableHead className="font-bold">Status</TableHead>
+              <TableHead>Account</TableHead>
+              <TableHead>Statement Date</TableHead>
+              <TableHead className="text-right">GL Book Balance</TableHead>
+              <TableHead className="text-right">Statement Balance</TableHead>
+              <TableHead className="text-right">Difference</TableHead>
+              <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...combinedReconciliations].sort((a, b) => new Date(b.statement_date || "").getTime() - new Date(a.statement_date || "").getTime()).map(r => (
-              <TableRow key={r.id} className="hover:bg-muted/30 text-xs">
-                <TableCell className="font-mono text-muted-foreground">{(r as any).entry_date || r.statement_date}</TableCell>
-                <TableCell className="font-mono font-bold text-primary">{r.account_number}</TableCell>
+            {[...bankReconciliations].sort((a, b) => String(b.statement_date || "").localeCompare(String(a.statement_date || ""))).map((r) => (
+              <TableRow key={r.id} className="text-xs">
+                <TableCell className="font-mono">{r.account_number}</TableCell>
                 <TableCell>{r.statement_date}</TableCell>
-                <TableCell className="text-right font-mono font-semibold">{r.book_balance.toLocaleString()}</TableCell>
-                <TableCell className="text-right font-mono font-semibold">{r.statement_balance.toLocaleString()}</TableCell>
-                <TableCell className="text-right font-mono font-bold text-emerald-600">{(r.book_balance - r.statement_balance).toLocaleString()} QAR</TableCell>
-                <TableCell><Badge variant="default" className="text-[10px]">{r.status}</Badge></TableCell>
+                <TableCell className="text-right font-mono">{Number(r.book_balance).toLocaleString()}</TableCell>
+                <TableCell className="text-right font-mono">{Number(r.statement_balance).toLocaleString()}</TableCell>
+                <TableCell className="text-right font-mono">{Number(r.difference ?? 0).toLocaleString()}</TableCell>
+                <TableCell><Badge variant="outline" className="text-[10px]">{r.status}</Badge></TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>New Bank Reconciliation</DialogTitle></DialogHeader>
-          <div className="space-y-3 py-2 text-xs">
-            <div>
-              <Label>Bank Account</Label>
-              <Select value={form.account_number} onValueChange={v => setForm({ ...form, account_number: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none" disabled>No bank accounts registered</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>Entry Date</Label><Input type="date" value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })} /></div>
-              <div><Label>Statement Date</Label><Input type="date" value={form.statement_date} onChange={e => setForm({ ...form, statement_date: e.target.value })} /></div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>GL Book Balance (QAR)</Label><Input type="number" value={form.book_balance} onChange={e => setForm({ ...form, book_balance: e.target.value })} /></div>
-              <div><Label>Bank Statement Balance</Label><Input type="number" value={form.statement_balance} onChange={e => setForm({ ...form, statement_balance: e.target.value })} /></div>
-            </div>
-            <div className="p-2.5 rounded bg-muted/40 border flex justify-between">
-              <span>Reconciliation Difference:</span>
-              <span className={`font-mono font-bold ${diff === 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                {diff === 0 ? "0 QAR (Balanced)" : `${diff.toLocaleString()} QAR`}
-              </span>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd}>Complete Reconciliation</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
@@ -9873,7 +10139,7 @@ function RevenueGenerationSubModule() {
 function ProfitAndLossSubModule() {
   // The statement is computed by the backend from posted voucher lines.
   const [selectedPeriod, setSelectedPeriod] = useState<string>("all");
-  const emptyPl = { rentalRevenue: 0, otherRevenue: 0, totalRevenue: 0, maintenanceExpense: 0, payrollExpense: 0, utilitiesExpense: 0, cleaningExpense: 0, rentToLandlordExpense: 0, otherExpense: 0, totalExpenses: 0, netProfit: 0 };
+  const emptyPl = { rentalRevenue: 0, otherRevenue: 0, totalRevenue: 0, maintenanceExpense: 0, payrollExpense: 0, utilitiesExpense: 0, cleaningExpense: 0, rentToLandlordExpense: 0, otherExpense: 0, totalExpenses: 0, netProfit: 0, ledgers: [] as Array<{ code: string; name: string; section: string; amount: number }> };
   const [pl, setPl] = useState<typeof emptyPl>(emptyPl);
   const [periodMonths, setPeriodMonths] = useState<string[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -9900,24 +10166,22 @@ function ProfitAndLossSubModule() {
   const refreshFinanceData = () => { void loadPl(); };
   const periodOptions = periodMonths;
 
+  const incomeLedgers = (pl.ledgers || []).filter((l) => l.section === "Revenue");
+  const expenseLedgers = (pl.ledgers || []).filter((l) => l.section === "Expenses");
+  const fmtAmt = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   const exportPnLToCSV = () => {
-    const rows = [
-      ["Profit and Loss Statement (Vertical Format)", selectedPeriod === "all" ? "All Periods (Consolidated)" : selectedPeriod],
+    const rows: Array<Array<string>> = [
+      ["Profit and Loss Statement (Detailed, Ledger-wise)", selectedPeriod === "all" ? "All Periods (Consolidated)" : selectedPeriod],
       [],
-      ["Category / GL Account", "Section", "Amount (QAR)"],
-      ["Residential & Commercial Tenancy Leases (41100)", "Operating Revenue", pl.rentalRevenue.toFixed(2)],
-      ["Service, Parking & Utility Recovery Charges", "Operating Revenue", pl.otherRevenue.toFixed(2)],
-      ["TOTAL OPERATING REVENUE", "Revenue Subtotal", pl.totalRevenue.toFixed(2)],
+      ["Ledger Code", "Ledger Name", "Section", "Amount (QAR)"],
+      ...incomeLedgers.map((l) => [l.code, l.name, "Income", l.amount.toFixed(2)]),
+      ["", "TOTAL INCOME (A)", "Income", pl.totalRevenue.toFixed(2)],
       [],
-      ["Repairs, CMEP & Property Maintenance (51004)", "Operating Expenses", pl.maintenanceExpense.toFixed(2)],
-      ["Staff Salaries & Site Operations (51101)", "Operating Expenses", pl.payrollExpense.toFixed(2)],
-      ["Electricity & Water — Kahramaa (51003)", "Operating Expenses", pl.utilitiesExpense.toFixed(2)],
-      ["Cleaning & Sanitation Services (51004007)", "Operating Expenses", pl.cleaningExpense.toFixed(2)],
-      ["Rent to Landlord (51005)", "Operating Expenses", (pl.rentToLandlordExpense || 0).toFixed(2)],
-      ["Other Operating Expenses", "Operating Expenses", (pl.otherExpense || 0).toFixed(2)],
-      ["TOTAL OPERATING EXPENSES", "Expense Subtotal", (-pl.totalExpenses).toFixed(2)],
+      ...expenseLedgers.map((l) => [l.code, l.name, "Expenses", l.amount.toFixed(2)]),
+      ["", "TOTAL EXPENSES (B)", "Expenses", pl.totalExpenses.toFixed(2)],
       [],
-      [pl.netProfit >= 0 ? "NET OPERATING PROFIT" : "NET OPERATING LOSS", "Net Result", pl.netProfit.toFixed(2)],
+      ["", pl.netProfit >= 0 ? "NET PROFIT (A - B)" : "NET LOSS (A - B)", "Net Result", pl.netProfit.toFixed(2)],
     ];
     const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -9934,7 +10198,7 @@ function ProfitAndLossSubModule() {
     <div className="space-y-4">
       <div className="flex justify-between items-center gap-3 flex-wrap">
         <div>
-          <h3 className="text-sm font-semibold">Profit and Loss Statement (P&amp;L — Vertical Statement Format)</h3>
+          <h3 className="text-sm font-semibold">Profit and Loss Statement (Detailed — Ledger-wise)</h3>
           {plError && <p className="text-xs text-red-600">{plError}</p>}
           <p className="text-xs text-muted-foreground">
             {selectedPeriod === "all" ? "Consolidated vertical financial performance across all periods" : `Performance report for month: ${selectedPeriod === "2026-10" ? "Oct-26 (October 2026)" : selectedPeriod}`}
@@ -9990,14 +10254,14 @@ function ProfitAndLossSubModule() {
               I. Gross Rental &amp; Property Operating Revenue
             </div>
             <div className="divide-y border rounded-lg bg-background">
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Residential &amp; Commercial Tenancy Leases (41100)</span>
-                <span className="font-mono font-medium">QAR {pl.rentalRevenue.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Service, Parking &amp; Utility Recovery Charges</span>
-                <span className="font-mono font-medium">QAR {pl.otherRevenue.toLocaleString()}</span>
-              </div>
+              {incomeLedgers.length === 0 ? (
+                <div className="px-4 py-2.5 italic text-muted-foreground">No income postings in this period</div>
+              ) : incomeLedgers.map((l) => (
+                <div key={l.code} className="flex justify-between items-center px-4 py-2">
+                  <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
+                  <span className="font-mono font-medium">{l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}</span>
+                </div>
+              ))}
               <div className="flex justify-between items-center px-4 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/20 font-bold text-sm">
                 <span>Total Operating Revenue (A)</span>
                 <span className="text-emerald-600 font-mono text-base">QAR {pl.totalRevenue?.toLocaleString() ?? '0'}</span>
@@ -10011,30 +10275,14 @@ function ProfitAndLossSubModule() {
               II. Less: Operating, Maintenance &amp; Administrative Expenses
             </div>
             <div className="divide-y border rounded-lg bg-background">
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Repairs, CMEP &amp; Property Maintenance (51004)</span>
-                <span className="font-mono font-medium">QAR {pl.maintenanceExpense.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Staff Salaries &amp; Site Operations (51101)</span>
-                <span className="font-mono font-medium">QAR {pl.payrollExpense.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Electricity &amp; Water — Kahramaa (51003)</span>
-                <span className="font-mono font-medium">QAR {pl.utilitiesExpense.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Cleaning &amp; Sanitation Services (51004007)</span>
-                <span className="font-mono font-medium">QAR {pl.cleaningExpense.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Rent to Landlord (51005)</span>
-                <span className="font-mono font-medium">QAR {(pl.rentToLandlordExpense || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2.5">
-                <span>Other Operating Expenses</span>
-                <span className="font-mono font-medium">QAR {(pl.otherExpense || 0).toLocaleString()}</span>
-              </div>
+              {expenseLedgers.length === 0 ? (
+                <div className="px-4 py-2.5 italic text-muted-foreground">No expense postings in this period</div>
+              ) : expenseLedgers.map((l) => (
+                <div key={l.code} className="flex justify-between items-center px-4 py-2">
+                  <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
+                  <span className="font-mono font-medium">{l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}</span>
+                </div>
+              ))}
               <div className="flex justify-between items-center px-4 py-2.5 bg-rose-50/60 dark:bg-rose-950/20 font-bold text-sm text-rose-600">
                 <span>Total Operating Expenses (B)</span>
                 <span className="font-mono text-base">(QAR {pl.totalExpenses.toLocaleString()})</span>

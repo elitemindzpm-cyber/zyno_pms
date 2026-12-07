@@ -513,6 +513,8 @@ export function PdcManagement() {
 
   const [addPdcOpen, setAddPdcOpen] = useState(false);
   const [addPdcLoading, setAddPdcLoading] = useState(false);
+  // Ledger date of the PDC Received entries posted when cheques are registered (defaults to today).
+  const [pdcTransactionDate, setPdcTransactionDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [collectionType, setCollectionType] = useState<
     "PDC" | "Direct Bank Transfer" | "Direct Security Deposit Transfer" | "Direct Kahramaa Deposit Transfer" | "Other Amount"
   >("PDC");
@@ -2294,6 +2296,7 @@ export function PdcManagement() {
             bank_name: bankLabel,
             unitCode: unit,
             lease_id: validLeaseUuid || String(selectedLeaseId || ""),
+            transaction_date: pdcTransactionDate,
             strict: true,
           });
         } catch (e: any) {
@@ -3090,6 +3093,13 @@ export function PdcManagement() {
                   <SelectItem value="Other Amount">Other Amount / Service Fee (Cash Desk)</SelectItem>
                 </SelectContent>
               </Select>
+              {collectionType === "PDC" && (
+                <div className="mt-2 flex items-center gap-2">
+                  <Label className="text-[11px] font-semibold whitespace-nowrap">Transaction Date</Label>
+                  <Input type="date" value={pdcTransactionDate} onChange={(e) => setPdcTransactionDate(e.target.value)} className="h-8 w-44 text-xs bg-background" />
+                  <span className="text-[10px] text-muted-foreground">Date the cheques are booked in the ledger (Dr PDC In Hand / Cr Customer PDC Liability)</span>
+                </div>
+              )}
             </div>
 
             {/* Lease Selector & Details */}

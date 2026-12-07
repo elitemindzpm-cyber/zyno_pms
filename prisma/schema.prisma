@@ -1084,6 +1084,9 @@ model fin_vouchers {
   reviewed_by                                                                   String?                @db.VarChar(36)
   reviewed_at                                                                   DateTime?              @db.DateTime(6)
   rejection_reason                                                              String?                @db.Text
+  entry_state         String?   @db.VarChar(10)
+  cheque_number       String?   @db.VarChar(64)
+  cheque_date         DateTime? @db.Date
   fin_accounting_events_fin_accounting_events_voucher_idTofin_vouchers          fin_accounting_events? @relation("fin_accounting_events_voucher_idTofin_vouchers")
   fin_voucher_lines                                                             fin_voucher_lines[]
   fin_accounting_events_fin_vouchers_accounting_event_idTofin_accounting_events fin_accounting_events? @relation("fin_vouchers_accounting_event_idTofin_accounting_events", fields: [accounting_event_id], references: [id], onDelete: NoAction, onUpdate: Restrict, map: "fk_fin_vouchers_accounting_event")

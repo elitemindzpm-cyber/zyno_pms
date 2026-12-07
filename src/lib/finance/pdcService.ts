@@ -416,6 +416,8 @@ export async function receivePdc(payload: {
   unitCode?:      string;
   lease_id?:      string | number;
   original_pdc_id?: number;
+  /** Ledger date for the PDC Received voucher (YYYY-MM-DD). Defaults to today. */
+  transaction_date?: string;
   /** Whether this PDC is for rent or a deposit. Defaults to 'RENT_PDC'. */
   pdcType?:       PdcType;
   /** When true, a failed register insert or GL posting throws instead of only logging a warning. */
@@ -546,6 +548,7 @@ export async function receivePdc(payload: {
       payload.unitCode,
       (payload as any).pdcType || 'RENT',
       payload.lease_id,
+      payload.transaction_date,
     );
   } catch (err: any) {
     if (payload.strict) throw err;

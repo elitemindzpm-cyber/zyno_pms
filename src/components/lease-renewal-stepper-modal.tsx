@@ -117,6 +117,8 @@ export interface RenewalSubmitData {
   pdcBatchFile?: string;
   vaultLocation: string;
   custodyOfficer: string;
+  /** Ledger date for the PDC Received entries of these cheques (YYYY-MM-DD). */
+  transactionDate?: string;
   // Notes
   notes: string;
 }
@@ -250,6 +252,7 @@ export function LeaseRenewalStepperModal({
   const [pdcCheques, setPdcCheques] = useState<PdcChequeItem[]>([]);
   const [custodyOfficer, setCustodyOfficer] = useState<string>("Finance Cashier & Safe Custodian");
   const [vaultLocation, setVaultLocation] = useState<string>("Main Vault - Safe #02 (Leasing Section)");
+  const [transactionDate, setTransactionDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
 
   // Load registered banks from fin_banks so renewals use the exact bank names from Banking -> Bank Master.
   useEffect(() => {
@@ -566,6 +569,7 @@ export function LeaseRenewalStepperModal({
         pdcBatchFile: noPdcApprovalRequested ? undefined : pdcBatchFile,
         vaultLocation: vaultLocation,
         custodyOfficer: custodyOfficer,
+        transactionDate: transactionDate,
         notes: noPdcApprovalRequested || pdcCheques.length === 0 ? `[RENEWED WITHOUT PDCS - add cheques later from PDC Management${noPdcReason.trim() ? `: ${noPdcReason}` : ""}]
 ${renewalNotes}` : renewalNotes,
       };
@@ -1588,6 +1592,15 @@ ${renewalNotes}` : renewalNotes,
                     value={custodyOfficer}
                     onChange={(e) => setCustodyOfficer(e.target.value)}
                     className="h-7 text-xs"
+                  />
+                </div>
+                <div className="space-y-1 col-span-2">
+                  <Label className="text-[11px] font-semibold text-muted-foreground">Transaction Date (ledger date of the PDC Received entries)</Label>
+                  <Input
+                    type="date"
+                    value={transactionDate}
+                    onChange={(e) => setTransactionDate(e.target.value)}
+                    className="h-7 text-xs w-48"
                   />
                 </div>
               </div>

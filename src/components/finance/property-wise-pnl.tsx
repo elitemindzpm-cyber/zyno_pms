@@ -40,6 +40,8 @@ interface PropertyPnlMetrics {
   totalExpenses: number;
   netProfit: number;
   profitMargin: number;
+  /** Every income / expense ledger with postings for this property in the period. */
+  ledgers: PnlLedgerLine[];
   tenancySchedules: Array<{
     unit: string;
     tenant: string;
@@ -53,6 +55,52 @@ interface PropertyPnlMetrics {
     isInvoiced: boolean;
     reason: string;
   }>;
+}
+
+type PnlLedgerLine = { code: string; name: string; section: "Revenue" | "Expenses"; amount: number };
+
+/** Ledger-wise detail: every income and expense ledger that has postings, with section totals and the net result. */
+export function PnlLedgerDetail({ ledgers, compact = false }: { ledgers: PnlLedgerLine[]; compact?: boolean }) {
+  const income = ledgers.filter((l) => l.section === "Revenue").sort((a, b) => a.code.localeCompare(b.code));
+  const expenses = ledgers.filter((l) => l.section === "Expenses").sort((a, b) => a.code.localeCompare(b.code));
+  const totalIncome = income.reduce((s, l) => s + l.amount, 0);
+  const totalExpenses = expenses.reduce((s, l) => s + l.amount, 0);
+  const net = totalIncome - totalExpenses;
+  const fmt = (n: number) => (n < 0 ? `(${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const pad = compact ? "px-2 py-1" : "px-3 py-1.5";
+  const block = (title: string, rows: PnlLedgerLine[], total: number, tone: string) => (
+    <>
+      <tr className={`${tone} font-bold uppercase text-[10px] tracking-wider`}><td colSpan={3} className={pad}>{title}</td></tr>
+      {rows.length === 0 ? (
+        <tr><td colSpan={3} className={`${pad} italic text-muted-foreground`}>No postings</td></tr>
+      ) : rows.map((l) => (
+        <tr key={`${title}-${l.code}`} className="border-b border-border/50">
+          <td className={`${pad} font-mono text-muted-foreground w-28`}>{l.code}</td>
+          <td className={pad}>{l.name}</td>
+          <td className={`${pad} text-right font-mono`}>{fmt(l.amount)}</td>
+        </tr>
+      ))}
+      <tr className="font-bold border-b"><td className={pad}></td><td className={pad}>Total {title}</td><td className={`${pad} text-right font-mono`}>{fmt(total)}</td></tr>
+    </>
+  );
+  return (
+    <table className="w-full text-xs border rounded">
+      <thead>
+        <tr className="bg-muted text-muted-foreground text-[11px]">
+          <th className={`${pad} text-left`}>Ledger Code</th>
+          <th className={`${pad} text-left`}>Ledger Name</th>
+          <th className={`${pad} text-right`}>Amount (QAR)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {block("Income", income, totalIncome, "bg-emerald-500/10 text-emerald-700")}
+        {block("Expenses", expenses, totalExpenses, "bg-rose-500/10 text-rose-700")}
+        <tr className={`font-bold ${net >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+          <td className={pad}></td><td className={pad}>Net {net >= 0 ? "Profit" : "Loss"} (Income − Expenses)</td><td className={`${pad} text-right font-mono`}>{fmt(net)}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
 }
 
 const MONTH_NAMES = [
@@ -302,6 +350,7 @@ export function PropertyWiseProfitAndLossSubModule() {
       let cleaningExpense = 0;
       let rentToLandlordExpense = 0;
       let otherExpense = 0;
+      const ledgerMap = new Map<string, PnlLedgerLine>();
 
       allLedgerTransactions.forEach((tx) => {
         // Match by property name (Corporate Office / Head Office captures Head Office, Vehicle Cost Centers & Unassigned GL entries so TB and Property-Wise P&L reconcile 100%)
@@ -311,6 +360,15 @@ export function PropertyWiseProfitAndLossSubModule() {
         // Date period filtering
         if (selectedPeriod !== "all" && tx.date) {
           if (!tx.date.startsWith(selectedPeriod)) return;
+        }
+
+        if (tx.account_type === "Revenue" || tx.account_type === "Expenses") {
+          const section = tx.account_type as "Revenue" | "Expenses";
+          const amt = section === "Revenue" ? (tx.credit || 0) - (tx.debit || 0) : (tx.debit || 0) - (tx.credit || 0);
+          const key = String(tx.account_code || "");
+          const cur = ledgerMap.get(key) || { code: key, name: String((tx as any).account_name || key), section, amount: 0 };
+          cur.amount += amt;
+          ledgerMap.set(key, cur);
         }
 
         if (tx.account_type === "Revenue") {
@@ -368,6 +426,7 @@ export function PropertyWiseProfitAndLossSubModule() {
         totalExpenses,
         netProfit,
         profitMargin,
+        ledgers: Array.from(ledgerMap.values()).filter((l) => Math.abs(l.amount) >= 0.005),
         tenancySchedules,
       };
     });
@@ -495,6 +554,15 @@ export function PropertyWiseProfitAndLossSubModule() {
         `${portfolioSummary.margin.toFixed(1)}%`
       ]
     ];
+
+    // Ledger-wise detail per property
+    rows.push([], ["DETAILED LEDGER-WISE P&L"]);
+    filteredMetricsList.filter(m => m.ledgers.length > 0).forEach(m => {
+      rows.push([], [`"${m.property}"`], ["Section", "Ledger Code", "Ledger Name", "Amount (QAR)"]);
+      [...m.ledgers].sort((a, b) => (a.section === b.section ? a.code.localeCompare(b.code) : a.section === "Revenue" ? -1 : 1))
+        .forEach(l => rows.push([l.section === "Revenue" ? "Income" : "Expense", l.code, `"${l.name.replace(/"/g, '""')}"`, l.amount.toFixed(2)]));
+      rows.push(["", "", "Net Profit / (Loss)", m.netProfit.toFixed(2)]);
+    });
 
     const csvContent = rows.map(r => r.join(",")).join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -838,6 +906,22 @@ export function PropertyWiseProfitAndLossSubModule() {
       </Card>
 
       {/* ── PROPERTY DRILL-DOWN MODAL / PANEL ── */}
+      {/* Detailed ledger-wise P&L for every property shown */}
+      <Card className="p-4 shadow-sm space-y-4">
+        <div>
+          <h4 className="text-sm font-bold">Detailed Property P&amp;L — Ledger-wise</h4>
+          <p className="text-xs text-muted-foreground">Every income and expense ledger with postings in the period, by property.</p>
+        </div>
+        {filteredMetricsList.filter((m) => m.ledgers.length > 0).length === 0 ? (
+          <p className="text-xs italic text-muted-foreground">No income or expense postings in this period.</p>
+        ) : filteredMetricsList.filter((m) => m.ledgers.length > 0).map((m) => (
+          <div key={`detail-${m.property}`} className="space-y-1.5">
+            <div className="text-xs font-bold text-primary">{m.property}</div>
+            <PnlLedgerDetail ledgers={m.ledgers} />
+          </div>
+        ))}
+      </Card>
+
       {activePropertyData && (
         <Dialog open={Boolean(activePropertyData)} onOpenChange={() => setActiveDrillDownProperty(null)}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-0 rounded-xl">
@@ -953,6 +1037,12 @@ export function PropertyWiseProfitAndLossSubModule() {
                     </TableBody>
                   </Table>
                 </div>
+              </div>
+
+              {/* Ledger-wise detail */}
+              <div className="p-4 rounded-lg border bg-muted/20 space-y-2">
+                <h4 className="font-bold text-xs text-foreground">Detailed P&amp;L — Income &amp; Expense Ledgers</h4>
+                <PnlLedgerDetail ledgers={activePropertyData.ledgers} />
               </div>
 
               {/* Expense Breakdown Card */}
@@ -1095,6 +1185,16 @@ export function PropertyWiseProfitAndLossSubModule() {
             </tr>
           </tbody>
         </table>
+
+        <div className="space-y-3 pt-4">
+          <h3 className="text-sm font-bold">Detailed Property P&amp;L — Ledger-wise</h3>
+          {filteredMetricsList.filter((m) => m.ledgers.length > 0).map((m) => (
+            <div key={`print-detail-${m.property}`} className="space-y-1" style={{ breakInside: "avoid" }}>
+              <div className="text-xs font-bold">{m.property}</div>
+              <PnlLedgerDetail ledgers={m.ledgers} compact />
+            </div>
+          ))}
+        </div>
 
         <div className="flex justify-between items-end pt-6 text-xs border-t">
           <div>

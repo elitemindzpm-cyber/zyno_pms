@@ -222,7 +222,9 @@ export async function insertDeposit(row: Record<string, any>) {
 
 /** Creates a lease, its PDCs and its unit status in one transaction. */
 export async function createLease(input: Record<string, any>) {
-  const { pdc_schedule, pdcs, previous_lease_number, ...raw } = input || {};
+  const { pdc_schedule, pdcs, previous_lease_number, transaction_date, ...raw } = input || {};
+  // The date the cheques are booked in the ledger (Dr PDC In Hand / Cr Customer PDC Liability). Defaults to today.
+  const txnDate = /^\d{4}-\d{2}-\d{2}$/.test(String(transaction_date || '').slice(0, 10)) ? String(transaction_date).slice(0, 10) : '';
   const body = normaliseDates({ ...raw });
   const start = body.commencement_date ? new Date(body.commencement_date) : null;
   const end = body.expiry_date ? new Date(body.expiry_date) : null;
@@ -346,7 +348,7 @@ export async function createLease(input: Record<string, any>) {
 
   // Post GL recognition entries (Dr 12900001 PDC In Hand / Cr 21400[unit SL]) for newly recorded
   // non-placeholder In Hand cheques so renewals and new leases update the Trial Balance immediately.
-  const todayYmd = new Date().toISOString().slice(0, 10);
+  const todayYmd = txnDate || new Date().toISOString().slice(0, 10);
   const inHandCheques = lease.createdCheques.filter(
     (c) => c.status.trim().toUpperCase() === 'IN HAND' && c.amount > 0 && c.unit_id && c.property_id,
   );

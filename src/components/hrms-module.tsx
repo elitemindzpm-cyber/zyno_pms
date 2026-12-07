@@ -694,7 +694,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
     const rows: Record<string, { absent: string; paidLeave: string; overtimeHours: string; dirty: boolean }> = {};
     for (const emp of employees) {
       const mine = attendance.filter(
-        (a) => a.employee_id === emp.id && a.attendance_date >= payrollCycle.start_date && a.attendance_date <= payrollCycle.end_date
+        (a) => a.employee_id === emp.id && String(a.attendance_date).slice(0, 10) >= payrollCycle.start_date && String(a.attendance_date).slice(0, 10) <= payrollCycle.end_date
       );
       rows[emp.id] = {
         absent: String(mine.filter((a) => a.status === "ABSENT" || a.status === "UNPAID_LEAVE").length),

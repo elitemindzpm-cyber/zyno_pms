@@ -160,6 +160,303 @@ router.post('/correct-voucher', async (req: Request, res: Response) => {
   }
 });
 
+// Reserve the next continuous voucher number for a type (same sequence the server uses: PV-2026-000001, JV-…, RV-…).
+router.post('/next-voucher-number', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const prefixes: Record<string, string> = { Journal: 'JV', Receipt: 'RV', Payment: 'PV', Contra: 'CV' };
+    const type = prefixes[String(req.body?.type)] ? String(req.body.type) : 'Journal';
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.date || '')) ? String(req.body.date) : new Date().toISOString().slice(0, 10);
+    const y = Number(d.slice(0, 4));
+    const seqName = `voucher_${type.toLowerCase()}_${y}`;
+    const number = await prisma.$transaction(async (tx) => {
+      // Never hand out a number that is already used (e.g. by an older series in the same format).
+      for (let i = 0; i < 1000; i++) {
+        await tx.$executeRaw`INSERT INTO app_sequences (name, current_value) VALUES (${seqName}, 1) ON DUPLICATE KEY UPDATE current_value = current_value + 1`;
+        const rows = await tx.$queryRaw<{ current_value: bigint }[]>`SELECT current_value FROM app_sequences WHERE name = ${seqName}`;
+        const candidate = `${prefixes[type]}-${y}-${String(Number(rows[0].current_value)).padStart(6, '0')}`;
+        const used = await tx.$queryRaw<any[]>`SELECT id FROM fin_vouchers WHERE voucher_number = ${candidate} OR reference_no = ${candidate} LIMIT 1`;
+        if (!used.length) return candidate;
+      }
+      throw new Error('Could not allocate a voucher number');
+    });
+    res.json({ data: { voucher_number: number } });
+  } catch (e: any) { console.error('[next-voucher-number]', e?.message); res.status(500).json({ error: 'Failed to allocate a voucher number' }); }
+});
+
+// ── Cheque numbers and Bank Reconciliation ─────────────────────────────────────────────────────────────
+// Record the cheque number / date of a posted payment or receipt voucher (shown in Bank Reconciliation).
+router.post('/voucher-cheque', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const voucherNumber = String(req.body?.voucher_number || '').trim();
+    const chequeNo = String(req.body?.cheque_number || '').trim().slice(0, 64);
+    const chequeDate = req.body?.cheque_date ? String(req.body.cheque_date).slice(0, 10) : null;
+    if (!voucherNumber || !chequeNo) return res.status(400).json({ error: 'voucher_number and cheque_number are required' });
+    const n = await prisma.$executeRaw`UPDATE fin_vouchers SET cheque_number = ${chequeNo}, cheque_date = ${chequeDate && /^\d{4}-\d{2}-\d{2}$/.test(chequeDate) ? chequeDate : null}
+      WHERE voucher_number = ${voucherNumber} OR reference_no = ${voucherNumber}`;
+    if (!n) return res.status(404).json({ error: 'Voucher not found' });
+    res.json({ data: { voucher_number: voucherNumber, cheque_number: chequeNo } });
+  } catch (e: any) { console.error('[voucher-cheque]', e?.message); res.status(500).json({ error: 'Failed to save the cheque number' }); }
+});
+
+// Bank Reconciliation workbench: bank accounts from the chart of accounts, the GL book balance as of a date, and every
+// bank line up to that date with its cheque number and whether it has been ticked as cleared on the bank statement.
+router.get('/bank-rec/workbench', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized' });
+    const banks = await prisma.$queryRaw<any[]>`
+      SELECT account_code, account_name FROM fin_coa_accounts
+       WHERE is_active = TRUE AND account_code LIKE '12000%' AND LENGTH(account_code) > 5 ORDER BY account_code`;
+    const bankCode = String(req.query.bank_code || '').trim();
+    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.as_of || '')) ? String(req.query.as_of) : new Date().toISOString().slice(0, 10);
+    if (!bankCode) return res.json({ data: { banks: banks.map((b) => ({ code: String(b.account_code), name: String(b.account_name) })), lines: [], book_balance: 0 } });
+    const lines = await prisma.$queryRaw<any[]>`
+      SELECT l.id, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS d, v.voucher_number, v.voucher_type, COALESCE(v.description, l.description) AS description,
+             v.cheque_number, DATE_FORMAT(v.cheque_date, '%Y-%m-%d') AS cheque_date, v.reference_no,
+             l.debit_amount, l.credit_amount, DATE_FORMAT(c.cleared_date, '%Y-%m-%d') AS cleared_date
+        FROM fin_voucher_lines l
+        JOIN fin_vouchers v ON v.id = l.voucher_id
+        LEFT JOIN fin_bank_rec_clearances c ON c.voucher_line_id = l.id
+       WHERE LOWER(v.status) = 'posted' AND l.account_code = ${bankCode} AND v.voucher_date <= ${asOf}
+       ORDER BY v.voucher_date, v.voucher_number`;
+    const book = lines.reduce((a, l) => a + Number(l.debit_amount || 0) - Number(l.credit_amount || 0), 0);
+    res.json({
+      data: {
+        banks: banks.map((b) => ({ code: String(b.account_code), name: String(b.account_name) })),
+        book_balance: Math.round(book * 100) / 100,
+        lines: lines.map((l) => ({
+          line_id: l.id, date: l.d, voucher_number: l.voucher_number, voucher_type: l.voucher_type, description: l.description || '',
+          cheque_number: l.cheque_number || '', cheque_date: l.cheque_date || '', reference_no: l.reference_no || '',
+          debit: Number(l.debit_amount) || 0, credit: Number(l.credit_amount) || 0, cleared_date: l.cleared_date || null,
+        })),
+      },
+    });
+  } catch (e: any) { console.error('[bank-rec:workbench]', e?.message); res.status(500).json({ error: 'Failed to load the bank reconciliation' }); }
+});
+
+// Tick / untick bank lines as cleared on the bank statement.
+router.post('/bank-rec/clear', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const bankCode = String(req.body?.bank_code || '').trim();
+    const items: any[] = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!bankCode) return res.status(400).json({ error: 'bank_code is required' });
+    await prisma.$transaction(async (tx) => {
+      for (const it of items) {
+        const id = String(it?.line_id || '');
+        if (!id) continue;
+        const d = it?.cleared_date ? String(it.cleared_date).slice(0, 10) : '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+          await tx.$executeRaw`INSERT INTO fin_bank_rec_clearances (voucher_line_id, bank_code, cleared_date) VALUES (${id}, ${bankCode}, ${d})
+            ON DUPLICATE KEY UPDATE cleared_date = VALUES(cleared_date)`;
+        } else {
+          await tx.$executeRaw`DELETE FROM fin_bank_rec_clearances WHERE voucher_line_id = ${id}`;
+        }
+      }
+    });
+    res.json({ data: { updated: items.length } });
+  } catch (e: any) { console.error('[bank-rec:clear]', e?.message); res.status(500).json({ error: 'Failed to save cleared items' }); }
+});
+
+// ── Draft / Posted workflow for manual Journal Vouchers and Payable Invoices ─────────────────────────────────
+// A DRAFT entry is already in the ledger (so it shows in the financials) and can be edited. POSTED locks it; to edit a
+// posted entry it is first returned to DRAFT. Legacy and system vouchers (entry_state NULL) count as POSTED.
+const entryStateOf = (v: any) => (String(v?.entry_state || '').toUpperCase() === 'DRAFT' ? 'DRAFT' : 'POSTED');
+const ymdOf = (d: any) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d || '').slice(0, 10));
+
+// Draft / Posted state of every manual entry that has one, keyed by voucher number (and by AP invoice number).
+router.get('/entry-states', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized' });
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT v.voucher_number, v.reference_no, v.entry_state, a.invoice_no
+        FROM fin_vouchers v LEFT JOIN fin_ap_invoices a ON a.voucher_number = v.voucher_number
+       WHERE v.entry_state IS NOT NULL`;
+    const data: Record<string, string> = {};
+    for (const r of rows) {
+      const st = entryStateOf(r);
+      if (r.voucher_number) data[String(r.voucher_number)] = st;
+      if (r.reference_no) data[String(r.reference_no)] = data[String(r.reference_no)] || st;
+      if (r.invoice_no) data[`AP:${r.invoice_no}`] = st;
+    }
+    res.json({ data });
+  } catch (e: any) { console.error('[entry-states]', e?.message); res.status(500).json({ error: 'Failed to load entry states' }); }
+});
+
+async function findEntryVoucher(db: any, key: string, lock = false) {
+  // The key is a voucher number, a client reference number, or "AP:<invoice no>".
+  if (key.startsWith('AP:')) {
+    const inv = await db.$queryRaw<any[]>`SELECT voucher_number FROM fin_ap_invoices WHERE invoice_no = ${key.slice(3)} LIMIT 1`;
+    if (!inv.length || !inv[0].voucher_number) return null;
+    key = String(inv[0].voucher_number);
+  }
+  const rows = lock
+    ? await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1 FOR UPDATE`
+    : await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1`;
+  return rows[0] || null;
+}
+
+// One manual entry with its lines, for View / Edit / Print.
+router.get('/entry/:key', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized' });
+    const v = await findEntryVoucher(prisma, String(req.params.key || ''));
+    if (!v) return res.status(404).json({ error: 'Entry not found' });
+    const lines = await prisma.$queryRaw<any[]>`
+      SELECT l.id, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name, l.debit_amount, l.credit_amount,
+             l.description, l.property_id, p.title AS property_name
+        FROM fin_voucher_lines l
+        LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
+        LEFT JOIN properties p ON p.id = l.property_id
+       WHERE l.voucher_id = ${v.id}
+       ORDER BY l.created_at, l.id`;
+    const ap = await prisma.$queryRaw<any[]>`SELECT invoice_no, vendor, due_date, status, paid_amount FROM fin_ap_invoices WHERE voucher_number = ${v.voucher_number} LIMIT 1`;
+    res.json({
+      data: {
+        voucher_number: v.voucher_number, reference_no: v.reference_no, voucher_type: v.voucher_type,
+        date: ymdOf(v.voucher_date), description: v.description || '', total_amount: Number(v.total_amount) || 0,
+        entry_state: entryStateOf(v), created_at: v.created_at,
+        ap_invoice: ap[0] ? { invoice_no: ap[0].invoice_no, vendor: ap[0].vendor, due_date: ymdOf(ap[0].due_date), status: ap[0].status, paid_amount: Number(ap[0].paid_amount) || 0 } : null,
+        lines: lines.map((l) => ({
+          id: l.id, account_code: String(l.account_code || ''), account_name: l.account_name || '',
+          debit: Number(l.debit_amount) || 0, credit: Number(l.credit_amount) || 0,
+          description: l.description || '', property_id: l.property_id || null, property_name: l.property_name || '',
+        })),
+      },
+    });
+  } catch (e: any) { console.error('[entry:get]', e?.message); res.status(500).json({ error: 'Failed to load the entry' }); }
+});
+
+// Move an entry between DRAFT and POSTED (audited).
+router.post('/entry/:key/state', async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    if (!dbAllowed(user?.role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const target = String(req.body?.state || '').toUpperCase();
+    if (target !== 'DRAFT' && target !== 'POSTED') return res.status(400).json({ error: 'state must be DRAFT or POSTED' });
+    const result = await prisma.$transaction(async (tx) => {
+      const v = await findEntryVoucher(tx, String(req.params.key || ''), true);
+      if (!v) throw Object.assign(new Error('Entry not found'), { status: 404 });
+      if (String(v.status).toLowerCase() !== 'posted') throw Object.assign(new Error('Only active ledger entries can change state'), { status: 400 });
+      const from = v.entry_state ? entryStateOf(v) : 'POSTED';
+      if (from === target && v.entry_state) return { voucher_number: v.voucher_number, entry_state: target, changed: false };
+      if (target === 'DRAFT') await assertPeriodOpen(tx, ymdOf(v.voucher_date));
+      await tx.$executeRaw`UPDATE fin_vouchers SET entry_state = ${target} WHERE id = ${v.id}`;
+      await tx.security_audit_logs.create({
+        data: {
+          event_type: 'data_mutation', severity: 'info', user_id: user?.sub ?? user?.id ?? null, user_role: user?.role ?? null,
+          action: target === 'POSTED' ? 'POST_ENTRY' : 'UNPOST_ENTRY_TO_DRAFT', resource: `fin_vouchers:${v.voucher_number}`,
+          details: JSON.stringify({ voucher_number: v.voucher_number, from, to: target }),
+        },
+      });
+      return { voucher_number: v.voucher_number, entry_state: target, changed: true };
+    });
+    res.json({ data: result });
+  } catch (e: any) {
+    const status = Number(e?.status) || 500;
+    if (status >= 500) console.error('[entry:state]', e?.message);
+    res.status(status).json({ error: status >= 500 ? 'Failed to change the entry state' : e.message });
+  }
+});
+
+// Edit a DRAFT entry: date, narration and lines are replaced in the voucher and its accounting event together.
+router.put('/entry/:key', async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    if (!dbAllowed(user?.role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const b = req.body || {};
+    const newDate = String(b.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return res.status(400).json({ error: 'Date must be YYYY-MM-DD' });
+    const rawLines: any[] = Array.isArray(b.lines) ? b.lines : [];
+    const lines = rawLines
+      .map((l) => ({
+        account_code: String(l.account_code || '').trim(),
+        debit: money2(Number(l.debit) || 0), credit: money2(Number(l.credit) || 0),
+        description: String(l.description || '').trim() || null,
+        property_id: l.property_id ? String(l.property_id) : null,
+      }))
+      .filter((l) => l.account_code && (l.debit > 0 || l.credit > 0));
+    if (lines.some((l) => l.debit > 0 && l.credit > 0)) return res.status(400).json({ error: 'A line is either a debit or a credit, not both' });
+    const totalDr = money2(lines.reduce((a, l) => a + l.debit, 0));
+    const totalCr = money2(lines.reduce((a, l) => a + l.credit, 0));
+    if (!lines.length || totalDr <= 0 || Math.abs(totalDr - totalCr) > 0.005) {
+      return res.status(400).json({ error: `The entry must balance (debit ${totalDr} / credit ${totalCr})` });
+    }
+    const result = await prisma.$transaction(async (tx) => {
+      const v = await findEntryVoucher(tx, String(req.params.key || ''), true);
+      if (!v) throw Object.assign(new Error('Entry not found'), { status: 404 });
+      if (entryStateOf(v) !== 'DRAFT') throw Object.assign(new Error('Posted entries are locked. Change it to Draft to edit it.'), { status: 409 });
+      const oldDate = ymdOf(v.voucher_date);
+      await assertPeriodOpen(tx, oldDate);
+      if (newDate !== oldDate) await assertPeriodOpen(tx, newDate);
+      const ap = await tx.$queryRaw<any[]>`SELECT id, paid_amount FROM fin_ap_invoices WHERE voucher_number = ${v.voucher_number} LIMIT 1 FOR UPDATE`;
+      if (ap[0] && Number(ap[0].paid_amount) > 0.005) throw Object.assign(new Error('This invoice has payments against it and cannot be edited'), { status: 409 });
+
+      const codes = Array.from(new Set(lines.map((l) => l.account_code)));
+      const coa = await tx.$queryRaw<any[]>`SELECT id, account_code, account_name FROM fin_coa_accounts WHERE account_code IN (${Prisma.join(codes)}) AND is_active = TRUE`;
+      const byCode = new Map(coa.map((c) => [String(c.account_code), c]));
+      const missing = codes.filter((c) => !byCode.has(c));
+      if (missing.length) throw Object.assign(new Error(`Not active accounts in the chart of accounts: ${missing.join(', ')}`), { status: 400 });
+
+      const old = await tx.$queryRaw<any[]>`SELECT tenant_id, lease_id, unit_id, customer_id, cost_center_id, source_type, source_id, property_id FROM fin_voucher_lines WHERE voucher_id = ${v.id} LIMIT 1`;
+      const keep = old[0] || {};
+      const tenantId = keep.tenant_id || v.tenant_id;
+      await tx.$executeRaw`DELETE FROM fin_voucher_lines WHERE voucher_id = ${v.id}`;
+      for (const l of lines) {
+        const acc = byCode.get(l.account_code);
+        await tx.$executeRaw`INSERT INTO fin_voucher_lines
+          (id, voucher_id, account_id, account_code, account_name, debit_amount, credit_amount, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, source_type, source_id, created_at)
+          VALUES (${randomUUID()}, ${v.id}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
+                  ${keep.lease_id ?? null}, ${l.property_id ?? keep.property_id ?? null}, ${keep.unit_id ?? null}, ${keep.customer_id ?? null}, ${keep.cost_center_id ?? null},
+                  ${keep.source_type ?? null}, ${keep.source_id ?? null}, NOW(6))`;
+      }
+      const narration = typeof b.description === 'string' && b.description.trim() ? b.description.trim() : v.description;
+      await tx.$executeRaw`UPDATE fin_vouchers SET voucher_date = ${newDate}, total_amount = ${totalDr}, description = ${narration} WHERE id = ${v.id}`;
+      if (v.accounting_event_id) {
+        await tx.$executeRaw`DELETE FROM fin_accounting_event_lines WHERE event_id = ${v.accounting_event_id}`;
+        let n = 1;
+        for (const l of lines) {
+          const acc = byCode.get(l.account_code);
+          await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
+            (id, event_id, line_number, account_id, account_code, account_name, debit, credit, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, metadata, created_at)
+            VALUES (${randomUUID()}, ${v.accounting_event_id}, ${n++}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
+                    ${keep.lease_id ?? null}, ${l.property_id ?? keep.property_id ?? null}, ${keep.unit_id ?? null}, ${keep.customer_id ?? null}, ${keep.cost_center_id ?? null}, '{}', NOW(6))`;
+        }
+        await tx.$executeRaw`UPDATE fin_accounting_events SET event_date = ${newDate}, posting_date = ${newDate}, description = ${narration} WHERE id = ${v.accounting_event_id}`;
+      }
+      if (ap[0]) {
+        const expense = lines.filter((l) => l.debit > 0);
+        const apLines = expense.map((l) => ({ account: `${l.account_code} - ${byCode.get(l.account_code)?.account_name || ''}`, account_code: l.account_code, amount: l.debit, description: l.description || '' }));
+        const dueDate = typeof b.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.due_date) ? b.due_date : null;
+        await tx.$executeRaw`UPDATE fin_ap_invoices SET amount = ${totalDr}, voucher_date = ${newDate}, invoice_date = ${newDate},
+            account_code = ${expense[0].account_code}, account = ${apLines.length > 1 ? `Multi-Line (${apLines.length} items)` : apLines[0].account},
+            lines_json = ${JSON.stringify(apLines)}, due_date = COALESCE(${dueDate}, due_date), updated_at = NOW(6)
+          WHERE id = ${ap[0].id}`;
+      }
+      await tx.security_audit_logs.create({
+        data: {
+          event_type: 'data_mutation', severity: 'info', user_id: user?.sub ?? user?.id ?? null, user_role: user?.role ?? null,
+          action: 'EDIT_DRAFT_ENTRY', resource: `fin_vouchers:${v.voucher_number}`,
+          details: JSON.stringify({ voucher_number: v.voucher_number, old_date: oldDate, new_date: newDate, old_total: Number(v.total_amount) || 0, new_total: totalDr, lines }),
+        },
+      });
+      return { voucher_number: v.voucher_number, date: newDate, total_amount: totalDr };
+    });
+    res.json({ data: result });
+  } catch (e: any) {
+    const status = Number(e?.status) || 500;
+    if (status >= 500) console.error('[entry:edit]', e?.message);
+    res.status(status).json({ error: status >= 500 ? 'Failed to save the entry' : e.message });
+  }
+});
+
 // Everything the Leasing > Vouchers tab lists, in ONE call (it used to make ~40 separate table downloads).
 // Cheques from both stores (pdcs, and fin_pdc_register rows that have no pdcs twin) with property / unit / customer /
 // bank names already joined, plus the security-deposit vouchers.
@@ -1267,8 +1564,22 @@ router.get('/profit-loss', async (req: Request, res: Response) => {
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view the profit and loss' });
     const months = await prisma.$queryRaw<any[]>`
       SELECT DISTINCT DATE_FORMAT(v.voucher_date, '%Y-%m') AS m FROM fin_vouchers v WHERE LOWER(v.status) = 'posted' ORDER BY m DESC`;
-    const data = buildProfitLoss(await accountTotals(isMonth(req.query.month)));
-    res.json({ data, months: months.map((r) => r.m).filter(Boolean) });
+    const accounts = await accountTotals(isMonth(req.query.month));
+    const data = buildProfitLoss(accounts);
+    // Ledger-wise detail: every income / expense ledger with postings in the period.
+    const coaNames = await prisma.$queryRaw<any[]>`SELECT account_code, account_name FROM fin_coa_accounts`;
+    const nameOf = new Map(coaNames.map((r) => [String(r.account_code), String(r.account_name)]));
+    const ledgers = accounts
+      .filter((a) => a.type === 'Revenue' || a.type === 'Expenses')
+      .map((a) => ({
+        code: a.code,
+        name: nameOf.get(a.code) || a.code,
+        section: a.type,
+        amount: Math.round((a.type === 'Revenue' ? a.credit - a.debit : a.debit - a.credit) * 100) / 100,
+      }))
+      .filter((l) => Math.abs(l.amount) >= 0.005)
+      .sort((x, y) => x.code.localeCompare(y.code));
+    res.json({ data: { ...data, ledgers }, months: months.map((r) => r.m).filter(Boolean) });
   } catch (e: any) { console.error('[profit-loss]', e?.message); res.status(500).json({ error: 'Failed to load the profit and loss' }); }
 });
 
@@ -1462,6 +1773,7 @@ function apRow(r: any) {
     id: String(r.id), invoice_no: r.invoice_no, vendor: r.vendor || '', date: dateOnly(r.invoice_date), voucher_date: dateOnly(r.voucher_date) || undefined,
     due_date: dateOnly(r.due_date), account: r.account || '', account_code: r.account_code, stream: r.stream || undefined,
     amount: Number(r.amount) || 0, status: r.status, property: r.property || undefined, lines,
+    voucher_number: r.voucher_number || undefined,
   };
 }
 
@@ -1652,6 +1964,10 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
         VALUES (${randomUUID()}, ${invoiceNo}, ${b.vendor || null}, ${b.property || null}, ${ymd(b.date) || date}, ${ymd(b.voucher_date)}, ${ymd(b.due_date)},
                 ${b.account || null}, ${String(b.account_code || debitLines[0].account_code)}, ${b.stream || null}, ${total}, 'Unpaid',
                 ${Array.isArray(b.lines) && b.lines.length ? JSON.stringify(b.lines) : null}, ${posted?.[0]?.voucher_number ?? invoiceNo})`;
+      // A new payable invoice starts as a DRAFT: it is in the ledger, and stays editable until it is posted (locked).
+      if (posted?.[0]?.voucher_number) {
+        await tx.$executeRaw`UPDATE fin_vouchers SET entry_state = 'DRAFT' WHERE voucher_number = ${posted[0].voucher_number}`;
+      }
     });
     res.status(201).json({ data: { invoice_no: invoiceNo } });
   } catch (e: any) {
@@ -1860,7 +2176,9 @@ router.post('/bank-reconciliations', async (req: Request, res: Response) => {
     if (!writeGuard(req, res, 'record reconciliations')) return;
     const b = req.body || {}; const date = ymd(b.statement_date);
     if (!b.account_number || !date) return res.status(400).json({ error: 'account_number and statement_date are required' });
-    const book = money2(b.book_balance); const stmt = money2(b.statement_balance); const diff = money2(stmt - book);
+    const book = money2(b.book_balance); const stmt = money2(b.statement_balance);
+    // The workbench sends the difference after uncleared items; otherwise it is statement minus book.
+    const diff = b.difference !== undefined && b.difference !== null && Number.isFinite(Number(b.difference)) ? money2(Number(b.difference)) : money2(stmt - book);
     await prisma.$executeRaw`INSERT INTO fin_bank_recon_records (id, account_number, statement_date, book_balance, statement_balance, difference, status)
       VALUES (${randomUUID()}, ${String(b.account_number)}, ${date}, ${book}, ${stmt}, ${diff}, ${Math.abs(diff) < 0.01 ? 'Reconciled' : 'Discrepancy'})`;
     res.status(201).json({ data: { difference: diff } });
@@ -2456,6 +2774,10 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
 
       const postInfo = posted?.[0];
       const voucherNumber = postInfo?.voucher_number || referenceNo || `PV-${Date.now()}`;
+      const chequeNo = b.cheque_number ? String(b.cheque_number).trim().slice(0, 64) : '';
+      if (chequeNo) {
+        await tx.$executeRaw`UPDATE fin_vouchers SET cheque_number = ${chequeNo}, cheque_date = ${ymd(b.cheque_date) || paymentDate} WHERE voucher_number = ${voucherNumber}`;
+      }
 
       if (plan.allocations.length > 0) {
         for (let idx = 0; idx < plan.allocations.length; idx++) {
