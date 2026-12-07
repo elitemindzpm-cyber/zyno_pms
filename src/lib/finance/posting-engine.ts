@@ -1057,6 +1057,8 @@ export async function postPdcDepositToBank(
   unitCode?: string,
   pdcType: PdcType = 'RENT_PDC',
   bankAccount?: { code?: string; name?: string; id?: string },
+  /** Ledger date (deposit date). Defaults to today. */
+  postingDate?: string,
 ): Promise<PostingResult> {
 
   // Entry A ONLY: Dr 12000 Bank / Cr 12900 PDC In Hand
@@ -1078,7 +1080,7 @@ export async function postPdcDepositToBank(
 
   return postVoucher({
     voucher_type: 'Receipt',
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: (postingDate && /^\d{4}-\d{2}-\d{2}/.test(postingDate)) ? postingDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
     description: `PDC Deposited to ${bankAccount?.name || 'Bank'} – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,
@@ -1098,6 +1100,8 @@ export async function postPdcClear(
   chequeNumber: string,
   unitCode?: string,
   pdcType: PdcType = 'RENT_PDC',
+  /** Ledger date (clearing date as per bank statement). Defaults to today. */
+  postingDate?: string,
 ): Promise<PostingResult> {
 
   // PDC Clear = same journal as PDC_DEPOSIT_AR (Dr PDC Received / Cr Tenant Receivable)
@@ -1112,7 +1116,7 @@ export async function postPdcClear(
 
   return postVoucher({
     voucher_type: 'Journal',
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: (postingDate && /^\d{4}-\d{2}-\d{2}/.test(postingDate)) ? postingDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
     description: `PDC Cleared – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,

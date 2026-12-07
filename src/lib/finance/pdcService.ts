@@ -751,6 +751,7 @@ export async function depositPdc(
         name: options.bankAccountName || 'Bank Operating Account',
         id: options.bankAccountId,
       } : undefined,
+      today,
     );
 
     // Entry B: Dr Customer PDC Liability / Cr Tenant Receivable
@@ -758,6 +759,7 @@ export async function depositPdc(
     await postPdcClear(
       ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
       ctx.cheque_number, ctx.unitCode, ctx.pdcType,
+      today,
     );
   } catch (glErr: any) {
     // The cheque must not be marked Deposited when the ledger entry was not posted (statements would show it, the Trial Balance would not).
@@ -858,6 +860,7 @@ export async function clearPdc(
           name: options.bankAccountName || 'Bank Operating Account',
           id: options.bankAccountId,
         } : undefined,
+        depositDate,
       );
     } catch (glErr: any) {
       console.error('[clearPdc] GL deposit leg failed:', glErr?.message || glErr);
@@ -893,6 +896,7 @@ export async function clearPdc(
     await postPdcClear(
       ctx.amount, ctx.tenant_id, ctx.property_id, ctx.unit_id,
       ctx.cheque_number, ctx.unitCode, ctx.pdcType,
+      clearDate,
     );
   } catch (glErr: any) {
     console.error('[clearPdc] GL clear failed:', glErr?.message || glErr);
