@@ -4285,6 +4285,13 @@ function PayableInvoiceSubModule() {
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentReceipt | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [selectedInvoiceForView, setSelectedInvoiceForView] = useState<any | null>(null);
+  // Disbursing bank accounts come from the chart of accounts (12000xxx), not a fixed list.
+  const [payBanks, setPayBanks] = useState<Array<{ code: string; name: string }>>([]);
+  useEffect(() => {
+    apiRequest("/api/accounting/bank-rec/workbench")
+      .then((res: any) => setPayBanks(res?.data?.banks || []))
+      .catch(() => setPayBanks([]));
+  }, []);
   // Draft / Posted workflow: a new payable invoice is a Draft (in the ledger, editable) until it is posted (locked).
   const { states: apEntryStates, reload: reloadApEntryStates } = useEntryStates();
   const [apEntryDialog, setApEntryDialog] = useState<{ key: string; mode: "view" | "edit" } | null>(null);
@@ -4318,10 +4325,10 @@ function PayableInvoiceSubModule() {
   const [paying, setPaying] = useState(false);
   const [payForm, setPayForm] = useState({
     paymentDate: new Date().toISOString().slice(0, 10),
-    paymentMethod: "Bank Wire / QNB Corporate Electronic",
-    disbursingBank: "Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)",
+    paymentMethod: "Bank Transfer / Wire",
+    disbursingBank: payBanks[0]?.code || "",
     transactionReference: "",
-    beneficiaryAccount: "QA91QNBA99887766554433",
+    beneficiaryAccount: "",
     cashCustodian: "Main Office Cashier Desk",
     cashReceiptNo: "",
     receiverName: "",
@@ -4603,10 +4610,10 @@ function PayableInvoiceSubModule() {
     setPayTarget(inv);
     setPayForm({
       paymentDate: new Date().toISOString().slice(0, 10),
-      paymentMethod: "Bank Wire / QNB Corporate Electronic",
-      disbursingBank: "Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)",
+      paymentMethod: "Bank Transfer / Wire",
+      disbursingBank: payBanks[0]?.code || "",
       transactionReference: `TXN-${Date.now().toString().slice(-6)}`,
-      beneficiaryAccount: "QA91QNBA99887766554433",
+      beneficiaryAccount: "",
       cashCustodian: "Main Office Cashier Desk",
       cashReceiptNo: `PCV-${Date.now().toString().slice(-5)}`,
       receiverName: `${inv.vendor} - Authorized Representative`,
@@ -4656,9 +4663,9 @@ function PayableInvoiceSubModule() {
         if (over) { toast.error(`Amount for ${over.invoice_number} is more than its outstanding ${over.due.toLocaleString()}.`); return; }
         const total = Math.round(allocations.reduce((sum, a) => sum + a.amount, 0) * 100) / 100;
         const multiCash = payForm.paymentMethod.includes("Cash") || payForm.paymentMethod.includes("Petty");
-        const multiBank = !multiCash
-          ? BANK_GL_ACCOUNTS.find((b) => payForm.disbursingBank?.includes(b.code)) || BANK_GL_ACCOUNTS[0]
-          : null;
+        const multiCode = multiCash ? (payForm.paymentMethod.includes("Petty") ? "12100002" : "12100001") : payForm.disbursingBank;
+        if (!multiCode) { toast.error("Select the disbursing bank account."); return; }
+        if (payForm.paymentMethod.includes("Cheque") && !payForm.chequeNumber.trim()) { toast.error("Enter the cheque number."); return; }
         const res: any = await apiRequest("/api/accounting/vendor-payment", {
           method: "POST",
           body: JSON.stringify({
@@ -4666,8 +4673,10 @@ function PayableInvoiceSubModule() {
             vendor_name: payTarget.vendor,
             payment_date: payForm.paymentDate,
             payment_method: multiCash ? "Cash" : payForm.paymentMethod,
-            bank_gl_code: multiCash ? "12100001" : (multiBank?.code || "12000001"),
+            bank_gl_code: multiCode,
             reference_no: payForm.transactionReference,
+            cheque_number: payForm.paymentMethod.includes("Cheque") ? payForm.chequeNumber.trim() : undefined,
+            cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
             narration: `Vendor Settlement - ${allocations.length} invoice(s) (${payTarget.vendor})`,
             total_amount: total,
             allocations: allocations.map(({ due, ...a }) => a),
@@ -4683,11 +4692,9 @@ function PayableInvoiceSubModule() {
         return;
       }
       const isCash = payForm.paymentMethod.includes("Cash") || payForm.paymentMethod.includes("Petty");
-      const bankOpt = !isCash
-        ? BANK_GL_ACCOUNTS.find((b) => payForm.disbursingBank?.includes(b.code) || payForm.disbursingBank?.toLowerCase().includes("cbq") && b.name.toLowerCase().includes("cbq"))
-          || BANK_GL_ACCOUNTS[0]
-        : null;
-      const crCode = isCash ? "12100001" : (bankOpt?.code || "12000001");
+      const crCode = isCash ? (payForm.paymentMethod.includes("Petty") ? "12100002" : "12100001") : payForm.disbursingBank;
+      if (!crCode) { toast.error("Select the disbursing bank account."); return; }
+      if (payForm.paymentMethod.includes("Cheque") && !payForm.chequeNumber.trim()) { toast.error("Enter the cheque number."); return; }
 
       const targetId = payTarget.raw?.id || payTarget.id || undefined;
       const payRes: any = await apiRequest("/api/accounting/vendor-payment", {
@@ -4699,6 +4706,8 @@ function PayableInvoiceSubModule() {
           payment_method: isCash ? "Cash" : payForm.paymentMethod,
           bank_gl_code: crCode,
           reference_no: payForm.transactionReference,
+          cheque_number: payForm.paymentMethod.includes("Cheque") ? payForm.chequeNumber.trim() : undefined,
+          cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
           property_name: payTarget.property || payTarget.raw?.property || undefined,
           narration: `Vendor Settlement — ${payTarget.invoice_no} (${payTarget.vendor})`,
           total_amount: payTarget.amount,
@@ -4747,11 +4756,12 @@ function PayableInvoiceSubModule() {
         vendor_name: inv.vendor,
         amount_paid: inv.amount,
         payment_date: inv.date,
-        payment_method: "Bank Wire / QNB Corporate Electronic",
-        reference_no: `TXN-${Date.now().toString().slice(-6)}`,
-        bank_account: "Qatar National Bank (QNB) - Main Operating",
+        // No stored receipt was found: show blanks rather than invented bank details.
+        payment_method: "—",
+        reference_no: "—",
+        bank_account: "—",
         gl_debit_account: "21000 - Trade Payables - Vendors",
-        gl_credit_account: "12000001 - Bank Operating Account (QNB)",
+        gl_credit_account: "—",
         status: "Settled",
         created_at: new Date().toISOString()
       };
@@ -5224,11 +5234,10 @@ function PayableInvoiceSubModule() {
                   <Select value={payForm.paymentMethod} onValueChange={v => setPayForm({ ...payForm, paymentMethod: v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Bank Wire / QNB Corporate Electronic">Bank Wire / Electronic Transfer (QNB)</SelectItem>
-                      <SelectItem value="Commercial Bank of Qatar (CBQ) Wire">CBQ Electronic Wire</SelectItem>
+                      <SelectItem value="Bank Transfer / Wire">Bank Transfer / Electronic Wire</SelectItem>
                       <SelectItem value="Cash in Hand / Office Vault Cash">Cash in Hand / Office Vault Cash</SelectItem>
                       <SelectItem value="Petty Cash / Direct Cash">Petty Cash / Direct Cash Voucher</SelectItem>
-                      <SelectItem value="Corporate Cheque / Manager's Cheque">Corporate Cheque / Manager's Cheque</SelectItem>
+                      <SelectItem value="Cheque">Cheque</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -5257,6 +5266,19 @@ function PayableInvoiceSubModule() {
                 </div>
               )}
 
+              {/* Disbursing bank (chart of accounts) for any bank payment */}
+              {!(payForm.paymentMethod.includes("Cash") || payForm.paymentMethod.includes("Petty")) && (
+                <div>
+                  <Label>Disbursing Bank Account *</Label>
+                  <Select value={payForm.disbursingBank} onValueChange={v => setPayForm({ ...payForm, disbursingBank: v })}>
+                    <SelectTrigger><SelectValue placeholder={payBanks.length ? "Select bank account…" : "No bank accounts in the chart of accounts"} /></SelectTrigger>
+                    <SelectContent>
+                      {payBanks.map((b) => <SelectItem key={b.code} value={b.code}>{b.code} - {b.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
               {/* Dynamic Cheque Fields */}
               {payForm.paymentMethod.includes("Cheque") && (
                 <div className="p-3.5 rounded-lg bg-blue-500/10 border border-blue-500/20 space-y-3">
@@ -5265,8 +5287,8 @@ function PayableInvoiceSubModule() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>Issuing Bank</Label>
-                      <Input disabled value="Qatar National Bank (QNB) - Cheque Account" className="bg-background" />
+                      <Label>Cheque Date</Label>
+                      <Input type="date" value={payForm.chequeDueDate} onChange={e => setPayForm({ ...payForm, chequeDueDate: e.target.value })} />
                     </div>
                     <div>
                       <Label>Cheque Number *</Label>
@@ -5279,20 +5301,6 @@ function PayableInvoiceSubModule() {
               {/* Dynamic Bank Wire Fields */}
               {payForm.paymentMethod.includes("Wire") && (
                 <div className="space-y-3">
-                  <div>
-                    <Label>Disbursing Bank Account</Label>
-                    <Select value={payForm.disbursingBank} onValueChange={v => setPayForm({ ...payForm, disbursingBank: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)">
-                          QNB - Main Operating (QA42QNBA00000000123456)
-                        </SelectItem>
-                        <SelectItem value="Commercial Bank of Qatar (CBQ) - Operational (IBAN: QA99CBQA00000000654321)">
-                          CBQ - Operational (QA99CBQA00000000654321)
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label>Transfer Reference #</Label>
@@ -5319,7 +5327,7 @@ function PayableInvoiceSubModule() {
                   {payForm.paymentMethod.includes("Cash") || payForm.paymentMethod.includes("Petty") ? (
                     <>• <strong className="text-amber-600">Cr. 12100001</strong> Cash in Hand / Operating Cash — QAR {(payTarget.multi ? (payTarget.items || []).reduce((sum: number, r: any) => sum + (Number(multiAmounts[r.invoice_no]) || 0), 0) : Number(payTarget.amount || 0)).toLocaleString()}</>
                   ) : (
-                    <>• <strong className="text-emerald-600">Cr. 12000001</strong> Bank Operating Account (QNB) — QAR {(payTarget.multi ? (payTarget.items || []).reduce((sum: number, r: any) => sum + (Number(multiAmounts[r.invoice_no]) || 0), 0) : Number(payTarget.amount || 0)).toLocaleString()}</>
+                    <>• <strong className="text-emerald-600">Cr. {payForm.disbursingBank || "(select bank)"}</strong> {payBanks.find((b) => b.code === payForm.disbursingBank)?.name || "Bank"} — QAR {(payTarget.multi ? (payTarget.items || []).reduce((sum: number, r: any) => sum + (Number(multiAmounts[r.invoice_no]) || 0), 0) : Number(payTarget.amount || 0)).toLocaleString()}</>
                   )}
                 </div>
               </div>
