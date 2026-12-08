@@ -3692,7 +3692,7 @@ export function PdcManagement() {
                     {/* 1. Cash Receipt Group */}
                     <div className="space-y-2">
                       <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                        Part 1: Cash Collection at Counter
+                        Part 1: Cash Collection at Counter{(d => { const [y, m, dd] = String(d || "").slice(0, 10).split("-"); return y ? ` · Posting date ${dd}-${m}-${y}` : ""; })(cashReceiptDate || new Date().toISOString())}
                       </div>
                       {/* Debit Card: Cash In Hand */}
                       <div className="flex items-start gap-2.5 bg-background/95 rounded-lg px-3.5 py-2.5 border border-border/80 shadow-sm">
@@ -3750,7 +3750,7 @@ export function PdcManagement() {
                     {/* 2. Cheque Cancellation Reversal Group */}
                     <div className="space-y-2 pt-1 border-t border-purple-200/60">
                       <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                        Part 2: Original Cheque Cancellation &amp; Liability Reversal
+                        Part 2: Original Cheque Cancellation &amp; Liability Reversal{(d => { const [y, m, dd] = String(d || "").slice(0, 10).split("-"); return y ? ` · Posting date ${dd}-${m}-${y}` : ""; })(cashReceiptDate || new Date().toISOString())}
                       </div>
                       {/* Discrepancy note for partial payments */}
                       {(() => {
@@ -4127,7 +4127,7 @@ export function PdcManagement() {
                       return (
                         <div className="space-y-2">
                           <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                            Part 1: Electronic Bank Receipt Voucher
+                            Part 1: Electronic Bank Receipt Voucher{(d => { const [y, m, dd] = String(d || "").slice(0, 10).split("-"); return y ? ` · Posting date ${dd}-${m}-${y}` : ""; })(bankTransferDate || new Date().toISOString())}
                           </div>
                           {/* Debit Card: Receiving Bank Account */}
                           <div className="flex items-start gap-2.5 bg-background rounded-xl px-3.5 py-2.5 border border-border shadow-sm">
@@ -4191,7 +4191,7 @@ export function PdcManagement() {
                       return (
                         <div className="space-y-2 pt-2 border-t border-blue-200/60 dark:border-blue-900/40">
                           <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                            Part 2: Original Cheque Cancellation &amp; Custody Reversal
+                            Part 2: Original Cheque Cancellation &amp; Custody Reversal{(d => { const [y, m, dd] = String(d || "").slice(0, 10).split("-"); return y ? ` · Posting date ${dd}-${m}-${y}` : ""; })(bankTransferDate || new Date().toISOString())}
                           </div>
 
                           {/* Debit Card: Customer PDC Liability Reversal */}
