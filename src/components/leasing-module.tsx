@@ -4733,6 +4733,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               lease_id: String(financeLease.id),
               unitCode: lease.unit,
               pdcType: "RENT_PDC",
+              transaction_date: collectForm.collectionDate || undefined,
               strict: true,
             });
           }
@@ -4794,6 +4795,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             unitId: String(financeLease.unit_id),
             leaseId: String(financeLease.id),
             receiptNumber: `RV-${lease.id}-RENT`,
+            receiptDate: collectForm.collectionDate || undefined,
             unitCode: lease.unit,
             bankGlCode: collectForm.paymentMode === "Bank Transfer" ? collectForm.rentReceivingBankGl : undefined,
           });
@@ -10055,6 +10057,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </div>
             </div>
 
+            {/* The date the money / cheques were actually received: every entry of this collection posts on it. */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label="Collection Date">
+                <Input type="date" value={collectForm.collectionDate} max={new Date().toISOString().split("T")[0]} onChange={(e) => setCollectForm((f) => ({ ...f, collectionDate: e.target.value }))} />
+              </Field>
+            </div>
+
             {collectForm.collectionScope !== "deposit_only" && (
               <>
                 {/* Lease Period & Date Overrides */}
@@ -10446,11 +10455,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
             {collectForm.collectionScope !== "rent_only" && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <Field label="Collection Date">
-                    <Input type="date" value={collectForm.collectionDate} onChange={(e) => setCollectForm((f) => ({ ...f, collectionDate: e.target.value }))} />
-                  </Field>
-                </div>
                 {/* ── Type 1: Security Deposit for Unit (GL 21500) ── */}
                 <div className="rounded-lg border bg-muted/20 p-4 space-y-3">
                   <div className="flex items-center justify-between">
