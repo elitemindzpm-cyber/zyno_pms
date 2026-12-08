@@ -10486,11 +10486,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     <>
                       <div className="grid grid-cols-2 gap-3">
                         <Field label="Deposit Payment Mode">
-                          <Select value={collectForm.depositMode} onValueChange={(v) => setCollectForm((f) => ({ ...f, depositMode: v }))}>
+                          {/* Each company bank account is its own choice, so a bank transfer is recorded against the bank it went into. */}
+                          <Select
+                            value={collectForm.depositMode === "Bank Transfer" && collectForm.receivingBankGl ? `bank:${collectForm.receivingBankGl}` : collectForm.depositMode}
+                            onValueChange={(v) => setCollectForm((f) => (v.startsWith("bank:")
+                              ? { ...f, depositMode: "Bank Transfer", receivingBankGl: v.slice(5) }
+                              : { ...f, depositMode: v }))}
+                          >
                             <SelectTrigger><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Cash">Cash In Hand (12100)</SelectItem>
-                              <SelectItem value="Bank Transfer">Bank Operating (12000)</SelectItem>
+                              {companyBanks.filter((b) => b.glCode).map((bank) => (
+                                <SelectItem key={bank.glCode} value={`bank:${bank.glCode}`}>Bank Transfer – {bank.bankName} – {bank.accountTitle} ({bank.glCode})</SelectItem>
+                              ))}
+                              {companyBanks.filter((b) => b.glCode).length === 0 && <SelectItem value="Bank Transfer">Bank Transfer (no bank accounts set up in Finance → Banking)</SelectItem>}
                               <SelectItem value="PDC">PDC / Cheque (12900)</SelectItem>
                               <SelectItem value="Guarantee Cheque">Bank Guarantee Cheque (12900)</SelectItem>
                             </SelectContent>
