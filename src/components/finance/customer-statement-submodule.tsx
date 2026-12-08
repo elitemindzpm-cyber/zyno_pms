@@ -116,20 +116,16 @@ export function CustomerStatementSubModule({
     if (!currentCustomer) return [];
     const custName = (currentCustomer.name || "").trim().toLowerCase();
     const normCust = custName.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").trim();
-    const custTokens = normCust.split(/\s+/).filter(t => t.length >= 2);
 
     return leases.filter(l => {
-      if (l.customerId && (l.customerId === currentCustomer.id || l.customerId === currentCustomer.customerId)) return true;
+      // A lease that records its customer belongs to that customer only. Matching on shared name parts
+      // (e.g. "MAHMOUD") pulled other tenants' leases - and their cheques - into this statement.
+      if (l.customerId) return l.customerId === currentCustomer.id || l.customerId === currentCustomer.customerId;
       const lTenant = (l.tenantName || (l as any).tenant_name || "").trim().toLowerCase();
-      if (lTenant === custName) return true;
       if (lTenant) {
-        const normLT = lTenant.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").trim();
-        if (normLT && normCust) {
-          if (normCust.includes(normLT) || normLT.includes(normCust)) return true;
-          const lTokens = normLT.split(/\s+/).filter((t: string) => t.length >= 2);
-          const overlap = custTokens.filter((t: string) => lTokens.includes(t));
-          if (overlap.length >= 2 || (overlap.length >= 1 && (custTokens.length === 1 || lTokens.length === 1))) return true;
-        }
+        if (lTenant === custName) return true;
+        const normLT = lTenant.replace(/^(ms\.|mr\.|mrs\.|dr\.|m\/s\.?)\s*/i, "").replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+        return !!normLT && normLT === normCust.replace(/\s+/g, " ");
       }
       if ((currentCustomer as any).unit && l.unit && l.unit.trim().toLowerCase() === (currentCustomer as any).unit.trim().toLowerCase()) return true;
       return false;
