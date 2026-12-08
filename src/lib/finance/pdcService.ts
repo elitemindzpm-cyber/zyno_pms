@@ -8,6 +8,7 @@ import {
   postCashDepositInPlaceOfPdc,
   postPdcCancel,
   postVoucher,
+  SECURITY_DEPOSIT_PDC_MARK,
 } from './posting-engine';
 import { FinPdcRegisterApi } from '../db-finance';
 import { resolveAccountingAccounts, normalizeUuid, type PdcType } from './account-resolver';
@@ -372,6 +373,20 @@ async function resolveGlContext(
     hints?.maturityDate ||
     undefined;
 
+  // A cheque collected as a security deposit was posted as "PDC Received – <chq> – <unit> (Security Deposit)".
+  let pdcType: PdcType = 'RENT_PDC';
+  try {
+    if (effectiveChq) {
+      const { data: depRows } = await db
+        .from('fin_vouchers')
+        .select('id')
+        .eq('reference_no', effectiveChq)
+        .like('description', `PDC Received – ${effectiveChq}${derivedUnit ? ` – ${derivedUnit}` : '%'}${SECURITY_DEPOSIT_PDC_MARK}`)
+        .limit(1);
+      if (depRows && depRows.length) pdcType = 'DEPOSIT_PDC';
+    }
+  } catch { /* default: rent PDC */ }
+
   return {
     amount:        resolvedAmount,
     tenant_id:     normalizeUuid(hints?.tenantId)   || scope.tenant_id   || normalizeUuid(finRow?.tenant_id as any)   || '00000000-0000-0000-0000-000000000003',
@@ -379,7 +394,7 @@ async function resolveGlContext(
     unit_id:       normalizeUuid(hints?.unitId)     || scope.unit_id     || normalizeUuid(finRow?.unit_id as any)     || '00000000-0000-0000-0000-000000000002',
     cheque_number: effectiveChq,
     unitCode:      derivedUnit,
-    pdcType:       'RENT_PDC' as PdcType,
+    pdcType,
     status:        finRow?.status || pdcRow?.status_pdc || pdcRow?.status || hints?.status || 'In Hand',
     maturity_date: resolvedMaturity,
     finId:         finRow?.id != null ? Number(finRow.id) : targetFinId,

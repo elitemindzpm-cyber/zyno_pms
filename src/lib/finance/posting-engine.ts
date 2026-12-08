@@ -999,6 +999,9 @@ export async function postGuaranteeCheque(params: {
   });
 }
 
+/** Appended to the 'PDC Received' description of a cheque collected as a security deposit. */
+export const SECURITY_DEPOSIT_PDC_MARK = ' (Security Deposit)';
+
 export async function postPdcCollection(
   amount: number,
   tenantId: string | number,
@@ -1025,7 +1028,8 @@ export async function postPdcCollection(
     voucher_type: 'Receipt',
     voucher_date: (transactionDate && /^\d{4}-\d{2}-\d{2}/.test(transactionDate)) ? transactionDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
-    description: `PDC Received – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
+    // A cheque taken as a security deposit is marked so its clearing credits Deposits - Leasing Customers (21500).
+    description: `PDC Received – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}${pdcType === 'DEPOSIT_PDC' ? SECURITY_DEPOSIT_PDC_MARK : ''}`,
     tenant_id: tenantId,
     property_id: propertyId,
     unit_id: unitId,

@@ -36,6 +36,8 @@ export type DepositCollectionPayload = {
   bankGlCode?: string;
   /** A cheque / PDC is held in the PDC register until it clears: debit PDC In Hand, not cash or bank. */
   chequeInHand?: boolean;
+  /** Cheque / PDC details when the security deposit is paid by cheque: it is then held as a PDC until deposited. */
+  cheque?: { number: string; bank?: string; date?: string };
   /** The date the money / cheque was received (YYYY-MM-DD). Defaults to today. */
   receiptDate?: string;
   ref: string;
@@ -77,6 +79,38 @@ const SETTLEABLE_STATUSES = new Set(['Refundable', 'Active', 'Held']);
 export async function collectSecurityDeposit(payload: DepositCollectionPayload) {
   const depositType: DepositType = payload.depositType ?? 'SECURITY';
   const paymentMethod: PaymentMethod = payload.mode === 'Cash' ? 'CASH' : 'BANK';
+
+  // A security deposit paid by cheque / PDC is held like a rent PDC: Dr PDC In Hand / Cr Customer PDC on receipt.
+  // It reaches the bank and Deposits - Leasing Customers (21500) only when the cheque is deposited and cleared.
+  if (payload.cheque && depositType === 'SECURITY') {
+    const { receivePdc } = await import('./pdcService');
+    await receivePdc({
+      cheque_number: payload.cheque.number,
+      cheque_date:   payload.cheque.date || payload.receiptDate || new Date().toISOString().split('T')[0],
+      amount:        payload.amount,
+      bank_name:     payload.cheque.bank,
+      tenant_id:     String(payload.tenant_id),
+      property_id:   String(payload.property_id),
+      unit_id:       String(payload.unit_id),
+      lease_id:      payload.lease_id != null ? String(payload.lease_id) : undefined,
+      unitCode:      payload.unit_name,
+      pdcType:       'DEPOSIT_PDC',
+      transaction_date: payload.receiptDate,
+      strict:        true,
+    } as any);
+    return FinDepositsApi.create({
+      deposit_type:     depositType,
+      coa_account_code: '21500',
+      amount:           payload.amount,
+      tenant_id:        String(payload.tenant_id),
+      property_id:      String(payload.property_id),
+      unit_id:          String(payload.unit_id),
+      lease_id:         payload.lease_id != null ? String(payload.lease_id) : undefined,
+      status:           'Active',
+      payment_mode:     payload.paymentMode,
+      receipt_ref:      `PDC-${payload.cheque.number}`,
+    });
+  }
 
   // Post receipt journal via the SL-aware posting function
   const voucher = await postLeaseDepositReceipt(

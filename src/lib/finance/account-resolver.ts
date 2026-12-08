@@ -600,7 +600,8 @@ export async function resolveAccountingAccounts(
       rules = [{
         transaction_type: 'PDC_DEPOSIT_AR',
         debit_gl_code: '21400',
-        credit_gl_code: '12413',
+        // A security-deposit cheque settles into Deposits - Leasing Customers, not the rent receivable.
+        credit_gl_code: ctx.pdcType === 'DEPOSIT_PDC' ? '21500' : '12413',
         is_active: true,
       }];
     } else if (ctx.transactionType === 'PDC_RETURN') {

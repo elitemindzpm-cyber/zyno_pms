@@ -4749,16 +4749,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           }
         }
 
-        const depositCollections: Array<{ amount: number; type: "SECURITY" | "QATAR_COOL" | "KAHRAMAA" | "SERVICE_FEE" | "RESERVATION"; mode: "Cash" | "Bank"; paymentMode?: string; bankGlCode?: string; refSuffix?: string }> = [
+        const depositCollections: Array<{ amount: number; type: "SECURITY" | "QATAR_COOL" | "KAHRAMAA" | "SERVICE_FEE" | "RESERVATION"; mode: "Cash" | "Bank"; paymentMode?: string; bankGlCode?: string; refSuffix?: string; cheque?: { number: string; bank?: string; date?: string } }> = [
           ...(collectForm.depositIsSplit
             ? [
                 // Each payment method is posted on its own: cash to cash, bank to the chosen account.
                 { amount: splitCash, type: "SECURITY" as const, mode: "Cash" as const, paymentMode: "Cash", bankGlCode: undefined, refSuffix: "-CSH" },
                 { amount: splitBank, type: "SECURITY" as const, mode: "Bank" as const, paymentMode: "Bank", bankGlCode: collectForm.receivingBankGl || undefined, refSuffix: "-BNK" },
                 // Cheque and token remainder keeps the previous posting until PDC handling is added for it.
-                { amount: Math.max(0, depAmt - splitCash - splitBank), type: "SECURITY" as const, mode: "Bank" as const, paymentMode: "Cheque", bankGlCode: undefined, refSuffix: "-REM" },
+                { amount: Math.max(0, depAmt - splitCash - splitBank), type: "SECURITY" as const, mode: "Bank" as const, paymentMode: "Cheque", bankGlCode: undefined, refSuffix: "-REM",
+                  cheque: collectForm.depositSplitChequeNo ? { number: collectForm.depositSplitChequeNo, bank: collectForm.depositSplitChequeBank, date: collectForm.depositSplitChequeDate } : undefined },
               ]
-            : [{ amount: depAmt, type: "SECURITY" as const, mode: (collectForm.depositMode === "Cash" ? "Cash" as const : "Bank" as const), paymentMode: String(collectForm.depositMode || ""), bankGlCode: collectForm.receivingBankGl || undefined, refSuffix: "" }]),
+            : [{ amount: depAmt, type: "SECURITY" as const, mode: (collectForm.depositMode === "Cash" ? "Cash" as const : "Bank" as const), paymentMode: String(collectForm.depositMode || ""),
+                // A bank account applies only to a bank transfer; a cheque is held as a PDC until it is deposited.
+                bankGlCode: collectForm.depositMode === "Bank Transfer" ? (collectForm.receivingBankGl || undefined) : undefined, refSuffix: "",
+                cheque: collectForm.depositMode === "PDC" && collectForm.depositChequeNo ? { number: collectForm.depositChequeNo, bank: collectForm.depositChequeBank, date: collectForm.depositChequeDate } : undefined }]),
           ...([
             ["utility", utilityAmt, "KAHRAMAA"],
             ["qatarCool", qatarCoolAmt, "QATAR_COOL"],
@@ -4788,7 +4792,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             depositType: deposit.type,
             paymentMode: deposit.paymentMode,
             bankGlCode: deposit.bankGlCode,
-            chequeInHand: deposit.paymentMode === "Cheque",
+            chequeInHand: deposit.paymentMode === "Cheque" || deposit.paymentMode === "PDC",
+            cheque: deposit.cheque,
             receiptDate: collectForm.collectionDate || undefined,
             unit_name: lease.unit,
             ref: `RV-${lease.id}-${deposit.type}${deposit.refSuffix ?? ""}`,
@@ -10735,7 +10740,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 if (splitBank > 0) impacts.push({ label: `Security Deposit — Bank Split (Ref: ${collectForm.depositSplitBankRef || "—"})`, category: "Deposit (21500)", dr: "Bank Operating Account", drCode: "12000", cr: `Security Deposit Liability - ${signatureWorkflowLease.unit}`, crCode: "21500", amount: splitBank });
                 if (splitCheque > 0) impacts.push({ label: `Security Deposit — Cheque Split (${collectForm.depositSplitChequeNo || "—"}${collectForm.depositSplitChequeDate ? `, ${collectForm.depositSplitChequeDate}` : ""})`, category: "Deposit (21500)", dr: "PDC In Hand", drCode: "12900", cr: `Security Deposit Liability - ${signatureWorkflowLease.unit}`, crCode: "21500", amount: splitCheque });
               } else if (depAmt > 0) {
-                impacts.push({ label: `Type 1: Unit Security Deposit (${collectForm.depositMode})`, category: "Deposit (21500)", dr: depDrLabel, drCode: depDrCode, cr: "Security Deposit Liability", crCode: "21500", amount: depAmt });
+                // A deposit cheque is held like a rent PDC; it reaches the bank and 21500 only when deposited and cleared.
+                if (collectForm.depositMode === "PDC") impacts.push({ label: `Type 1: Unit Security Deposit (PDC ${collectForm.depositChequeNo || "—"}, held until deposited)`, category: "Deposit (21500)", dr: "PDC In Hand", drCode: "12900", cr: `Customer(PDC)-${signatureWorkflowLease.unit}`, crCode: "21400", amount: depAmt });
+                else impacts.push({ label: `Type 1: Unit Security Deposit (${collectForm.depositMode})`, category: "Deposit (21500)", dr: depDrLabel, drCode: depDrCode, cr: "Security Deposit Liability", crCode: "21500", amount: depAmt });
               }
               // The debit follows the payment method chosen for each Type 2 deposit (cash, the chosen bank, or PDC in hand).
               const type2Dr = (k: Type2Key) => {
