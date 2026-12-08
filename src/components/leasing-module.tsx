@@ -4692,13 +4692,23 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       }
     }
 
+    // Type 2 deposits are recorded against the payment method chosen for each one, not always cash.
+    const type2VoucherDr = (k: Type2Key) => {
+      const pay = type2Pay[k];
+      if (pay.mode === "Bank Transfer") {
+        const bank = companyBanks.find((b) => b.glCode === pay.bankGl);
+        return { method: "Bank Transfer", debit: bank ? `${bank.bankName} – ${bank.accountTitle} (${bank.glCode})` : "Bank (12000)" };
+      }
+      if (pay.mode === "Cheque") return { method: "Cheque", debit: "PDC In Hand (12900)" };
+      return { method: "Cash", debit: "Cash In Hand (12100)" };
+    };
     const newVouchers: Voucher[] = [
       ...rentVouchers,
       ...depositVouchers,
-      ...(utilityAmt > 0 ? [{ id: `v${vouchers.length + 3}`, leaseId: lease.id, name: "Receipts Voucher - Kahramaa Deposit", receiptNo: `RV-${lease.id}-UTL`, method: "Cash", period: "Kahramaa utility deposit", debit: "Cash In Hand (12100)", credit: "Kahramaa Deposit (21100004)", amount: utilityAmt, status: "posted" as const }] : []),
-      ...(qatarCoolAmt > 0 ? [{ id: `v${vouchers.length + 4}`, leaseId: lease.id, name: "Receipts Voucher - Qatar Cool Deposit", receiptNo: `RV-${lease.id}-QC`, method: "Cash", period: "Qatar Cool utility deposit", debit: "Cash In Hand (12100)", credit: "Qatar Cool Deposit (21100003)", amount: qatarCoolAmt, status: "posted" as const }] : []),
-      ...(reservationAmt > 0 ? [{ id: `v${vouchers.length + 5}`, leaseId: lease.id, name: "Receipts Voucher - Reservation Advance", receiptNo: `RV-${lease.id}-RES`, method: "Cash", period: "Reservation advance", debit: "Cash In Hand (12100)", credit: "Reservation Advance (21100001)", amount: reservationAmt, status: "posted" as const }] : []),
-      ...(serviceFeeAmt > 0 ? [{ id: `v${vouchers.length + 6}`, leaseId: lease.id, name: "Receipts Voucher - Service Fee Deposit", receiptNo: `RV-${lease.id}-SVC`, method: "Cash", period: "Service fee deposit", debit: "Cash In Hand (12100)", credit: "Service Fee Deposit (21100005)", amount: serviceFeeAmt, status: "posted" as const }] : []),
+      ...(utilityAmt > 0 ? [{ id: `v${vouchers.length + 3}`, leaseId: lease.id, name: "Receipts Voucher - Kahramaa Deposit", receiptNo: `RV-${lease.id}-UTL`, period: "Kahramaa utility deposit", ...type2VoucherDr("utility"), credit: "Kahramaa Deposit (21100004)", amount: utilityAmt, status: "posted" as const }] : []),
+      ...(qatarCoolAmt > 0 ? [{ id: `v${vouchers.length + 4}`, leaseId: lease.id, name: "Receipts Voucher - Qatar Cool Deposit", receiptNo: `RV-${lease.id}-QC`, period: "Qatar Cool utility deposit", ...type2VoucherDr("qatarCool"), credit: "Qatar Cool Deposit (21100003)", amount: qatarCoolAmt, status: "posted" as const }] : []),
+      ...(reservationAmt > 0 ? [{ id: `v${vouchers.length + 5}`, leaseId: lease.id, name: "Receipts Voucher - Reservation Advance", receiptNo: `RV-${lease.id}-RES`, period: "Reservation advance", ...type2VoucherDr("reservation"), credit: "Reservation Advance (21100001)", amount: reservationAmt, status: "posted" as const }] : []),
+      ...(serviceFeeAmt > 0 ? [{ id: `v${vouchers.length + 6}`, leaseId: lease.id, name: "Receipts Voucher - Service Fee Deposit", receiptNo: `RV-${lease.id}-SVC`, period: "Service fee deposit", ...type2VoucherDr("serviceFee"), credit: "Service Fee Deposit (21100005)", amount: serviceFeeAmt, status: "posted" as const }] : []),
       ...(guaranteeChequeAmt > 0 ? [{ id: `v${vouchers.length + 7}`, leaseId: lease.id, name: "Receipts Voucher - Guarantee Cheque", receiptNo: `RV-${lease.id}-GCHQ`, method: "Guarantee Cheque", period: "Guarantee cheque security", debit: "Guarantee Cheque In Hand (12900002)", credit: "Guarantee Cheque Received (21200001)", amount: guaranteeChequeAmt, status: "posted" as const }] : []),
       ...(agencyAmt > 0 ? [{ id: `v${vouchers.length + 8}`, leaseId: lease.id, name: "Agency Commission - Revenue", receiptNo: `RV-${lease.id}-AGN`, method: "Cash", period: "One-time fee", debit: "Cash In Hand (12100)", credit: "Agency Commission Income (41201)", amount: agencyAmt, status: "posted" as const }] : []),
       ...(adminAmt > 0 ? [{ id: `v${vouchers.length + 9}`, leaseId: lease.id, name: "Admin Charges - Revenue", receiptNo: `RV-${lease.id}-ADM`, method: "Cash", period: "One-time fee", debit: "Cash In Hand (12100)", credit: "Admin Charges Income (41201)", amount: adminAmt, status: "posted" as const }] : []),
@@ -4900,10 +4910,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-SD`, description: `Unit Security Deposit Cash — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: directDepAmt });
       }
     }
-    if (utilityAmt > 0) addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-UTL`, description: `Kahramaa Utility Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: utilityAmt });
-    if (qatarCoolAmt > 0) addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-QC`, description: `Qatar Cool Utility Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: qatarCoolAmt });
-    if (reservationAmt > 0) addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-RES`, description: `Reservation Advance — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: reservationAmt });
-    if (serviceFeeAmt > 0) addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-SVC`, description: `Service Fee Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: serviceFeeAmt });
+    if (utilityAmt > 0 && type2Pay.utility.mode === "Cash") addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-UTL`, description: `Kahramaa Utility Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: utilityAmt });
+    if (qatarCoolAmt > 0 && type2Pay.qatarCool.mode === "Cash") addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-QC`, description: `Qatar Cool Utility Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: qatarCoolAmt });
+    if (reservationAmt > 0 && type2Pay.reservation.mode === "Cash") addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-RES`, description: `Reservation Advance — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: reservationAmt });
+    if (serviceFeeAmt > 0 && type2Pay.serviceFee.mode === "Cash") addCashBookEntry({ date: today_str, voucher: `RV-${lease.id}-SVC`, description: `Service Fee Deposit — ${lease.tenantName} / ${lease.unit}`, type: "in", amount: serviceFeeAmt });
 
     const isDepositNowCollected = includeDeposit ? true : Boolean((lease as any).depositCollected);
     const isRentNowCollected = includeRent ? true : Boolean((lease as any).rentCollected);
@@ -10727,10 +10737,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               } else if (depAmt > 0) {
                 impacts.push({ label: `Type 1: Unit Security Deposit (${collectForm.depositMode})`, category: "Deposit (21500)", dr: depDrLabel, drCode: depDrCode, cr: "Security Deposit Liability", crCode: "21500", amount: depAmt });
               }
-              if (utilityAmt > 0) impacts.push({ label: "Type 2: Kahramaa Utility Deposit", category: "Deposit (21100)", dr: "Cash In Hand", drCode: "12100", cr: "Kahramaa Deposit - Tenant", crCode: "21100004", amount: utilityAmt });
-              if (qatarCoolAmt > 0) impacts.push({ label: "Type 2: Qatar Cool Deposit", category: "Deposit (21100)", dr: "Cash In Hand", drCode: "12100", cr: "Qatar Cool Deposit - Tenant", crCode: "21100003", amount: qatarCoolAmt });
-              if (reservationAmt > 0) impacts.push({ label: "Type 2: Reservation Advance", category: "Deposit (21100)", dr: "Cash In Hand", drCode: "12100", cr: "Reservation Advance - Tenant", crCode: "21100001", amount: reservationAmt });
-              if (serviceFeeAmt > 0) impacts.push({ label: "Type 2: Service Fee Deposit", category: "Deposit (21100)", dr: "Cash In Hand", drCode: "12100", cr: "Service Fee Deposit - Tenant", crCode: "21100005", amount: serviceFeeAmt });
+              // The debit follows the payment method chosen for each Type 2 deposit (cash, the chosen bank, or PDC in hand).
+              const type2Dr = (k: Type2Key) => {
+                const pay = type2Pay[k];
+                if (pay.mode === "Bank Transfer") {
+                  const bank = companyBanks.find((b) => b.glCode === pay.bankGl);
+                  return bank ? { dr: `${bank.bankName} – ${bank.accountTitle}`, drCode: bank.glCode } : { dr: "Bank (select account)", drCode: "12000" };
+                }
+                if (pay.mode === "Cheque") return { dr: "PDC In Hand", drCode: "12900" };
+                return { dr: "Cash In Hand", drCode: "12100" };
+              };
+              if (utilityAmt > 0) impacts.push({ label: `Type 2: Kahramaa Utility Deposit (${type2Pay.utility.mode})`, category: "Deposit (21100)", ...type2Dr("utility"), cr: "Kahramaa Deposit - Tenant", crCode: "21100004", amount: utilityAmt });
+              if (qatarCoolAmt > 0) impacts.push({ label: `Type 2: Qatar Cool Deposit (${type2Pay.qatarCool.mode})`, category: "Deposit (21100)", ...type2Dr("qatarCool"), cr: "Qatar Cool Deposit - Tenant", crCode: "21100003", amount: qatarCoolAmt });
+              if (reservationAmt > 0) impacts.push({ label: `Type 2: Reservation Advance (${type2Pay.reservation.mode})`, category: "Deposit (21100)", ...type2Dr("reservation"), cr: "Reservation Advance - Tenant", crCode: "21100001", amount: reservationAmt });
+              if (serviceFeeAmt > 0) impacts.push({ label: `Type 2: Service Fee Deposit (${type2Pay.serviceFee.mode})`, category: "Deposit (21100)", ...type2Dr("serviceFee"), cr: "Service Fee Deposit - Tenant", crCode: "21100005", amount: serviceFeeAmt });
               if (guaranteeChequeAmt > 0) impacts.push({ label: "Type 2: Guarantee Cheque Security", category: "Deposit (21100)", dr: "PDC In Hand", drCode: "12900", cr: "Guarantee Cheque Liability", crCode: "21100006", amount: guaranteeChequeAmt });
               if (agencyAmt > 0) impacts.push({ label: "Agency Commission", category: "Revenue", dr: "Cash In Hand", drCode: "12100", cr: "Agency Commission Income", crCode: "41201", amount: agencyAmt });
               if (adminAmt > 0) impacts.push({ label: "Admin Charges", category: "Revenue", dr: "Cash In Hand", drCode: "12100", cr: "Admin Charges Income", crCode: "41201", amount: adminAmt });
