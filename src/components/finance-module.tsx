@@ -5465,7 +5465,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     } catch (e: any) { toast.error(e?.message || "Could not change the status"); }
   }
 
-  const [form, setForm] = useState({
+  // A new voucher always starts blank: carrying the last voucher's tenant, amount and accounts into the form
+  // made it look as if that voucher had not been saved.
+  const blankVoucherForm = () => ({
     // Blank = the next continuous number (PV-/JV-/RV-YYYY-NNNNNN) is allocated by the server on save.
     voucher_no: "",
     date: new Date().toISOString().split("T")[0],
@@ -5479,6 +5481,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     chequeNo: "",
     chequeDate: new Date().toISOString().split("T")[0],
   });
+  const [form, setForm] = useState(blankVoucherForm);
 
   useEffect(() => {
     if (type !== "Payment Voucher") return;
@@ -5984,7 +5987,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           </div>
           <Badge variant="outline">{registerSearch.trim() ? `${filtered.filter(matchesRegisterSearch).length} of ${filtered.length}` : filtered.length} Vouchers</Badge>
           <Button size="sm" onClick={() => {
-            setForm(f => ({ ...f, voucher_no: "", chequeNo: "" }));
+            setForm(blankVoucherForm());
             setOpen(true);
           }} className="gap-2">
             <Plus className="h-4 w-4" /> Create {type}
