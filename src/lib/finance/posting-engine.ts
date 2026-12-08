@@ -1153,6 +1153,8 @@ export async function postPdcReturn(
   chequeNumber: string,
   unitCode?: string,
   pdcType: PdcType = 'RENT_PDC',
+  /** Ledger date. A cheque replaced by cash or a bank transfer is cancelled on the day that money was received. Defaults to today. */
+  postingDate?: string,
 ): Promise<PostingResult> {
 
   const { debit: drAcct, credit: crAcct } = await resolveAccountingAccounts({
@@ -1166,7 +1168,7 @@ export async function postPdcReturn(
 
   return postVoucher({
     voucher_type: 'Journal',
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: (postingDate && /^\d{4}-\d{2}-\d{2}/.test(postingDate)) ? postingDate.slice(0, 10) : new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
     description: `PDC Returned – ${chequeNumber}${unitCode ? ` – ${unitCode}` : ''}`,
     tenant_id: tenantId,

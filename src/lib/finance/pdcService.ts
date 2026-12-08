@@ -1217,6 +1217,7 @@ export async function cashDepositInPlaceOfPdc(
       ctx.cheque_number,
       ctx.unitCode,
       ctx.pdcType,
+      dateStr,
     );
     // Note: Cash collected in place of a cancelled PDC remains in Cash In Hand (12100001)
     // and is deposited to the bank separately when cash till deposits are made.
@@ -1302,6 +1303,7 @@ export async function bankTransferInPlaceOfPdc(
       ctx.cheque_number,
       ctx.unitCode,
       ctx.pdcType,
+      dateStr,
     );
   }
 
