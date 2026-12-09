@@ -599,7 +599,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
       const monthlyRent = Number(
         lease.monthlyRent ||
         (lease.rental_amount
-          ? Math.round(lease.rental_amount / (lease.lease_period_months || 12))
+          ? monthlyFromTotal(Number(lease.rental_amount), leaseTermMonths(lease.commencement_date, lease.expiry_date, lease.lease_period_months))
           : 0)
       );
       return {
@@ -901,9 +901,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                   </tr>
                 ) : (
                   paginatedLeases.map((lease) => {
-                    const periodMonths = Number(lease.lease_period_months || 0);
-                    const rawRental = Number(lease.rental_amount || 0);
-                    const monthlyRent = lease.monthlyRent || (rawRental > 0 ? (rawRental <= 20000 ? rawRental : Math.round((rawRental / (periodMonths > 0 ? periodMonths : 12)) * 100) / 100) : 0);
+                    // rental_amount is the contract total; divide by the lease's own term (e.g. 2 months), never a guess.
+                    const monthlyRent = lease.monthlyRent || monthlyFromTotal(Number(lease.rental_amount || 0), leaseTermMonths(lease.commencement_date, lease.expiry_date, lease.lease_period_months));
                     return (
                     <tr key={lease.id} className="hover:bg-muted/10 transition-colors">
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground whitespace-nowrap">{lease.lease_number || 'N/A'}</td>
