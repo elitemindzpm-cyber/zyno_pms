@@ -199,6 +199,8 @@ type Customer = {
   email: string;
   permanentAddress?: string;
   localAddress?: string;
+  /** P.O. Box, printed on the lease contract. */
+  poBox?: string;
   status: CustomerStatus;
 
   // Uploaded document attachments
@@ -1519,6 +1521,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             email: (c.email_address || c.email || "") === "-" ? "" : (c.email_address || c.email || ""),
             nationality: (c.nationality || "") === "—" || (c.nationality || "") === "-" ? "" : (c.nationality || ""),
             customerStatus: c.customer_status || "Active",
+            poBox: c.po_box || "",
+            currentAddress: c.current_address || c.local_address || "",
+            localAddress: c.local_address || c.current_address || "",
             status: "active" as any, _source: "db",
           };
 
@@ -2321,15 +2326,22 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const pay = type2Pay[k];
     return (
       <div className="rounded-md border border-emerald-500/20 bg-background/60 p-2 space-y-1.5">
-        <Select value={pay.mode} onValueChange={(v) => setType2(k, { mode: v as Type2Pay["mode"] })}>
+        {/* Each company bank account is its own choice, so a bank transfer is recorded against the bank it went into. */}
+        <Select
+          value={pay.mode === "Bank Transfer" && pay.bankGl ? `bank:${pay.bankGl}` : pay.mode}
+          onValueChange={(v) => setType2(k, v.startsWith("bank:") ? { mode: "Bank Transfer", bankGl: v.slice(5) } : { mode: v as Type2Pay["mode"] })}
+        >
           <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="Cash">Cash</SelectItem>
-            <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-            <SelectItem value="Cheque">Cheque / PDC</SelectItem>
+            <SelectItem value="Cash">Cash In Hand (12100)</SelectItem>
+            {companyBanks.filter((b) => b.glCode).map((bank) => (
+              <SelectItem key={bank.glCode} value={`bank:${bank.glCode}`}>Bank Transfer – {bank.bankName} – {bank.accountTitle} ({bank.glCode})</SelectItem>
+            ))}
+            {companyBanks.filter((b) => b.glCode).length === 0 && <SelectItem value="Bank Transfer">Bank Transfer (no bank accounts set up in Finance → Banking)</SelectItem>}
+            <SelectItem value="Cheque">Cheque / PDC (12900)</SelectItem>
           </SelectContent>
         </Select>
-        {pay.mode === "Bank Transfer" && (
+        {pay.mode === "Bank Transfer" && !pay.bankGl && companyBanks.some((b) => b.glCode) && (
           <Select value={pay.bankGl} onValueChange={(v) => setType2(k, { bankGl: v })}>
             <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Receiving bank account" /></SelectTrigger>
             <SelectContent>
@@ -3088,6 +3100,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     email: "",
     permanentAddress: "",
     localAddress: "",
+    poBox: "",
 
     // Document file attachments
     qidFile: "",
@@ -3775,6 +3788,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       trade_name: customerForm.tradeName || null,
       trade_licence_no: customerForm.tradeLicenceNo || null,
       computer_card_no: customerForm.computerCardNo || null,
+      po_box: customerForm.poBox?.trim() || null,
+      current_address: customerForm.currentAddress || customerForm.localAddress || null,
+      local_address: customerForm.currentAddress || customerForm.localAddress || null,
     };
 
     let savedCustomer: { id: string; customer_code: string } | null = null;
@@ -4591,7 +4607,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           });
         }
       } else {
-        const fullDeposit = Number(collectForm.depositAmount) || lease.securityDeposit;
+        const fullDeposit = String(collectForm.depositAmount ?? "").trim() !== "" ? (Number(collectForm.depositAmount) || 0) : lease.securityDeposit;
         depAmt = fullDeposit;
         const directDepAmt = Math.max(0, fullDeposit - appliedToken);
 
@@ -5071,7 +5087,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         tenantNameEn: lease.tenantName || customer?.name || "Valued Tenant",
         tenantQid: (customer as any)?.qatarId || customer?.qid || (customer as any)?.crNumber || (lease as any).tenantQid || "—",
         tenantMobile: customer?.mobile || customer?.phone || (lease as any).tenantMobile || "—",
-        tenantPoBox: customer?.poBox || undefined,
+        tenantPoBox: (customer as any)?.poBox || undefined,
         tenantEmail: (customer as any)?.email || (lease as any).email || "",
         tenantAddressEn: customer?.address || "",
         propertyAddressEn: lease.property,
@@ -7712,6 +7728,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         className="bg-background text-xs"
                       />
                     </Field>
+                    <Field label="P.O. Box">
+                      <Input
+                        placeholder="e.g. 3050"
+                        value={customerForm.poBox || ""}
+                        onChange={(event) => setCustomerForm((form) => ({ ...form, poBox: event.target.value }))}
+                        className="bg-background text-xs"
+                      />
+                    </Field>
                     <Field label="Preferred Communication">
                       <Select value={customerForm.preferredCommunication || "WhatsApp"} onValueChange={(val) => setCustomerForm((form) => ({ ...form, preferredCommunication: val }))}>
                         <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
@@ -8672,6 +8696,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     className="bg-background text-xs"
                   />
                 </Field>
+                <Field label="P.O. Box">
+                  <Input
+                    placeholder="e.g. 3050"
+                    value={customerForm.poBox || ""}
+                    onChange={(event) => setCustomerForm((form) => ({ ...form, poBox: event.target.value }))}
+                    className="bg-background text-xs"
+                  />
+                </Field>
                 <Field label="Remarks">
                   <Input
                     placeholder="Optional notes..."
@@ -9176,6 +9208,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     trade_name: customerForm.tradeName || null,
                     trade_licence_no: customerForm.tradeLicenceNo || null,
                     computer_card_no: customerForm.computerCardNo || null,
+                    po_box: customerForm.poBox?.trim() || null,
+                    current_address: customerForm.currentAddress || customerForm.localAddress || null,
+                    local_address: customerForm.currentAddress || customerForm.localAddress || null,
                   };
                   db.from("customers").update(dbUpdatePayload).eq("id", editCustomerData.id).then(({ error }) => {
                     if (error) {
@@ -10620,7 +10655,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                       {(() => {
                         const total = (Number(collectForm.depositSplitCash) || 0) + (Number(collectForm.depositSplitBank) || 0) + (Number(collectForm.depositSplitCheque) || 0) + (Number(collectForm.appliedTokenAdvance) || 0);
-                        const expected = Number(collectForm.depositAmount) || signatureWorkflowLease?.securityDeposit || 0;
+                        const expected = String(collectForm.depositAmount ?? "").trim() !== "" ? (Number(collectForm.depositAmount) || 0) : (signatureWorkflowLease?.securityDeposit || 0);
                         return total > 0 ? (
                           <div className={`text-xs rounded px-2.5 py-1.5 flex items-center justify-between ${Math.abs(total - expected) < 1 ? "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
                             }`}>
@@ -10715,7 +10750,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               const depAmt = includeDeposit
                 ? (collectForm.depositIsSplit
                   ? splitCash + splitBank + splitCheque
-                  : (Number(collectForm.depositAmount) || signatureWorkflowLease.securityDeposit))
+                  : (String(collectForm.depositAmount ?? "").trim() !== "" ? (Number(collectForm.depositAmount) || 0) : signatureWorkflowLease.securityDeposit))
                 : 0;
               const depDrLabel = collectForm.depositIsSplit ? "Multiple (Split)"
                 : (collectForm.depositMode === "Cash" ? "Cash In Hand" : collectForm.depositMode === "Bank Transfer" ? "Bank Operating Account" : "PDC In Hand");
@@ -15888,6 +15923,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           primaryMobile: customer?.primaryMobile || customer?.mobile || "",
                           primaryEmail: customer?.primaryEmail || customer?.email || "",
                           currentAddress: customer?.currentAddress || customer?.localAddress || "",
+                          poBox: (customer as any)?.poBox || "",
                           preferredCommunication: customer?.preferredCommunication || "WhatsApp",
                           customerStatus: customer?.customerStatus || "Active",
                           approvalStatus: customer?.approvalStatus || "Approved",

@@ -939,9 +939,9 @@ export async function clearPdc(
 export async function returnPdc(
   pdcId: number | string,
   chequeNo?: string,
-  options?: PdcContextHints,
+  options?: PdcContextHints & { returnDate?: string },
 ) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = options?.returnDate || new Date().toISOString().split('T')[0];
 
   // 1. Resolve GL context first to validate existence & status
   const ctx = await resolveGlContext(pdcId, chequeNo, options);
@@ -993,6 +993,7 @@ export async function returnPdc(
         ctx.cheque_number,
         ctx.unitCode,
         ctx.pdcType,
+        today,
       );
     } catch (e: any) {
       console.error('[returnPdc] GL posting failed:', e?.message || e);
@@ -1034,9 +1035,9 @@ export async function bouncePdc(
   pdcId: number | string,
   chequeNo?: string,
   reason?: string,
-  options?: PdcContextHints,
+  options?: PdcContextHints & { returnDate?: string },
 ) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = options?.returnDate || new Date().toISOString().split('T')[0];
 
   const ctx = await resolveGlContext(pdcId, chequeNo, options);
 

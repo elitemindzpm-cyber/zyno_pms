@@ -490,6 +490,18 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         }
       });
 
+      // The database keeps a lease "ACTIVE" after its end date; show it by its dates instead:
+      // past the end date -> EXPIRED, ending within 90 days -> EXPIRING. Renewed leases stay RENEWED.
+      const in90 = new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0];
+      finalLeases.forEach((l) => {
+        const st = String(l.lease_status || '').toUpperCase();
+        if (st !== 'ACTIVE' && st !== 'EXPIRING') return;
+        const end = toRawDate(l.expiry_date);
+        if (!end) return;
+        if (end < todayStr) l.lease_status = 'EXPIRED';
+        else if (end <= in90) l.lease_status = 'EXPIRING';
+      });
+
       setLeases(finalLeases);
     } catch (e) {
       console.error(e);

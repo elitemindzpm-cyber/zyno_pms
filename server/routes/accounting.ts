@@ -2205,11 +2205,134 @@ router.post('/recon-statements', async (req: Request, res: Response) => {
 });
 
 // D8: SQL-backed AR/AP Ageing report computed in MariaDB from fin_ar_invoices / fin_ap_invoices.
+/**
+ * AR ageing built from the tenant-receivable ledger (12413xxx), so it always equals the GL / Trial Balance.
+ * Each unit's receipts (cleared PDCs, bank transfers, cash) pay off that unit's oldest invoices first;
+ * what is left over is shown as an advance (negative). Receipts posted without a unit are matched by the
+ * unit code in brackets at the end of their description, e.g. "... (BO61-42)".
+ */
+async function computeArAgeingFromGl(asOf: string) {
+  const invoices = await prisma.$queryRaw<any[]>`
+    SELECT i.id, i.invoice_no, COALESCE(i.tenant, 'Unknown Tenant') AS party, COALESCE(i.property, '') AS property,
+           COALESCE(i.unit, '') AS unit, i.invoice_date, COALESCE(i.due_date, i.invoice_date) AS due_date,
+           i.amount, i.paid_amount, i.status,
+           (SELECT MAX(vl.unit_id) FROM fin_vouchers v JOIN fin_voucher_lines vl ON vl.voucher_id = v.id
+             WHERE vl.account_code LIKE '12413%' AND vl.debit_amount > 0 AND LOWER(v.status) = 'posted'
+               AND (v.voucher_number = i.voucher_number OR v.reference_no = i.invoice_no)) AS gl_unit_id,
+           (SELECT SUM(vl.debit_amount) FROM fin_vouchers v JOIN fin_voucher_lines vl ON vl.voucher_id = v.id
+             WHERE vl.account_code LIKE '12413%' AND vl.debit_amount > 0 AND LOWER(v.status) = 'posted'
+               AND (v.voucher_number = i.voucher_number OR v.reference_no = i.invoice_no)) AS gl_amount
+      FROM fin_ar_invoices i
+     WHERE i.invoice_date <= ${asOf}`;
+  const lines = await prisma.$queryRaw<any[]>`
+    SELECT vl.unit_id, vl.debit_amount AS dr, vl.credit_amount AS cr, v.voucher_number, v.reference_no,
+           v.description, v.voucher_date
+      FROM fin_voucher_lines vl JOIN fin_vouchers v ON v.id = vl.voucher_id
+     WHERE vl.account_code LIKE '12413%' AND LOWER(v.status) = 'posted' AND v.voucher_date <= ${asOf}`;
+
+  const invNos = new Set<string>(invoices.map((i) => String(i.invoice_no)));
+  const unitByCode = new Map<string, string>();
+  const infoByUnit = new Map<string, { party: string; property: string; unit: string }>();
+  for (const i of invoices) {
+    if (!i.gl_unit_id) continue;
+    if (i.unit) unitByCode.set(String(i.unit).trim().toUpperCase(), String(i.gl_unit_id));
+    infoByUnit.set(String(i.gl_unit_id), { party: i.party, property: i.property, unit: i.unit });
+  }
+  const resolveUnit = (l: any): string => {
+    if (l.unit_id) return String(l.unit_id);
+    const m = String(l.description || '').match(/\(([^()]+)\)\s*$/);
+    const code = m ? m[1].trim().toUpperCase() : '';
+    return (code && unitByCode.get(code)) || '__unassigned__';
+  };
+
+  type Open = { id: string; invoiceNo: string; party: string; property: string; unit: string; invoiceDate: string; dueDate: string; amount: number; status: string; desc?: string };
+  const openByUnit = new Map<string, Open[]>();
+  const creditByUnit = new Map<string, number>();
+  const push = (u: string, o: Open) => { const a = openByUnit.get(u) || []; a.push(o); openByUnit.set(u, a); };
+  const ungl: any[] = [];
+
+  for (const i of invoices) {
+    if (!i.gl_unit_id) { ungl.push(i); continue; }
+    push(String(i.gl_unit_id), {
+      id: String(i.id), invoiceNo: i.invoice_no, party: i.party, property: i.property, unit: i.unit,
+      invoiceDate: dateOnly(i.invoice_date), dueDate: dateOnly(i.due_date), amount: money2(i.gl_amount ?? i.amount), status: i.status,
+    });
+  }
+  for (const l of lines) {
+    const u = resolveUnit(l);
+    const dr = Number(l.dr) || 0, cr = Number(l.cr) || 0;
+    if (cr > 0) creditByUnit.set(u, money2((creditByUnit.get(u) || 0) + cr));
+    // A debit that is not an invoice (e.g. a dishonoured cheque restored to the tenant) is its own open item.
+    const isInvoice = invNos.has(String(l.voucher_number)) || invNos.has(String(l.reference_no));
+    if (dr > 0 && !isInvoice) {
+      const info = infoByUnit.get(u) || { party: 'Unknown Tenant', property: '', unit: '' };
+      push(u, {
+        id: `gl-${l.voucher_number}-${u}`, invoiceNo: String(l.voucher_number || l.reference_no || 'Journal'),
+        party: info.party, property: info.property, unit: info.unit,
+        invoiceDate: dateOnly(l.voucher_date), dueDate: dateOnly(l.voucher_date), amount: money2(dr), status: 'Posted',
+        desc: l.description,
+      });
+    }
+  }
+
+  const items: any[] = [];
+  const dayDiff = (d: string) => Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(d)) / 86400000) || 0);
+  for (const [u, list] of openByUnit) {
+    list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.invoiceDate.localeCompare(b.invoiceDate));
+    let credit = creditByUnit.get(u) || 0;
+    for (const o of list) {
+      const applied = Math.min(credit, o.amount);
+      credit = money2(credit - applied);
+      const out = money2(o.amount - applied);
+      if (out <= 0.005) continue;
+      items.push({ ...o, paid: money2(applied), out, days: dayDiff(o.dueDate) });
+    }
+    creditByUnit.set(u, credit);
+  }
+  for (const [u, credit] of creditByUnit) {
+    if (credit <= 0.005) continue;
+    const info = infoByUnit.get(u) || { party: 'Unassigned receipts', property: '', unit: '' };
+    items.push({ id: `advance-${u}`, invoiceNo: 'Advance received', party: info.party, property: info.property, unit: info.unit,
+      invoiceDate: asOf, dueDate: asOf, amount: 0, paid: credit, out: -credit, days: 0, status: 'Advance' });
+  }
+  // Invoices never posted to the ledger keep their own paid amount.
+  for (const i of ungl) {
+    const out = money2(Number(i.amount) - Number(i.paid_amount));
+    if (out <= 0.005 || String(i.status).toLowerCase() === 'paid') continue;
+    items.push({ id: String(i.id), invoiceNo: i.invoice_no, party: i.party, property: i.property, unit: i.unit,
+      invoiceDate: dateOnly(i.invoice_date), dueDate: dateOnly(i.due_date), amount: money2(i.amount), paid: money2(i.paid_amount), out,
+      days: dayDiff(dateOnly(i.due_date)), status: i.status });
+  }
+
+  const byParty = new Map<string, any>();
+  const totals = { current: 0, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0, totalOutstanding: 0 };
+  for (const it of items) {
+    const days = it.days, out = it.out;
+    const bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
+    const key = `${it.party}||${it.property}`;
+    let p = byParty.get(key);
+    if (!p) { p = { partyName: it.party, property: it.property, invoiceCount: 0, current: 0, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0, totalOutstanding: 0, items: [] as any[] }; byParty.set(key, p); }
+    p.invoiceCount += 1;
+    p.totalOutstanding = money2(p.totalOutstanding + out);
+    totals.totalOutstanding = money2(totals.totalOutstanding + out);
+    const f = bucket === 'current' ? 'current' : bucket === '1_30' ? 'days1To30' : bucket === '31_60' ? 'days31To60' : bucket === '61_90' ? 'days61To90' : 'days90Plus';
+    p[f] = money2(p[f] + out); (totals as any)[f] = money2((totals as any)[f] + out);
+    p.items.push({ id: it.id, invoiceNo: it.invoiceNo, partyName: it.party, property: it.property, unit: it.unit,
+      invoiceDate: it.invoiceDate, dueDate: it.dueDate, daysOverdue: days, bucket, originalAmount: it.amount,
+      paidAmount: it.paid, outstandingAmount: out, status: it.status, ...(it.desc ? { description: it.desc } : {}) });
+  }
+  return { data: Array.from(byParty.values()), totals };
+}
+
 router.get('/ageing', async (req: Request, res: Response) => {
   try {
     if (!readGuard(req, res, 'ageing report')) return;
     const type = String(req.query.type || 'ar').toLowerCase() === 'ap' ? 'ap' : 'ar';
     const asOf = isoDate(req.query.as_of) || new Date().toISOString().slice(0, 10);
+    if (type === 'ar') {
+      const { data, totals } = await computeArAgeingFromGl(asOf);
+      return res.json({ data, totals, type, asOf });
+    }
 
     const rows = type === 'ap'
       ? await prisma.$queryRaw<any[]>`
@@ -2256,36 +2379,6 @@ router.get('/ageing', async (req: Request, res: Response) => {
         invoiceDate: dateOnly(r.invoice_date), dueDate: dateOnly(r.due_date), daysOverdue: days, bucket,
         originalAmount: money2(r.amount), paidAmount: money2(r.paid_amount), outstandingAmount: out, status: r.status,
       });
-    }
-    // Money received (cleared or replaced cheques) that is more than the lease's invoices is an advance: it shows
-    // as a negative amount for the tenant instead of being lost.
-    if (type === 'ar') {
-      const adv = await prisma.$queryRaw<any[]>`
-        SELECT l.id AS lease_id,
-               COALESCE((SELECT MAX(i.tenant) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), c.full_name, 'Unknown Tenant') AS party,
-               COALESCE((SELECT MAX(i.property) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), pr.title, '') AS property,
-               COALESCE((SELECT SUM(amount) FROM fin_pdc_register r WHERE r.lease_id = l.id AND r.status IN ('Cleared', 'Replaced')), 0) AS received,
-               COALESCE((SELECT SUM(paid_amount) FROM fin_ar_invoices i WHERE i.lease_id = l.id OR i.lease_id = l.lease_number), 0) AS applied
-          FROM leases l LEFT JOIN customers c ON c.id = l.customer_id LEFT JOIN properties pr ON pr.id = l.property_id`;
-      for (const a of adv) {
-        const credit = money2(Number(a.received) - Number(a.applied));
-        if (credit <= 0.005) continue;
-        const partyKey = `${a.party}||${a.property}`;
-        let p = byParty.get(partyKey);
-        if (!p) {
-          p = { partyName: a.party, property: a.property, invoiceCount: 0, current: 0, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0, totalOutstanding: 0, items: [] as any[] };
-          byParty.set(partyKey, p);
-        }
-        p.current = money2(p.current - credit);
-        p.totalOutstanding = money2(p.totalOutstanding - credit);
-        totals.current = money2(totals.current - credit);
-        totals.totalOutstanding = money2(totals.totalOutstanding - credit);
-        p.items.push({
-          id: `advance-${a.lease_id}`, invoiceNo: 'Advance received', partyName: a.party, property: a.property, unit: '',
-          invoiceDate: asOf, dueDate: asOf, daysOverdue: 0, bucket: 'current',
-          originalAmount: 0, paidAmount: credit, outstandingAmount: -credit, status: 'Advance',
-        });
-      }
     }
     res.json({ data: Array.from(byParty.values()), totals, type, asOf });
   } catch (e: any) { fail(res, 'ageing', e, 'Failed to compute ageing report'); }

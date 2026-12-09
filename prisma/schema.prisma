@@ -280,6 +280,7 @@ model customers {
   email_address             String?   @db.Text
   permanent_address         String?   @db.Text
   local_address             String?   @db.Text
+  po_box                    String?   @db.VarChar(50)
   emergency_contact_name    String?   @db.Text
   emergency_contact_phone   String?   @db.Text
   employer_name             String?   @db.Text

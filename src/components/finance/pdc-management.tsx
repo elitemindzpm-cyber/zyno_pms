@@ -292,6 +292,15 @@ function GlConfirmModal({
             <p className="text-[10px] text-rose-700 dark:text-rose-300">
               * Categorized return memo enables automated 7-Day Legal Notice (Article 357) and Rental Dispute Committee (RDC) dossier filing.
             </p>
+            <Label className="font-semibold text-xs text-rose-950 dark:text-rose-100 pt-1 block">
+              Return / Bounce Date <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              type="date"
+              value={depositDate || ""}
+              onChange={(e) => onDepositDateChange?.(e.target.value)}
+              className="h-8 text-xs w-44 bg-background"
+            />
           </div>
         )}
 
@@ -414,7 +423,7 @@ function GlConfirmModal({
           <Button variant="outline" onClick={onCancel} disabled={loading}>Cancel</Button>
           <Button
             onClick={onConfirm}
-            disabled={loading || (config.action === "cancel" && (!cancelReason?.trim() || !depositDate))}
+            disabled={loading || ((config.action === "cancel" || config.action === "return") && !depositDate) || (config.action === "cancel" && !cancelReason?.trim())}
             className={config.color === "red" ? "bg-red-600 hover:bg-red-700 text-white" : config.color === "emerald" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""}
           >
             {loading ? <><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Processing…</> : `Confirm ${config.action === "deposit" ? "Deposit" : config.action === "clear" ? "Clear" : config.action === "cancel" ? "Cancel Cheque" : "Return"}`}
@@ -1420,9 +1429,10 @@ export function PdcManagement() {
             bankAccountId: chosenBank?.id,
             bankAccountName: chosenBank?.accountTitle || existingBankLabel || bankInfo.glName,
             bankAccountCode: chosenBank?.glCode || bankInfo.glCode,
+            returnDate: depositDate || todayStr,
           });
         } else {
-          await returnPdc(id, String(chqNo), hints);
+          await returnPdc(id, String(chqNo), { ...hints, returnDate: depositDate || todayStr });
         }
       }
 
@@ -1507,7 +1517,7 @@ export function PdcManagement() {
         addVoucher({
           voucher_no: `VCH-RET-${chqNo}`,
           voucher_type: "Journal Voucher",
-          date: todayStr,
+          date: depositDate || todayStr,
           name: `PDC Cheque Returned / Dishonoured – ${chqNo} (${tenant} - ${unit})`,
           debit: "Rent PDC In Hand",
           debit_code: "12900001",
@@ -1522,7 +1532,7 @@ export function PdcManagement() {
         addVoucher({
           voucher_no: `VCH-RET-AR-${chqNo}`,
           voucher_type: "Journal Voucher",
-          date: todayStr,
+          date: depositDate || todayStr,
           name: `Tenant Dues Restored on Dishonour – ${chqNo} (${tenant} - ${unit})`,
           debit: "Tenant Rent Receivable",
           debit_code: "12413001",

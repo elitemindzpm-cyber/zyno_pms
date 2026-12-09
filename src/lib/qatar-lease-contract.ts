@@ -1036,14 +1036,14 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
               <div>Contract is made on ${longDateEnHtml(d.contractDate || "")}</div>
               <div>This contract has been made between :</div>
               <div><strong>${d.landlordNameEn}</strong>, P.O.Box: ${d.landlordPoBox}, ${d.landlordAddressEn} (herein after called LANDLORD) and</div>
-              <div><strong>${upperNameKeepTitle(d.tenantNameEn || "")}</strong>, ID No: ${d.tenantQid}, Mob : ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? `, Email : ${d.tenantEmail}` : ""}.<br/>(herein after called TENANT).</div>
+              <div><strong>${upperNameKeepTitle(d.tenantNameEn || "")}</strong>, ID No: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? `, P.O. Box: ${d.tenantPoBox}, Doha –Qatar` : ""}, Mob : ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? `, Email : ${d.tenantEmail}` : ""}.<br/>(herein after called TENANT).</div>
               <div class="note-text"><strong>(Note: - ${d.occupancyConditionEn})</strong></div>
             </td>
             <td class="col-ar">
               <div>ابرمت هذا العقد بتاريخ ${longDateAr(d.contractDate || "")} م</div>
               <div>تم ابرام هذا العقد بين كلا من:</div>
               <div><strong>${d.landlordNameAr}</strong> ص .ب رقم: ${d.landlordPoBox} ${d.landlordAddressAr} (ويشار اليها فيما يلي بعبارة المؤجر) و</div>
-              <div><strong>${d.tenantNameAr}</strong> بطاقة الشخصية رقم: ${d.tenantQid} ، رقم الجوال ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? ` ، البريد الإلكتروني ${d.tenantEmail}` : ""} (ويشار اليها فيما يلي بعبارة المستأجر)</div>
+              <div><strong>${d.tenantNameAr}</strong> بطاقة الشخصية رقم: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? ` ، ص.ب رقم ${d.tenantPoBox} الدوحة - قطر` : ""} ، رقم الجوال ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? ` ، البريد الإلكتروني ${d.tenantEmail}` : ""} (ويشار اليها فيما يلي بعبارة المستأجر)</div>
               <div class="note-text"><strong>(ملاحظة : ${d.occupancyConditionAr})</strong></div>
             </td>
           </tr>

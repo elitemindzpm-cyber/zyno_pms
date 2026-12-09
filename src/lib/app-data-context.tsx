@@ -538,6 +538,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           mobile:   c.mobile_number || c.mobile || c.phone || "",
           email:    c.email_address || c.email || "",
           nationality: c.nationality || "",
+          poBox:    c.po_box || "",
           customerStatus: c.customer_status || "Active",
           status:   "active" as any,
           _source:  "db",
