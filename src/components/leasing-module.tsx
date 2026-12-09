@@ -5096,7 +5096,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         zoneAr: (lease as any).zoneAr || propObj?.area_zone || lease.property,
         streetNumber: propObj?.street_building_name || (lease as any).streetNumber || undefined,
         // Building: the property's plot/building number, else the unit's own Block / Tower.
-        buildingNumber: propObj?.plot_building_no || unitObj?.block_tower || (lease as any).buildingNumber || undefined,
+        buildingNumber: propObj?.plot_building_no || propObj?.building_no || unitObj?.block_tower || unitObj?.building_no || (lease as any).buildingNumber || undefined,
         propertyUnitNumber: lease.unit,
         monthlyRent: Number(lease.monthlyRent) || 0,
         // Exactly what was agreed on the lease. No fallback to a month's rent.

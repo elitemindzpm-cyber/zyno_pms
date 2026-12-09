@@ -481,8 +481,6 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   const rent = Number(raw.monthlyRent || raw.rent || raw.rental_amount || raw.current_rent || raw.price || 0);
   const deposit = Number(raw.securityDepositAmount ?? raw.securityDeposit ?? raw.security_deposit ?? raw.security_deposit_amount ?? 0);
   const utilDeposit = Number(raw.electricityWaterDeposit ?? raw.utilityDeposit ?? 0);
-  const pdcTotal = Number(raw.pdc_count ?? raw.pdcCount ?? raw.number_of_pdc ?? 12);
-  const postDatedCount = Math.max(0, pdcTotal - 1);
 
   const sDate = raw.startDate || raw.leaseStartDate || raw.commencement_date || raw.contract_start_date || "2026-09-01";
   const eDate = raw.endDate || raw.leaseEndDate || raw.expiry_date || raw.contract_end_date || "2027-08-31";
@@ -525,7 +523,7 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   const streetName = raw.streetNameEn || raw.street_name || raw.streetName || "";
   const streetNameAr = raw.streetNameAr || raw.street_name_ar || streetName;
   const street = raw.streetNumber || raw.street_building_name || raw.street_no || "—";
-  const building = raw.buildingNumber || raw.building_no || raw.property_code || "—";
+  const building = raw.buildingNumber || raw.building_no || raw.plot_building_no || raw.block_tower || "—";
 
   const depositRatio = rent > 0 && deposit > 0 ? deposit / rent : 0;
   const depositWholeMonths = depositRatio > 0 && Number.isInteger(depositRatio) && depositRatio <= 12 ? depositRatio : 0;
@@ -537,6 +535,12 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   const termMonths: number = hasRentFree
     ? 13
     : (raw.leaseMonthsCount || (sDate && eDate ? calculateMonthSpan(sDate, eDate) : 12));
+
+  // Cheques cannot outnumber the months of the term (a 6-month renewal = 1 current + 5 postdated), whatever
+  // default count the lease record still carries.
+  const pdcRaw = Number(raw.pdc_count ?? raw.pdcCount ?? raw.number_of_pdc ?? 12);
+  const pdcTotal = Number.isFinite(termMonths) && termMonths > 0 && !hasRentFree ? Math.min(pdcRaw, termMonths) : pdcRaw;
+  const postDatedCount = Math.max(0, pdcTotal - 1);
 
   const durationWordsEn = hasRentFree
     ? "13 months (12 paid + 1 rent-free concession month)"
@@ -579,13 +583,13 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     contractDate: formatEnglishDate(contractDateSrc),
     contractDateAr: formatArabicDate(contractDateSrc),
 
-    landlordNameEn: raw.landlordNameEn || "M/s. AL AMEEN ENTERPRISES",
-    landlordNameAr: raw.landlordNameAr || "السادة/ الأمين للمشاريع",
+    landlordNameEn: raw.landlordNameEn || "M/s. AL AMEEN REAL ESTATE",
+    landlordNameAr: raw.landlordNameAr || "السادة/ الأمين للعقارات",
     landlordPoBox: raw.landlordPoBox || "5213",
     landlordAddressEn: raw.landlordAddressEn || "Doha, Qatar",
     landlordAddressAr: raw.landlordAddressAr || "الدوحة- قطر",
-    landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Enterprises").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()),
-    landlordSignNameAr: raw.landlordSignNameAr || raw.landlordNameAr || "السادة/ الأمين للمشاريع",
+    landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Real Estate").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()),
+    landlordSignNameAr: raw.landlordSignNameAr || raw.landlordNameAr || "السادة/ الأمين للعقارات",
     tenantSignNameEn: raw.tenantSignNameEn || titleCaseName(tenantName),
     tenantSignNameAr: raw.tenantSignNameAr || raw.tenantNameAr || `السيد/ ${toArabicTenantName(tenantName)}`,
     landlordPhone: raw.landlordPhone || "+974 4400 0000",
