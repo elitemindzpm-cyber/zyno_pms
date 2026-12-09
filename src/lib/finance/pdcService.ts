@@ -1358,7 +1358,7 @@ export async function cancelPdc(
   pdcId: number | string,
   chequeNo?: string,
   reason?: string,
-  options?: PdcContextHints,
+  options?: PdcContextHints & { cancelDate?: string },
 ) {
   // 0. State guard — cancellation is only valid for physical-custody PDCs.
   const ctx = await resolveGlContext(pdcId, chequeNo, options);
@@ -1414,6 +1414,7 @@ export async function cancelPdc(
         reason,
         ctx.unitCode,
         ctx.pdcType,
+        options?.cancelDate,
       );
     }
   } catch (err) {

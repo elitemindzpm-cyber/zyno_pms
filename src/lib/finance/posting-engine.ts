@@ -1243,6 +1243,8 @@ export async function postPdcCancel(
   reason?: string,
   unitCode?: string,
   pdcType: PdcType = 'RENT_PDC',
+  /** Cancellation date (YYYY-MM-DD); defaults to today. */
+  cancelDate?: string,
 ): Promise<PostingResult> {
 
   const { debit: drAcct, credit: crAcct } = await resolveAccountingAccounts({
@@ -1256,7 +1258,7 @@ export async function postPdcCancel(
 
   return postVoucher({
     voucher_type: 'Journal',
-    voucher_date: new Date().toISOString().split('T')[0],
+    voucher_date: cancelDate || new Date().toISOString().split('T')[0],
     reference_no: chequeNumber,
     description: `PDC Cancelled – ${chequeNumber}${reason ? ` – ${reason}` : ''}`,
     tenant_id: tenantId,

@@ -256,6 +256,15 @@ function GlConfirmModal({
               onChange={(e) => onCancelReasonChange?.(e.target.value)}
               className="text-xs"
             />
+            <Label className="font-semibold text-xs text-foreground pt-1 block">
+              Cancellation Date <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              type="date"
+              value={depositDate || ""}
+              onChange={(e) => onDepositDateChange?.(e.target.value)}
+              className="h-8 text-xs w-44"
+            />
           </div>
         )}
 
@@ -405,7 +414,7 @@ function GlConfirmModal({
           <Button variant="outline" onClick={onCancel} disabled={loading}>Cancel</Button>
           <Button
             onClick={onConfirm}
-            disabled={loading || (config.action === "cancel" && !cancelReason?.trim())}
+            disabled={loading || (config.action === "cancel" && (!cancelReason?.trim() || !depositDate))}
             className={config.color === "red" ? "bg-red-600 hover:bg-red-700 text-white" : config.color === "emerald" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""}
           >
             {loading ? <><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Processing…</> : `Confirm ${config.action === "deposit" ? "Deposit" : config.action === "clear" ? "Clear" : config.action === "cancel" ? "Cancel Cheque" : "Return"}`}
@@ -1401,7 +1410,7 @@ export function PdcManagement() {
           clearedDate: depositDate || todayStr,
         });
       } else if (action === "cancel") {
-        await cancelPdc(id, String(chqNo), cancelReason || "Cancelled by Finance Officer", hints);
+        await cancelPdc(id, String(chqNo), cancelReason || "Cancelled by Finance Officer", { ...hints, cancelDate: depositDate || todayStr });
       } else {
         const wasDepositedOrCleared = (pdc.status || "").toLowerCase() === "deposited" || (pdc.status || "").toLowerCase() === "cleared";
         if (wasDepositedOrCleared) {
@@ -1529,7 +1538,7 @@ export function PdcManagement() {
         addVoucher({
           voucher_no: `VCH-CNL-${chqNo}`,
           voucher_type: "Journal Voucher",
-          date: todayStr,
+          date: depositDate || todayStr,
           name: `PDC Cancelled – ${chqNo} (${tenant} - ${unit}) [${cancelReason}]`,
           debit: "Customer PDC Liability",
           debit_code: "21400001",
