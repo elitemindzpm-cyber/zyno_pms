@@ -3305,6 +3305,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     if (options?.terminateLease) {
       const targetDisp = options.disposition || "Available";
+      persistLeaseClosed(lease);
       setLeases((items) =>
         items.map((item) =>
           item.id === lease.id
@@ -6174,6 +6175,19 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
   }
 
+  // A closed lease (terminated at move-out or settled) is saved as CLOSED, so after a reload it no longer
+  // holds its unit and the unit can be leased again.
+  function persistLeaseClosed(lease: Lease) {
+    const num = String((lease as any).contractNumber || (lease as any).lease_number || "").trim();
+    void db.from("leases").update({ lease_status: "CLOSED" }).eq("id", lease.id).select("id").then(({ data, error }: any) => {
+      if ((error || !data || data.length === 0) && num) {
+        void db.from("leases").update({ lease_status: "CLOSED" }).eq("lease_number", num).then(({ error: e2 }: any) => {
+          if (e2) console.warn("[persistLeaseClosed]", e2.message);
+        });
+      }
+    });
+  }
+
   function approveSettlement(settlement: Settlement) {
     const refundable = settlement.depositReceived - settlement.outstandingRent - settlement.damages - settlement.utilityCharges - settlement.otherDeductions;
     setSettlements((items) => items.map((item) => (item.id === settlement.id ? { ...item, approval: "paid" } : item)));
@@ -6185,6 +6199,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const lease = leases.find((item) => item.id === settlement.leaseId);
     if (lease) {
       setLeases((items) => items.map((item) => (item.id === lease.id ? { ...item, status: "closed" } : item)));
+      persistLeaseClosed(lease);
       {
         // If the unit has already been re-let, settling the old deposit must not free it again.
         const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.status !== "closed");
@@ -6544,6 +6559,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     // 5. Close lease and update unit disposition
     if (lease) {
+      persistLeaseClosed(lease);
       setLeases((items) => items.map((item) => (
         item.id === lease.id
           ? {
