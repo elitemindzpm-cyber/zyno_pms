@@ -64,7 +64,21 @@ const EMPTY_FILTERS: Filters = {
 };
 
 export function LeasesModule({ role }: LeasesModuleProps) {
-  const { leases: contextLeases } = useAppData();
+  const { leases: contextLeases, customers: contextCustomers } = useAppData();
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // Customers saved in the database, for the lease Edit tenant picker.
+  const customerOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return (contextCustomers || [])
+      .filter((c: any) => c?.id && UUID_RE.test(String(c.id)) && (c.name || c.displayName))
+      .map((c: any) => ({ id: String(c.id), name: String(c.displayName || c.name).trim(), code: String(c.customerId || c.customer_code || '') }))
+      .filter((c) => { const k = c.name.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [contextCustomers]);
+  const findCustomerByName = (name: string) => {
+    const k = String(name || '').trim().toUpperCase();
+    return k ? customerOptions.find((c) => c.name.toUpperCase() === k) : undefined;
+  };
   const [leases, setLeases] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
@@ -310,6 +324,8 @@ export function LeasesModule({ role }: LeasesModuleProps) {
         has_rent_free: editForm.has_rent_free,
         rent_free_period_days: rentFreeDays,
         rent_free_position: editForm.rent_free_position,
+        // The tenant chosen in the Edit dialog links the lease to that customer.
+        ...(findCustomerByName(editForm.tenant_name) ? { customer_id: findCustomerByName(editForm.tenant_name)!.id } : {}),
       };
 
       let updateRes = await db
@@ -1037,10 +1053,18 @@ export function LeasesModule({ role }: LeasesModuleProps) {
               <div className="space-y-1">
                 <Label className="text-[11px] font-semibold">Tenant Name</Label>
                 <Input
+                  list="lease-edit-customers"
+                  placeholder="Type to search customers..."
                   value={editForm.tenant_name}
                   onChange={e => setEditForm({ ...editForm, tenant_name: e.target.value })}
                   className="h-8"
                 />
+                <datalist id="lease-edit-customers">
+                  {customerOptions.map(c => <option key={c.id} value={c.name}>{c.code}</option>)}
+                </datalist>
+                {editForm.tenant_name.trim() && !findCustomerByName(editForm.tenant_name) && (
+                  <p className="text-[10px] text-amber-700">Not a saved customer: pick one from the list to link the lease to that customer.</p>
+                )}
               </div>
             </div>
 
