@@ -66,6 +66,7 @@ import {
 } from "@/lib/db";
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
 import { useAppData } from "@/lib/app-data-context";
+import { isLeaseActiveOnDate } from "@/lib/lease-availability";
 
 export interface UnitsModuleProps {
   role: "admin" | "prop-mgr" | "owner";
@@ -286,6 +287,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       const propertyIds = (loadedProperties || []).map((p) => p.id);
       const loadedUnits = await fetchUnits();
       const propMap = new Map((loadedProperties || []).map((p) => [p.id, p.title]));
+      const todayYmd = new Date().toISOString().slice(0, 10);
       
       // Merge with context leases
       const enrichedUnits = (loadedUnits || [])
@@ -299,7 +301,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
             (l.unit?.toLowerCase() === unit.unit_ref?.toLowerCase() ||
              l.unit?.toLowerCase() === unit.unit_name?.toLowerCase() ||
              l.unit?.toLowerCase() === unit.unit_code?.toLowerCase()) &&
-            (l.status === "active" || l.status === "fully_signed" || l.status === "collection_completed")
+            isLeaseActiveOnDate(l, new Date(`${todayYmd}T12:00:00`))
           );
 
           if (activeLease) {
@@ -501,7 +503,17 @@ export function UnitsModule({ role }: UnitsModuleProps) {
   // Occupancy: match on property_id (fixed mapping)
   const filtered = units.filter((unit) => {
     let matchStatus: boolean;
-    const isVacant = unit.status?.toLowerCase() === "available" || unit.lease_status?.toLowerCase() === "vacant";
+    const unitStatus = String(unit.status || "").toLowerCase();
+    const leaseStatus = String(unit.lease_status || "").toLowerCase();
+    const isMaintenance = unitStatus.includes("maintenance");
+    const isVacant = !isMaintenance && (
+      unitStatus === "available" ||
+      unitStatus === "vacant" ||
+      leaseStatus === "vacant" ||
+      leaseStatus === "closed" ||
+      leaseStatus === "terminated" ||
+      (!unitStatus && !leaseStatus)
+    );
     
     if (filterStatus === "all") {
       matchStatus = true;
@@ -513,6 +525,8 @@ export function UnitsModule({ role }: UnitsModuleProps) {
         end.setHours(0, 0, 0, 0);
         matchStatus = end >= today && end <= in60Days;
       }
+    } else if (filterStatus.toLowerCase() === "available") {
+      matchStatus = isVacant;
     } else {
       matchStatus = unit.status?.toLowerCase() === filterStatus.toLowerCase();
     }
@@ -545,10 +559,18 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       (u.lease_status?.toLowerCase() === "leased" && u.status?.toLowerCase() !== "available"),
   ).length;
   const available = scopeUnits.filter(
-    (u) =>
-      u.status?.toLowerCase() === "available" ||
-      u.lease_status?.toLowerCase() === "vacant" ||
-      (!u.status && !u.lease_status),
+    (u) => {
+      const status = String(u.status || "").toLowerCase();
+      const leaseStatus = String(u.lease_status || "").toLowerCase();
+      return !status.includes("maintenance") && (
+        status === "available" ||
+        status === "vacant" ||
+        leaseStatus === "vacant" ||
+        leaseStatus === "closed" ||
+        leaseStatus === "terminated" ||
+        (!status && !leaseStatus)
+      );
+    },
   ).length;
   const maintenance = scopeUnits.filter(
     (u) =>

@@ -1,4 +1,5 @@
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { leaseOverlapsDateRange } from "@/lib/lease-availability";
 import { kvStore } from "@/lib/kv-store";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -1202,6 +1203,16 @@ function LeasingPage() {
     const activeUnits = realUnits.length > 0 ? realUnits : units;
     const unit = activeUnits.find((item) => item.unit === reservationForm.unit);
     if (!unit || unit.status !== "Available") return;
+    const requestedStart = reservationForm.startDate || today.toISOString().slice(0, 10);
+    const hasLeaseConflict = leases.some((lease) =>
+      lease.property === unit.property &&
+      lease.unit === unit.unit &&
+      leaseOverlapsDateRange(lease, requestedStart, reservationForm.proposedEndDate || undefined)
+    );
+    if (hasLeaseConflict) {
+      toast.error(`Unit ${unit.unit} has a lease covering the requested reservation dates.`);
+      return;
+    }
     const reservationId = `r${reservations.length + 1}`;
     const tokenAmt = Number(reservationForm.tokenAmount) || 0;
     const reservation: Reservation = {
@@ -3007,6 +3018,26 @@ function LeasingPage() {
         if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
         else window.dispatchEvent(new Event("pms_data_updated"));
       });
+    const leaseDbId =
+      lease.reservationId && !String(lease.reservationId).startsWith("res-")
+        ? lease.reservationId
+        : !String(lease.id).startsWith("L-") && !String(lease.id).startsWith("res-")
+        ? lease.id
+        : null;
+    if (leaseDbId) {
+      db
+        .from("leases")
+        .update({ lease_status: "CHECKOUT", updated_at: new Date().toISOString() } as any)
+        .eq("id", leaseDbId)
+        .then(({ error }: { error: any }) => {
+          if (error) {
+            console.error("[Checkout] Failed to mark lease as checked out in Db:", error.message);
+            toast.error("The unit was released, but the lease status could not be updated. Please refresh and verify.");
+          } else {
+            window.dispatchEvent(new Event("pms_data_updated"));
+          }
+        });
+    }
     toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
 
     recordAudit({
@@ -3139,8 +3170,11 @@ function LeasingPage() {
                       r => r.property === u.property && r.unit === u.unit && (r.status === "reserved" || r.status === "converted")
                     );
                     if (isReserved) return false;
+                    const requestedStart = reservationForm.startDate || today.toISOString().slice(0, 10);
                     const isLeased = leases.some(
-                      l => l.property === u.property && l.unit === u.unit && (l.status === "active" || l.status === "fully_signed" || l.status === "collection_completed")
+                      l => l.property === u.property &&
+                        l.unit === u.unit &&
+                        leaseOverlapsDateRange(l, requestedStart, reservationForm.proposedEndDate || undefined)
                     );
                     if (isLeased) return false;
                     return true;

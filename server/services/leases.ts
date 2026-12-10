@@ -468,7 +468,33 @@ export async function terminateLease(id: string, input: Record<string, any> = {}
       where: { lease_id: id, status: { in: UNMATURED_PDC_STATUSES }, cheque_date: { gt: new Date() } },
       data: { status: 'Cancelled' },
     });
-    if (lease.unit_id) await tx.units.updateMany({ where: { id: lease.unit_id }, data: { status: 'Available' } });
+    if (lease.unit_id) {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const otherLeases = await tx.leases.findMany({
+        where: {
+          unit_id: lease.unit_id,
+          id: { not: id },
+          lease_status: { in: ACTIVE_LEASE_STATUSES },
+          expiry_date: { gte: today },
+        },
+        select: { commencement_date: true },
+      });
+      if (!otherLeases.some((other) => !other.commencement_date || other.commencement_date <= today)) {
+        await tx.units.updateMany({
+          where: { id: lease.unit_id },
+          data: {
+            status: 'Available',
+            lease_status: 'VACANT',
+            current_tenant: null,
+            contract_no: null,
+            contract_start_date: null,
+            contract_end_date: null,
+            current_rent: null,
+          },
+        });
+      }
+    }
     return res.count;
   });
 

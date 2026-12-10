@@ -73,6 +73,7 @@ export interface PdcContextHints {
   bankAccountId?: string;
   bankAccountName?: string;
   bankAccountCode?: string;
+  pdcType?: PdcType;
 }
 
 export interface ParsedPdcIdentifier {
@@ -373,19 +374,61 @@ async function resolveGlContext(
     hints?.maturityDate ||
     undefined;
 
-  // A cheque collected as a security deposit was posted as "PDC Received – <chq> – <unit> (Security Deposit)".
-  let pdcType: PdcType = 'RENT_PDC';
-  try {
-    if (effectiveChq) {
-      const { data: depRows } = await db
-        .from('fin_vouchers')
-        .select('id')
-        .eq('reference_no', effectiveChq)
-        .like('description', `PDC Received – ${effectiveChq}${derivedUnit ? ` – ${derivedUnit}` : '%'}${SECURITY_DEPOSIT_PDC_MARK}`)
-        .limit(1);
-      if (depRows && depRows.length) pdcType = 'DEPOSIT_PDC';
+  // The deposit register is authoritative when available; older security PDCs
+  // are identified by the marker on their original receipt voucher.
+  let pdcType: PdcType = hints?.pdcType || 'RENT_PDC';
+  if (!hints?.pdcType && effectiveChq) {
+    let depositLookupSucceeded = false;
+    let receiptLookupSucceeded = false;
+    const leaseRef = hints?.leaseId ?? pdcRow?.lease_id;
+    try {
+      let depositQuery = db
+        .from('fin_deposits')
+        .select('deposit_type, coa_account_code')
+        .eq('receipt_ref', `PDC-${effectiveChq}`);
+      if (leaseRef && UUID_RE.test(String(leaseRef))) {
+        depositQuery = depositQuery.eq('lease_id', String(leaseRef));
+      } else if (scope.unit_id) {
+        depositQuery = depositQuery.eq('unit_id', scope.unit_id);
+      }
+      const { data: deposits, error: depositError } = await depositQuery.limit(10);
+      if (depositError) throw depositError;
+      depositLookupSucceeded = true;
+      if ((deposits || []).some((deposit: any) =>
+        String(deposit.deposit_type || '').toUpperCase().includes('SECURITY') ||
+        String(deposit.coa_account_code || '').startsWith('215')
+      )) {
+        pdcType = 'DEPOSIT_PDC';
+      }
+    } catch (error) {
+      console.error(`[resolveGlContext] Deposit-register lookup failed for PDC ${effectiveChq}:`, error);
     }
-  } catch { /* default: rent PDC */ }
+
+    if (pdcType !== 'DEPOSIT_PDC') {
+      try {
+        const { data: vouchers, error: voucherError } = await db
+          .from('fin_vouchers')
+          .select('description')
+          .eq('reference_no', effectiveChq)
+          .like('description', `%${SECURITY_DEPOSIT_PDC_MARK}`)
+          .limit(10);
+        if (voucherError) throw voucherError;
+        receiptLookupSucceeded = true;
+        const markedVouchers = (vouchers || []).filter((voucher: any) => {
+          const description = String(voucher.description || '').toLowerCase();
+          return description.includes(SECURITY_DEPOSIT_PDC_MARK.toLowerCase()) &&
+            (!derivedUnit || description.includes(derivedUnit.toLowerCase()));
+        });
+        if (markedVouchers.length > 0) pdcType = 'DEPOSIT_PDC';
+      } catch (error) {
+        console.error(`[resolveGlContext] Receipt-voucher lookup failed for PDC ${effectiveChq}:`, error);
+      }
+    }
+
+    if (pdcType !== 'DEPOSIT_PDC' && !depositLookupSucceeded && !receiptLookupSucceeded) {
+      throw new Error(`Could not determine whether PDC ${effectiveChq} is rent or a security deposit.`);
+    }
+  }
 
   return {
     amount:        resolvedAmount,

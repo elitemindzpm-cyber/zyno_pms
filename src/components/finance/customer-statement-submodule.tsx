@@ -1096,8 +1096,11 @@ export function CustomerStatementSubModule({
 
     customerPdcs.forEach((p, idx) => {
       const amt = Number(p.amount) || 0;
-      grandTotal += amt;
       const lease = customerLeases.find((l) => l.id === p.leaseId);
+      const resolvedUnit = p.unit || (p as any).unit_ref || lease?.unit || currentCustomer.unit || "Unit";
+      if (unitFilter !== "ALL" && resolvedUnit.trim().toLowerCase() !== unitFilter.trim().toLowerCase()) return;
+
+      grandTotal += amt;
       const st = (p.status || "in_hand").toLowerCase().trim();
 
       let normalizedStatus: "in_hand" | "deposited" | "cleared" | "bounced" | "cancelled" | "replaced" = "in_hand";
@@ -1122,8 +1125,6 @@ export function CustomerStatementSubModule({
       }
 
       const resolvedProperty = p.property || (p as any).property_name || lease?.property || currentCustomer.property || "Property";
-      const resolvedUnit = p.unit || (p as any).unit_ref || lease?.unit || currentCustomer.unit || "Unit";
-
       rows.push({
         id: p.id || `pdc-${idx}`,
         chequeNo: p.chequeNo || p.chequeNumber || (p as any).cheque_number || `CHQ-${1000 + idx}`,
@@ -1145,6 +1146,7 @@ export function CustomerStatementSubModule({
       const vUnit = (v.unit_ref || "").trim().toLowerCase();
       const matchesUnit = Boolean(vUnit && customerUnitsList.some(u => u.trim().toLowerCase() === vUnit));
       if (!matchesCust && !matchesUnit) return;
+      if (unitFilter !== "ALL" && vUnit !== unitFilter.trim().toLowerCase()) return;
       const isPdcRcv = v.voucher_no.startsWith("VCH-PDC-RCV-");
       const isGuaranteeChequeVoucher =
         v.method === "Guarantee Cheque" ||
@@ -1202,7 +1204,7 @@ export function CustomerStatementSubModule({
         grandTotal,
       },
     };
-  }, [currentCustomer, customerPdcs, customerLeases, vouchers]);
+  }, [currentCustomer, customerPdcs, customerLeases, customerUnitsList, unitFilter, vouchers]);
 
   // Date range presets
   const handleDatePreset = (preset: "all" | "year" | "6m" | "quarter" | "month") => {

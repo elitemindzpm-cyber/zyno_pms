@@ -21,6 +21,7 @@ import { getDayBasedRentFreeDays, calculateContractPeriodMonthlyRevenue, parseDa
 import { REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
+import { isLeaseBillable } from "@/lib/lease-availability";
 
 interface BulkInvoiceDialogProps {
   open: boolean;
@@ -353,7 +354,10 @@ export function BulkInvoiceDialog({
 
     // Find all units and leases for this property
     const propUnits = units.filter(u => u.property === selectedProperty);
-    const propLeases = leases.filter(l => l.property === selectedProperty);
+    const propLeases = leases.filter(l => l.property === selectedProperty && isLeaseBillable(l));
+    const unitsWithLeaseHistory = new Set(
+      leases.filter(l => l.property === selectedProperty).map(l => l.unit.trim().toLowerCase())
+    );
 
     const items: BatchItem[] = [];
     const usedUnits = new Set<string>();
@@ -422,7 +426,14 @@ export function BulkInvoiceDialog({
 
     // Also include occupied units without explicit lease record
     propUnits.forEach((u, idx) => {
-      if (!usedUnits.has(u.unit) && (u.status === "Occupied" || (u as any).currentTenant)) {
+      const unitStatus = String(u.status || "").toLowerCase();
+      const isVacant = unitStatus === "available" || unitStatus === "vacant" || unitStatus.includes("maintenance");
+      if (
+        !usedUnits.has(u.unit) &&
+        !unitsWithLeaseHistory.has(u.unit.trim().toLowerCase()) &&
+        !isVacant &&
+        (unitStatus === "occupied" || (u as any).currentTenant)
+      ) {
         const baseRent = Number(u.rent) || 5000;
         const amt = propertyPricingMode === "lease" ? baseRent : (parseFloat(propertyFixedAmount) || baseRent);
         const unitClean = u.unit.replace(/[^\w]/g, "").slice(-4);
@@ -462,7 +473,12 @@ export function BulkInvoiceDialog({
       const cust = customers.find(c => String(c.id) === selectedCustomerId || c.name === selectedCustomerId || c.customerId === selectedCustomerId);
       const custName = cust?.name || selectedCustomerId;
 
-      const custLeases = leases.filter(l => leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName));
+      const custLeases = leases.filter(l =>
+        isLeaseBillable(l) && leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName)
+      );
+      const hasLeaseHistory = leases.some(l =>
+        leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName)
+      );
 
       const items: BatchItem[] = [];
       if (custLeases.length > 0) {
@@ -523,7 +539,7 @@ export function BulkInvoiceDialog({
             concessionNote: !proration ? "Outside selected billing month" : alreadyBilled ? `Already Invoiced (${existingRef || targetMonthKey})` : (prorationNote || concession.note),
           });
         });
-      } else {
+      } else if (!hasLeaseHistory) {
         // Strict: Only include if customer record itself has real property & unit (no fake fallbacks)
         const custProp = (cust as any)?.property;
         const custUnit = (cust as any)?.unit;
@@ -557,11 +573,13 @@ export function BulkInvoiceDialog({
       const activeCustomers = customers.filter(c => leases.some(l => l.customerId === c.id || l.tenantName === c.name) || Boolean((c as any).property && (c as any).unit)).slice(0, 15);
       const items: BatchItem[] = activeCustomers.map((c, idx) => {
         // The customer's lease that runs in the billing month (the latest one if a renewal overlaps it), else the first.
-        const mine = leases.filter(l => leaseBelongsTo(l, [c.id, (c as any).customerId], c.name));
+        const mine = leases.filter(l =>
+          isLeaseBillable(l) && leaseBelongsTo(l, [c.id, (c as any).customerId], c.name)
+        );
         const mStart = `${targetMonthKey}-01`, mEnd = `${targetMonthKey}-31`;
         const running = mine.filter(l => String(l.startDate || "") <= mEnd && String(l.endDate || "9999") >= mStart)
           .sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
-        const lease = running[0] || mine[0];
+        const lease = running[0];
         const baseRent = lease ? Number(lease.monthlyRent) : 0;
         const unitVal = lease?.unit || (c as any).unit || "Unit 1";
         const propVal = lease?.property || (c as any).property || "";

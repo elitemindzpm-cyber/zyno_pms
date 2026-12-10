@@ -593,7 +593,7 @@ export async function resolveAccountingAccounts(
         debit_gl_code: '12000',
         debit_sl_code: '12000001',
         credit_gl_code: '12900',
-        credit_sl_code: '12900001',
+        credit_sl_code: ctx.pdcType === 'DEPOSIT_PDC' ? '12900002' : '12900001',
         is_active: true,
       }];
     } else if (ctx.transactionType === 'PDC_DEPOSIT_AR') {
@@ -609,7 +609,7 @@ export async function resolveAccountingAccounts(
         transaction_type: 'PDC_RETURN',
         debit_gl_code: '21400',
         credit_gl_code: '12900',
-        credit_sl_code: '12900001',
+        credit_sl_code: ctx.pdcType === 'DEPOSIT_PDC' ? '12900002' : '12900001',
         is_active: true,
       }];
     } else if (ctx.transactionType === 'PDC_CANCEL') {
@@ -617,14 +617,14 @@ export async function resolveAccountingAccounts(
         transaction_type: 'PDC_CANCEL',
         debit_gl_code: '21400',
         credit_gl_code: '12900',
-        credit_sl_code: '12900001',
+        credit_sl_code: ctx.pdcType === 'DEPOSIT_PDC' ? '12900002' : '12900001',
         is_active: true,
       }];
     } else if (ctx.transactionType === 'PDC_COLLECTION') {
       rules = [{
         transaction_type: 'PDC_COLLECTION',
         debit_gl_code: '12900',
-        debit_sl_code: '12900001',
+        debit_sl_code: ctx.pdcType === 'DEPOSIT_PDC' ? '12900002' : '12900001',
         credit_gl_code: '21400',
         is_active: true,
       }];
