@@ -78,6 +78,7 @@ import { PropertyWiseProfitAndLossSubModule, PropertyWiseDetailedPnlSubModule } 
 import { UnbilledUnitsReportSubModule } from "@/components/finance/unbilled-units-report";
 import { ArApAgingReportSubModule } from "@/components/finance/ar-ap-aging-report";
 import { VendorStatementSubModule } from "@/components/finance/vendor-statement-submodule";
+import { EmployeeCashCollectionStatement } from "@/components/finance/employee-cash-collection-statement";
 import { PdcMaturityForecastReportSubModule } from "@/components/finance/pdc-maturity-report";
 import { LeaseExpiryVacancyReportSubModule } from "@/components/finance/lease-expiry-vacancy-report";
 import { UtilityRechargeRecoverySubModule } from "@/components/finance/utility-recharge-report";
@@ -189,6 +190,7 @@ const FINANCE_NAV = [
       { key: "ar_ap_aging", label: "AR & AP Aging Report", icon: Clock },
       { key: "customer_statement", label: "Customer Statement of Account", icon: FileText },
       { key: "vendor_statement", label: "Vendor Statement of Account", icon: Users },
+      { key: "employee_cash_statement", label: "Employee Cash Collection Statement", icon: Users },
       { key: "pdc_maturity_report", label: "PDC Maturity & Bounce Forecast", icon: FileCheck },
       // Hidden for the management presentation (vacancy loss needs per-unit base rent; utility recharge and deposit/snagging figures were misleading). Re-add the three entries to show them again.
       { key: "property_pnl", label: "Property wise Profit and Loss", icon: Building2 },
@@ -309,6 +311,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "ar_ap_aging": return <ArApAgingReportSubModule />;
     case "customer_statement": return <CustomerStatementSubModule />;
     case "vendor_statement": return <VendorStatementSubModule />;
+    case "employee_cash_statement": return <EmployeeCashCollectionStatement />;
     case "pdc_maturity_report": return <PdcMaturityForecastReportSubModule />;
     case "lease_expiry_report": return <LeaseExpiryVacancyReportSubModule />;
     case "utility_recharge_report": return <UtilityRechargeRecoverySubModule />;
@@ -1111,6 +1114,7 @@ function BudgetHeadSubModule() {
           allocated_amount: allocated,
           annual_limit: allocated,
           fiscal_year: fyYear,
+          account_code: form.account_code,
         }),
       });
       const dbId = saved?.data?.id ? String(saved.data.id) : editingItem?.id || `bh-${Date.now()}`;
@@ -5480,6 +5484,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     method: type === "Payment Voucher" ? "Bank Transfer" : type === "Receipt Voucher" ? "Bank Transfer" : "Batch",
     chequeNo: "",
     chequeDate: new Date().toISOString().split("T")[0],
+    // Receipt Voucher only: what the money is for. A deposit is recorded against the unit's deposit register.
+    receiptFor: "RENT" as "RENT" | "SECURITY" | "KAHRAMAA",
   });
   const [form, setForm] = useState(blankVoucherForm);
 
@@ -5860,6 +5866,64 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
       toast.error("Amount must be greater than zero.");
       return;
     }
+    // Security / Kahramaa deposit received directly: posted by the deposit service (Dr Cash / Bank, Cr 21500 unit SL
+    // or 21100004 Kahramaa Deposit) and saved in the deposit register against the lease and unit, like a deposit
+    // collected at lease signing.
+    if (type === "Receipt Voucher" && form.receiptFor !== "RENT") {
+      const lease = selectedReceiptLease;
+      if (!lease) {
+        toast.error("Select the tenant lease and unit the deposit belongs to.");
+        return;
+      }
+      const drCode = accountCode(form.debit);
+      if (!drCode) {
+        toast.error("Select the Cash or Bank account that received the deposit.");
+        return;
+      }
+      const isCash = drCode.startsWith("121");
+      const depositType = form.receiptFor === "KAHRAMAA" ? "KAHRAMAA" : "SECURITY";
+      const label = depositType === "KAHRAMAA" ? "Kahramaa Deposit" : "Security Deposit";
+      try {
+        const { collectSecurityDeposit } = await import("@/lib/finance/depositService");
+        await collectSecurityDeposit({
+          amount: amt,
+          tenant_id: String((lease as any).customerId || ""),
+          property_id: String((lease as any).propertyId || lease.property),
+          unit_id: String((lease as any).unitId || lease.unit),
+          lease_id: lease.id,
+          mode: isCash ? "Cash" : "Bank",
+          bankGlCode: isCash ? undefined : drCode,
+          paymentMode: form.method,
+          depositType,
+          receiptDate: form.date,
+          ref: form.voucher_no.trim() || form.name.trim() || `${label} received`,
+          unit_name: lease.unit,
+        });
+        addFinanceStoreVoucher({
+          voucher_no: form.voucher_no.trim() || `RV-DEP-${Date.now().toString().slice(-6)}`,
+          voucher_type: "Receipt Voucher",
+          date: form.date,
+          name: `${form.name || label} — ${lease.tenantName} (${lease.unit})`,
+          debit: form.debit,
+          debit_code: drCode,
+          credit: form.credit,
+          credit_code: depositType === "KAHRAMAA" ? "21100004" : "21500",
+          amount: amt,
+          method: form.method,
+          property_name: lease.property,
+          unit_ref: lease.unit,
+          tenant_name: lease.tenantName,
+        }, { skipDbPersist: true });
+        window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+        toast.success(`${label} of QAR ${amt.toLocaleString()} received for ${lease.tenantName} (${lease.unit}).`);
+        setOpen(false);
+      } catch (error: any) {
+        console.error(error);
+        toast.error(error?.message || `Failed to record the ${label.toLowerCase()}.`);
+      }
+      return;
+    }
+
     const crCode = accountCode(form.credit);
     if (type === "Receipt Voucher" && (crCode === "41100" || crCode === "41100001")) {
       toast.error("Receipt Vouchers cannot credit 41100 Rental Revenue directly. Use 12413001 Tenant Receivables — Unit SL (or 41200/41900 for non-AR income).");
@@ -6180,10 +6244,42 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       ...current,
                       leaseId: lease?.id || "",
                       property: lease ? resolveCanonicalPropertyName(lease.property, lease.unit, current.property) : current.property,
-                      credit: lease ? "12413001 - Tenant Receivables — Unit SL" : current.credit,
+                      credit: lease
+                        ? current.receiptFor === "SECURITY" ? "21500 - Security Deposit — Unit SL"
+                          : current.receiptFor === "KAHRAMAA" ? "21100004 - Kahramaa Deposit"
+                          : "12413001 - Tenant Receivables — Unit SL"
+                        : current.credit,
                     }));
                   }}
                 />
+              </div>
+            )}
+
+            {type === "Receipt Voucher" && (
+              <div>
+                <Label className="text-[11px] font-semibold">Receipt For *</Label>
+                <Select
+                  value={form.receiptFor}
+                  onValueChange={(v: "RENT" | "SECURITY" | "KAHRAMAA") => setForm(current => ({
+                    ...current,
+                    receiptFor: v,
+                    credit: v === "SECURITY" ? "21500 - Security Deposit — Unit SL"
+                      : v === "KAHRAMAA" ? "21100004 - Kahramaa Deposit"
+                      : current.leaseId ? "12413001 - Tenant Receivables — Unit SL" : "",
+                  }))}
+                >
+                  <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="RENT">Rent / Tenant Receivable</SelectItem>
+                    <SelectItem value="SECURITY">Security Deposit (held against the unit)</SelectItem>
+                    <SelectItem value="KAHRAMAA">Kahramaa Deposit (held against the unit)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {form.receiptFor !== "RENT" && (
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Recorded in the Deposits register for the selected lease and unit (Cr {form.receiptFor === "KAHRAMAA" ? "21100004 Kahramaa Deposit" : "21500 Security Deposit — unit SL"}).
+                  </p>
+                )}
               </div>
             )}
 
@@ -6610,7 +6706,12 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                     <SearchableSelect
                       value={form.credit}
                       onValueChange={v => setForm({ ...form, credit: v })}
-                      options={creditAccountOptions.map(a => ({ label: a.name, value: a.name }))}
+                      disabled={type === "Receipt Voucher" && form.receiptFor !== "RENT"}
+                      options={
+                        type === "Receipt Voucher" && form.receiptFor !== "RENT"
+                          ? [{ label: form.credit, value: form.credit }]
+                          : creditAccountOptions.map(a => ({ label: a.name, value: a.name }))
+                      }
                       placeholder="Select Credit GL Account..."
                       emptyText="No matching GL account"
                     />

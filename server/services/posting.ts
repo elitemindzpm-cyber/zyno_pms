@@ -46,7 +46,10 @@ export async function postGlEvent(opts: PostOptions): Promise<PostedEvent> {
       return { eventId: existing.id, voucherId: p.voucher_id, voucherNumber: p.voucher_number, duplicate: true };
     }
     const v = await db.fin_vouchers.findFirst({ where: { accounting_event_id: existing.id }, select: { id: true, voucher_number: true } });
-    return { eventId: existing.id, voucherId: v?.id ?? null, voucherNumber: v?.voucher_number ?? null, duplicate: true };
+    if (v) return { eventId: existing.id, voucherId: v.id, voucherNumber: v.voucher_number, duplicate: true };
+    // The earlier voucher was deleted: drop the leftover event so this posting is made again.
+    await db.fin_accounting_event_lines.deleteMany({ where: { event_id: existing.id } });
+    await db.fin_accounting_events.delete({ where: { id: existing.id } });
   }
 
   const lines = opts.lines

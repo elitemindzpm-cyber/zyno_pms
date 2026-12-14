@@ -1,5 +1,6 @@
 import { findUnitByName } from "@/lib/unit-lookup";
 import { db } from '../db';
+import { request as apiRequest } from '../api-client';
 import {
   postPdcCollection,
   postPdcDepositToBank,
@@ -1223,7 +1224,9 @@ export interface CashSettlementPayload {
 /**
  * Event 4 — Cash Settlement in Place of PDC
  * 1. Returns the held PDC: Dr 21400[unit SL] / Cr 12900001
- * 2. Receives Cash against AR: Dr 12100[unit SL] / Cr 12413[unit SL]
+ * 2. Receives Cash against AR: Dr 12100001 Cash In Hand / Cr 12413[unit SL]
+ * The employee who collected the cash (options.collectorEmployeeId) is saved on the cash voucher, so the
+ * receipt shows in that employee's Cash Collection Statement.
  */
 export async function cashDepositInPlaceOfPdc(
   pdcId: string | number,
@@ -1232,10 +1235,11 @@ export async function cashDepositInPlaceOfPdc(
   notes?: string,
   settlementDate?: string,
   collectorName?: string,
-  options?: PdcContextHints,
-) {
+  options?: PdcContextHints & { collectorEmployeeId?: string },
+): Promise<{ collectorSaved: boolean }> {
   const dateStr = settlementDate || new Date().toISOString().split('T')[0];
   const newStatus = 'replaced';
+  let collectorSaved = !options?.collectorEmployeeId;
 
   // 1. Resolve context
   const ctx = await resolveGlContext(pdcId, chequeNo, options);
@@ -1253,7 +1257,7 @@ export async function cashDepositInPlaceOfPdc(
       unitName: ctx.unitCode,
     });
 
-    await postVoucher({
+    const cashVoucher = await postVoucher({
       voucher_date: dateStr,
       voucher_type: 'Receipt',
       description: `Cash received at counter for Unit AR in place of PDC ${ctx.cheque_number}${notes ? ` – ${notes}` : ''}`,
@@ -1266,6 +1270,18 @@ export async function cashDepositInPlaceOfPdc(
         { account_code: arAcct.slCode, account_name: `${arAcct.glName} / ${arAcct.slName}`, debit: 0, credit: finalAmt, description: `Receivable- Unit Account – ${arAcct.slName}` },
       ],
     });
+
+    if (options?.collectorEmployeeId && cashVoucher?.voucher_number) {
+      try {
+        await apiRequest('/api/accounting/voucher-collector', {
+          method: 'POST',
+          body: JSON.stringify({ voucher_number: cashVoucher.voucher_number, employee_id: options.collectorEmployeeId }),
+        });
+        collectorSaved = true;
+      } catch (err: any) {
+        console.error('[cashDepositInPlaceOfPdc] collector not saved:', err?.message || err);
+      }
+    }
 
     // Step 2: Customer(PDC) - Unit Account (Debit) / PDC In Hand (Credit)
     await postPdcReturn(
@@ -1289,6 +1305,7 @@ export async function cashDepositInPlaceOfPdc(
     finUpdates: { status: 'Replaced', deposit_date: dateStr },
     legacyUpdates: { status: newStatus, status_pdc: newStatus, deposit_date: dateStr },
   });
+  return { collectorSaved };
 }
 
 /**

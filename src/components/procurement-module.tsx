@@ -414,7 +414,7 @@ const CATALOG_TEMPLATE_HEADERS = [
 
 const VALID_ITEM_TYPES = new Set(["asset", "maintenance_spare", "consumable", "service"]);
 const VALID_BUDGET_TYPES = new Set(["CAPEX", "OPEX"]);
-const VALID_BUDGET_HEADS = new Set(["Salary", "Maintenance Items", "Property Assets", "Unit Assets", "Other"]);
+const VALID_BUDGET_HEADS = new Set(["Salary", "Maintenance Items", "Property Assets", "Unit Assets", "Common Area Assets", "Other"]);
 
 function parseCsvToRows(text: string): Record<string, string>[] {
   const lines = text.trim().split(/\r?\n/);
@@ -433,7 +433,7 @@ function validateBulkCatalogRow(raw: Record<string, string>, rowNum: number): Bu
   const item_code = (raw.item_code || "").trim();
   const name = (raw.name || "").trim();
   const category = (raw.category || "").trim();
-  const item_type = (raw.item_type || "").trim() as ItemType;
+  const item_type = (raw.item_type || "").trim().toLowerCase().replace(/[\s-]+/g, "_") as ItemType;
   const budget_type = (raw.budget_type || "").trim() as "CAPEX" | "OPEX";
   const budget_head = (raw.budget_head || "").trim() as BudgetHead;
   const unit_price = parseFloat(raw.unit_price || "0");
@@ -446,7 +446,8 @@ function validateBulkCatalogRow(raw: Record<string, string>, rowNum: number): Bu
   if (!category) errors.push("category required");
   if (!VALID_ITEM_TYPES.has(item_type)) errors.push(`item_type must be one of: ${[...VALID_ITEM_TYPES].join(", ")}`);
   if (!VALID_BUDGET_TYPES.has(budget_type)) errors.push(`budget_type must be CAPEX or OPEX`);
-  if (!VALID_BUDGET_HEADS.has(budget_head)) errors.push(`budget_head must be one of valid heads`);
+  // Budget head is optional on the item: it is chosen per work order at issue time.
+  if (budget_head && !VALID_BUDGET_HEADS.has(budget_head)) errors.push(`budget_head must be one of valid heads (or left blank)`);
   if (isNaN(unit_price) || unit_price < 0) errors.push("unit_price must be a non-negative number");
 
   return { item_code, name, category, item_type, budget_type, budget_head, unit_price, unit_of_measure, reorder_level, active, _rowNum: rowNum, _errors: errors };
@@ -732,18 +733,35 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   // Material Issue to Job Card (GRN / Maintenance Stock -> Job Card)
   const [showIssueToJobCardModal, setShowIssueToJobCardModal] = useState(false);
-  const [jobCardIssues, setJobCardIssues] = useState<any[]>(() => {
+  const [jobCardIssues, setJobCardIssues] = useState<any[]>([]);
+  const [issueWorkOrders, setIssueWorkOrders] = useState<any[]>([]);
+  const [issueBudgetHeads, setIssueBudgetHeads] = useState<any[]>([]);
+  const [issueSaving, setIssueSaving] = useState(false);
+  async function loadMaterialIssues() {
     try {
-      const raw = kvStore.getItem("pms_job_card_material_issues_v1");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
-  });
+      const { data } = await db.from("material_usage").select("*").order("created_at", { ascending: false });
+      const rows = (data || []).filter((r: any) => r.item_code);
+      setJobCardIssues(rows.map((r: any) => ({
+        id: r.id,
+        issueNo: `MIN-${String(r.id).slice(0, 6).toUpperCase()}`,
+        issueDate: String(r.created_at || "").slice(0, 10),
+        jobCardNo: r.work_order_ref || "—",
+        budgetHead: r.budget_head_code || "—",
+        grnRef: r.voucher_ref || "",
+        property: r.property || "",
+        unit: r.unit_ref || "",
+        itemCode: r.item_code,
+        itemName: catalog.find(c => c.item_code === r.item_code)?.name || r.item_code,
+        qty: Number(r.quantity) || 0,
+        cost: Number(r.cost) || 0,
+        technician: r.issued_to || "",
+      })));
+    } catch (err) { console.warn("Material issues load notice:", err); }
+  }
+  useEffect(() => { loadMaterialIssues(); }, [catalog.length]);
   const [issueForm, setIssueForm] = useState({
-    jobCardNo: "JC-2026-001",
+    budgetHeadCode: "",
+    jobCardNo: "",
     grnRef: "",
     property: "",
     unit: "",
@@ -759,7 +777,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     const firstItem = catalog.find(c => c.item_code === preset?.itemCode) || catalog[0];
     setIssueForm(prev => ({
       ...prev,
-      jobCardNo: prev.jobCardNo || `JC-2026-${String(jobCardIssues.length + 1).padStart(3, "0")}`,
       grnRef: preset?.grnRef || prev.grnRef || (grns[0]?.grn_number ?? "GRN-DIRECT"),
       property: preset?.property || prev.property || ((properties[0] as any)?.property_name || (properties[0] as any)?.name || "Al Ameen Residence 30"),
       unit: preset?.unit || prev.unit || "",
@@ -768,9 +785,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       qty: "1",
     }));
     setShowIssueToJobCardModal(true);
+    db.from("maintenance_work_orders").select("*").order("created_at", { ascending: false })
+      .then(({ data }: any) => setIssueWorkOrders((data || []).filter((w: any) => !["completed", "cancelled", "closed"].includes(String(w.status || "").toLowerCase()))));
+    apiRequest<{ data: any[] }>("/api/accounting/budget-heads").then(r => setIssueBudgetHeads(r?.data || [])).catch(() => setIssueBudgetHeads([]));
   }
 
-  function handleIssueMaterialToJobCard() {
+  async function handleIssueMaterialToJobCard() {
     const qtyNum = Number(issueForm.qty);
     if (!issueForm.jobCardNo.trim()) {
       toast.error("Please enter or select a Job Card / Work Order Number.");
@@ -780,43 +800,31 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       toast.error("Please select an item and enter a valid quantity > 0.");
       return;
     }
-    const newIssue = {
-      id: `ISS-${Date.now()}`,
-      issueNo: `MIN-${String(Date.now()).slice(-5)}`,
-      jobCardNo: issueForm.jobCardNo.trim(),
-      grnRef: issueForm.grnRef || "GRN-STOCK",
-      property: issueForm.property || "Al Ameen Real Estate",
-      unit: issueForm.unit || "Common Area",
-      itemCode: issueForm.itemCode,
-      itemName: issueForm.itemName,
-      qty: qtyNum,
-      technician: issueForm.technician || "Site Maintenance Technician",
-      issueDate: issueForm.issueDate || new Date().toISOString().slice(0, 10),
-      remarks: issueForm.remarks || "Issued from GRN / Maintenance Store to Job Card",
-    };
-    const updatedIssues = [newIssue, ...jobCardIssues];
-    setJobCardIssues(updatedIssues);
+    if (!issueForm.budgetHeadCode) {
+      toast.error("Choose the budget head (kind of work). It decides which expense ledger is charged.");
+      return;
+    }
+    setIssueSaving(true);
     try {
-      kvStore.setItem("pms_job_card_material_issues_v1", JSON.stringify(updatedIssues));
-    } catch {}
-
-    // Decrement maintenance stock in kvStore
-    try {
-      const savedStockRaw = kvStore.getItem("pms_maintenance_stock");
-      const savedStock: any[] = savedStockRaw ? JSON.parse(savedStockRaw) : [];
-      const existingIdx = savedStock.findIndex((s: any) => s.code === issueForm.itemCode);
-      if (existingIdx >= 0) {
-        savedStock[existingIdx].onHand = Math.max(0, Number(savedStock[existingIdx].onHand ?? 25) - qtyNum);
-      } else {
-        savedStock.push({
-          code: issueForm.itemCode,
-          name: issueForm.itemName,
-          onHand: Math.max(0, 25 - qtyNum),
-          location: "Facility Store (Rack B-04)",
-        });
-      }
-      kvStore.setItem("pms_maintenance_stock", JSON.stringify(savedStock));
-    } catch {}
+      const { error } = await db.from("material_usage").insert({
+        item_code: issueForm.itemCode,
+        quantity: qtyNum,
+        work_order_ref: issueForm.jobCardNo.trim(),
+        budget_head_code: issueForm.budgetHeadCode,
+        property: issueForm.property || null,
+        unit_ref: issueForm.unit || null,
+        issued_to: issueForm.technician || null,
+        remarks: issueForm.remarks || null,
+      });
+      if (error) throw new Error(error.message || "Material issue failed");
+      await loadMaterialIssues();
+      window.dispatchEvent(new Event("finance_vouchers_updated"));
+    } catch (e: any) {
+      toast.error(e?.message || "Material issue failed");
+      return;
+    } finally {
+      setIssueSaving(false);
+    }
 
     toast.success(`Issued ${qtyNum} x ${issueForm.itemName} (${issueForm.itemCode}) to Job Card ${issueForm.jobCardNo}`);
     setShowIssueToJobCardModal(false);
@@ -1499,6 +1507,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             console.warn("Asset auto-creation notice:", assetErr);
           }
         }
+      }
+
+      // Add accepted maintenance stock to the store so material issue can draw it down.
+      try {
+        const stockLines = receiveForm.lines
+          .filter(l => l.itemCode && !/^(AST|FUR|APP)-/.test(l.itemCode) && (Number(l.acceptedQty) || 0) > 0)
+          .map(l => ({ item_code: l.itemCode, item_name: l.itemName, quantity: Number(l.acceptedQty), unit_cost: Number(l.unitRate) || 0 }));
+        if (stockLines.length) await apiRequest("/api/accounting/stock-receipt", { method: "POST", body: JSON.stringify({ lines: stockLines }) });
+      } catch (stockErr) {
+        console.warn("Stock receipt notice:", stockErr);
+        toast.error("GRN saved, but stock on hand could not be updated. Please contact support.");
       }
 
       await db.from("proc_purchase_orders").update({
@@ -2451,7 +2470,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <TableHead className="font-bold">Issue #</TableHead>
                       <TableHead className="font-bold">Issue Date</TableHead>
                       <TableHead className="font-bold">Job Card / Work Order #</TableHead>
-                      <TableHead className="font-bold">GRN Ref</TableHead>
+                      <TableHead className="font-bold">Budget Head</TableHead>
                       <TableHead className="font-bold">Property &amp; Unit</TableHead>
                       <TableHead className="font-bold">Item Code &amp; Description</TableHead>
                       <TableHead className="text-right font-bold">Qty Issued</TableHead>
@@ -2475,7 +2494,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               {iss.jobCardNo}
                             </Badge>
                           </TableCell>
-                          <TableCell className="font-mono text-muted-foreground">{iss.grnRef}</TableCell>
+                          <TableCell className="font-mono text-muted-foreground">{iss.budgetHead}</TableCell>
                           <TableCell>
                             <div className="font-medium">{iss.property}</div>
                             <div className="text-[11px] font-mono text-muted-foreground">Unit: {iss.unit}</div>
@@ -6094,22 +6113,38 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           <div className="space-y-3 py-2 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-[11px] font-semibold">Job Card / Work Order # *</Label>
-                <Input
-                  className="h-8 text-xs font-mono font-bold"
+                <Label className="text-[11px] font-semibold">Work Order # *</Label>
+                <Select
                   value={issueForm.jobCardNo}
-                  onChange={e => setIssueForm({ ...issueForm, jobCardNo: e.target.value })}
-                  placeholder="e.g. JC-2026-001 or WO-104"
-                />
+                  onValueChange={val => {
+                    const wo = issueWorkOrders.find(w => String(w.wo_number) === val);
+                    setIssueForm({
+                      ...issueForm,
+                      jobCardNo: val,
+                      budgetHeadCode: wo?.budget_head_code || issueForm.budgetHeadCode,
+                      property: wo?.property || issueForm.property,
+                      unit: wo?.unit_ref || issueForm.unit,
+                    });
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs font-mono"><SelectValue placeholder={issueWorkOrders.length ? "Select open work order" : "No open work orders"} /></SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {issueWorkOrders.map(w => (
+                      <SelectItem key={w.id} value={String(w.wo_number)} className="text-xs font-mono">{w.wo_number} — {w.title}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div>
-                <Label className="text-[11px] font-semibold">Source GRN Reference</Label>
-                <Input
-                  className="h-8 text-xs font-mono"
-                  value={issueForm.grnRef}
-                  onChange={e => setIssueForm({ ...issueForm, grnRef: e.target.value })}
-                  placeholder="e.g. GRN-2026-001"
-                />
+                <Label className="text-[11px] font-semibold">Budget Head (kind of work) *</Label>
+                <Select value={issueForm.budgetHeadCode} onValueChange={val => setIssueForm({ ...issueForm, budgetHeadCode: val })}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="e.g. MEP Work, Housekeeping" /></SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {issueBudgetHeads.map(h => (
+                      <SelectItem key={h.code} value={String(h.code)} className="text-xs">{h.name} ({h.code}){h.account_code ? ` → ${h.account_code}` : " — no account"}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
@@ -6220,7 +6255,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" size="sm" onClick={() => setShowIssueToJobCardModal(false)}>
               Cancel
             </Button>
-            <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5" onClick={handleIssueMaterialToJobCard}>
+            <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5" onClick={handleIssueMaterialToJobCard} disabled={issueSaving}>
               <Wrench className="h-3.5 w-3.5" /> Confirm &amp; Issue to Job Card
             </Button>
           </DialogFooter>

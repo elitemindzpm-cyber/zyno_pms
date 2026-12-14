@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   isLeaseActiveOnDate,
   isLeaseBillable,
+  billingEndDate,
   leaseOverlapsDateRange,
 } from "../../src/lib/lease-availability";
 
@@ -29,4 +30,13 @@ test("active leases block only overlapping dates and are not billed after checko
   assert.equal(leaseOverlapsDateRange(lease, "2027-01-01", "2027-12-31"), false);
   assert.equal(isLeaseBillable({ status: "CHECKOUT" }), false);
   assert.equal(isLeaseBillable({ status: "active" }), true);
+  assert.equal(isLeaseBillable({ status: "renewed" }), true);
+});
+
+test("a lease closed mid-month is billed up to its move-out date", () => {
+  const closed = { status: "closed", endDate: "2027-03-01", actualVacateDate: "2026-11-15" };
+  assert.equal(isLeaseBillable(closed), true);
+  assert.equal(billingEndDate(closed), "2026-11-15");
+  assert.equal(isLeaseBillable({ status: "closed", endDate: "2027-03-01" }), false);
+  assert.equal(billingEndDate({ status: "active", endDate: "2027-03-01" }), "2027-03-01");
 });

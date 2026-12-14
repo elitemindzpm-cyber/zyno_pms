@@ -653,7 +653,13 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
 
     // A repeat of the same voucher returns the one already posted.
     const existing = await tx.$queryRaw<any[]>`SELECT id, status FROM fin_accounting_events WHERE idempotency_key = ${idempotencyKey} LIMIT 1`;
-    if (existing.length && existing[0].status === 'POSTED') return postAccountingEvent(String(existing[0].id), tx);
+    if (existing.length && existing[0].status === 'POSTED') {
+      // A repeat is only a repeat while the earlier voucher still exists. When that voucher was deleted, the
+      // leftover event must not swallow the new posting (a cheque cleared after its deposit entry was deleted
+      // lost its bank leg this way and left the amount in PDC In Hand).
+      const live = await tx.$queryRaw<any[]>`SELECT id FROM fin_vouchers WHERE accounting_event_id = ${existing[0].id} LIMIT 1`;
+      if (live.length) return postAccountingEvent(String(existing[0].id), tx);
+    }
     if (existing.length) {
       await tx.$executeRaw`DELETE FROM fin_accounting_event_lines WHERE event_id = ${existing[0].id}`;
       await tx.$executeRaw`DELETE FROM fin_accounting_events WHERE id = ${existing[0].id}`;
