@@ -1967,6 +1967,14 @@ model material_usage {
   part_id         String?          @db.VarChar(36)
   quantity        Int
   cost            Decimal?         @db.Decimal(18, 4)
+  item_code        String?         @db.VarChar(100)
+  work_order_ref   String?         @db.VarChar(64)
+  budget_head_code String?         @db.VarChar(64)
+  property         String?         @db.VarChar(255)
+  unit_ref         String?         @db.VarChar(100)
+  issued_to        String?         @db.VarChar(255)
+  remarks          String?         @db.VarChar(500)
+  voucher_ref      String?         @db.VarChar(64)
   created_at      DateTime         @default(now()) @db.DateTime(6)
   inventory_parts inventory_parts? @relation(fields: [part_id], references: [id], onUpdate: Restrict)
 
@@ -4140,6 +4148,7 @@ model fin_budget_heads {
   annual_limit     Decimal  @default(0.0000) @db.Decimal(18, 4)
   allocated_amount Decimal  @default(0.0000) @db.Decimal(18, 4)
   fiscal_year      Int      @default(2026)
+  account_code     String?  @db.VarChar(20)
   is_active        Boolean  @default(true)
   created_at       DateTime @default(now()) @db.DateTime(6)
   tenant_id String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
@@ -4161,6 +4170,7 @@ model maintenance_work_orders {
   completed_date DateTime? @db.Date
   estimated_cost Decimal   @default(0.0000) @db.Decimal(18, 4)
   actual_cost    Decimal   @default(0.0000) @db.Decimal(18, 4)
+  budget_head_code String?  @db.VarChar(64)
   notes          String?   @db.Text
   created_at     DateTime  @default(now()) @db.DateTime(6)
   updated_at     DateTime  @default(now()) @db.DateTime(6)

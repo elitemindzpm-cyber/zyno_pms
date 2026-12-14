@@ -75,6 +75,7 @@ export async function setDbState<T>(key: string, value: T): Promise<void> {
         assigned_to: w.assignedTo || w.assigned_to || null,
         estimated_cost: Number(w.estimatedCost || w.estimated_cost || 0),
         actual_cost: Number(w.actualCost || w.actual_cost || 0),
+        budget_head_code: w.budgetHeadCode || w.budget_head_code || null,
       }));
       await db.from("maintenance_work_orders").upsert(rows, { onConflict: "wo_number" });
     } else if (key === "maintenance_technicians") {

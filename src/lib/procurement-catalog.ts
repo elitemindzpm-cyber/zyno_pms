@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 
 export type ItemType = "asset" | "maintenance_spare" | "consumable" | "service";
-export type BudgetHead = "Salary" | "Maintenance Items" | "Property Assets" | "Unit Assets" | "Common Area Assets" | "Other";
+export type BudgetHead = "" | "Salary" | "Maintenance Items" | "Property Assets" | "Unit Assets" | "Common Area Assets" | "Other";
 
 export type CatalogItem = {
   id: string;
@@ -291,7 +291,7 @@ export async function loadCatalogItems(): Promise<CatalogItem[]> {
       category: r.category || "Other",
       item_type: (r.item_type || "maintenance_spare") as ItemType,
       budget_type: (r.budget_type || "OPEX") as "CAPEX" | "OPEX",
-      budget_head: (r.budget_head || "Maintenance Items") as BudgetHead,
+      budget_head: (r.budget_head || "") as BudgetHead,
       unit_price: Number(r.unit_price || 0),
       unit_of_measure: r.unit_of_measure || "pcs",
       reorder_level: Number(r.reorder_level || 0),
@@ -349,7 +349,7 @@ export async function persistCatalogBatch(newItems: CatalogItem[], currentCatalo
     category: item.category || "Other",
     item_type: item.item_type || "maintenance_spare",
     budget_type: item.budget_type || "OPEX",
-    budget_head: item.budget_head || "Maintenance Items",
+    budget_head: item.budget_head || null,
     unit_price: Number(item.unit_price || 0),
     unit_of_measure: item.unit_of_measure || "pcs",
     reorder_level: Number(item.reorder_level || 0),

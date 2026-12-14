@@ -2642,11 +2642,40 @@ router.post('/budget-heads', async (req: Request, res: Response) => {
     if (!code || !name) return res.status(400).json({ error: 'code and name are required' });
     const row = await prisma.fin_budget_heads.upsert({
       where: { code },
-      update: { name, budget_type: b.budget_type || 'OPEX', annual_limit: money2(b.annual_limit), allocated_amount: money2(b.allocated_amount) },
-      create: { code, name, budget_type: b.budget_type || 'OPEX', annual_limit: money2(b.annual_limit), allocated_amount: money2(b.allocated_amount), fiscal_year: Number(b.fiscal_year) || new Date().getUTCFullYear() },
+      update: { name, budget_type: b.budget_type || 'OPEX', annual_limit: money2(b.annual_limit), allocated_amount: money2(b.allocated_amount), account_code: b.account_code ? String(b.account_code).trim() : null },
+      create: { code, name, account_code: b.account_code ? String(b.account_code).trim() : null, budget_type: b.budget_type || 'OPEX', annual_limit: money2(b.annual_limit), allocated_amount: money2(b.allocated_amount), fiscal_year: Number(b.fiscal_year) || new Date().getUTCFullYear() },
     });
     res.status(201).json({ data: row });
   } catch (e: any) { fail(res, 'budget-heads:save', e, 'Failed to save budget head'); }
+});
+
+// Goods received into the facility store: adds the accepted quantity to stock (inventory_parts, sku = item code)
+// and keeps a weighted-average unit cost. Material issue later draws this stock down.
+router.post('/stock-receipt', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'receive stock')) return;
+    const lines: any[] = Array.isArray(req.body?.lines) ? req.body.lines : [];
+    const clean = lines
+      .map((l) => ({ code: String(l.item_code || '').trim(), name: String(l.item_name || '').trim(), qty: Math.floor(Number(l.quantity) || 0), cost: money2(l.unit_cost) }))
+      .filter((l) => l.code && l.qty > 0);
+    if (!clean.length) return res.json({ data: { received: 0 } });
+    await txn(async (tx) => {
+      for (const l of clean) {
+        const rows = await tx.$queryRaw<{ id: string; quantity_on_hand: number; unit_cost: unknown }[]>`
+          SELECT id, quantity_on_hand, unit_cost FROM inventory_parts WHERE sku = ${l.code} FOR UPDATE`;
+        if (!rows.length) {
+          await tx.$executeRaw`INSERT INTO inventory_parts (id, name, sku, quantity_on_hand, unit_cost, tenant_id)
+            VALUES (UUID(), ${l.name || l.code}, ${l.code}, ${l.qty}, ${l.cost}, ${(req as any).tenantId ?? 'a0000000-0000-0000-0000-000000000001'})`;
+        } else {
+          const oldQty = Math.max(0, Number(rows[0].quantity_on_hand) || 0);
+          const oldCost = Number(rows[0].unit_cost) || 0;
+          const avg = oldQty + l.qty > 0 ? (oldQty * oldCost + l.qty * l.cost) / (oldQty + l.qty) : l.cost;
+          await tx.$executeRaw`UPDATE inventory_parts SET quantity_on_hand = quantity_on_hand + ${l.qty}, unit_cost = ${money2(avg)} WHERE id = ${rows[0].id}`;
+        }
+      }
+    });
+    res.json({ data: { received: clean.length } });
+  } catch (e: any) { fail(res, 'stock-receipt', e, 'Failed to receive stock'); }
 });
 
 router.delete('/budget-heads/:id', async (req: Request, res: Response) => {
