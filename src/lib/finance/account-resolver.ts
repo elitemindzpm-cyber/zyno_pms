@@ -632,6 +632,8 @@ export async function resolveAccountingAccounts(
       rules = [{
         transaction_type: 'RENT_RECEIPT',
         debit_gl_code: ctx.paymentMethod === 'CASH' ? '12100' : '12000',
+        // Cash goes to the one Cash In Hand account, not a per-unit "Cash - <unit>" sub-account.
+        ...(ctx.paymentMethod === 'CASH' ? { debit_sl_code: '12100001' } : {}),
         credit_gl_code: '12413',
         is_active: true,
       }];

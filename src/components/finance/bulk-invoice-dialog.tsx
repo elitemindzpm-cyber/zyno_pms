@@ -21,7 +21,7 @@ import { getDayBasedRentFreeDays, calculateContractPeriodMonthlyRevenue, parseDa
 import { REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
-import { isLeaseBillable } from "@/lib/lease-availability";
+import { billingEndDate, isLeaseBillableInMonth } from "@/lib/lease-availability";
 
 interface BulkInvoiceDialogProps {
   open: boolean;
@@ -354,7 +354,8 @@ export function BulkInvoiceDialog({
 
     // Find all units and leases for this property
     const propUnits = units.filter(u => u.property === selectedProperty);
-    const propLeases = leases.filter(l => l.property === selectedProperty && isLeaseBillable(l));
+    const monthForFilter = extractTargetMonthKey(billingPeriod, issueDate);
+    const propLeases = leases.filter(l => l.property === selectedProperty && isLeaseBillableInMonth(l, monthForFilter));
     const unitsWithLeaseHistory = new Set(
       leases.filter(l => l.property === selectedProperty).map(l => l.unit.trim().toLowerCase())
     );
@@ -372,7 +373,7 @@ export function BulkInvoiceDialog({
       const proration = calculateContractPeriodMonthlyRevenue({
         startDate: l.startDate,
         rentFreeDays: getDayBasedRentFreeDays(l),
-        endDate: l.endDate,
+        endDate: billingEndDate(l),
         monthlyRent: baseRent,
         targetMonth: targetMonthKey,
       });
@@ -474,7 +475,7 @@ export function BulkInvoiceDialog({
       const custName = cust?.name || selectedCustomerId;
 
       const custLeases = leases.filter(l =>
-        isLeaseBillable(l) && leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName)
+        isLeaseBillableInMonth(l, targetMonthKey) && leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName)
       );
       const hasLeaseHistory = leases.some(l =>
         leaseBelongsTo(l, [selectedCustomerId, cust?.id, (cust as any)?.customerId], custName)
@@ -487,7 +488,7 @@ export function BulkInvoiceDialog({
           const proration = calculateContractPeriodMonthlyRevenue({
             startDate: l.startDate,
             rentFreeDays: getDayBasedRentFreeDays(l),
-            endDate: l.endDate,
+            endDate: billingEndDate(l),
             monthlyRent: baseRent,
             targetMonth: targetMonthKey,
           });
@@ -574,10 +575,10 @@ export function BulkInvoiceDialog({
       const items: BatchItem[] = activeCustomers.map((c, idx) => {
         // The customer's lease that runs in the billing month (the latest one if a renewal overlaps it), else the first.
         const mine = leases.filter(l =>
-          isLeaseBillable(l) && leaseBelongsTo(l, [c.id, (c as any).customerId], c.name)
+          isLeaseBillableInMonth(l, targetMonthKey) && leaseBelongsTo(l, [c.id, (c as any).customerId], c.name)
         );
         const mStart = `${targetMonthKey}-01`, mEnd = `${targetMonthKey}-31`;
-        const running = mine.filter(l => String(l.startDate || "") <= mEnd && String(l.endDate || "9999") >= mStart)
+        const running = mine.filter(l => String(l.startDate || "") <= mEnd && String(billingEndDate(l) || "9999") >= mStart)
           .sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
         const lease = running[0];
         const baseRent = lease ? Number(lease.monthlyRent) : 0;
@@ -587,14 +588,28 @@ export function BulkInvoiceDialog({
         const proration = lease ? calculateContractPeriodMonthlyRevenue({
           startDate: lease.startDate,
           rentFreeDays: getDayBasedRentFreeDays(lease),
-          endDate: lease.endDate,
+          endDate: billingEndDate(lease),
           monthlyRent: baseRent,
           targetMonth: targetMonthKey,
         }) : null;
+        // A renewal starting mid-month: the earlier lease of the same unit owes its own days of that month too.
+        const sameUnitRunning = lease
+          ? running.filter(l => l.unit === lease.unit && l.property === lease.property)
+          : [];
         const amt = lease && proration
-          ? customerPricingMode === "lease"
-            ? proration.recognizedRevenue
-            : Math.round((parseFloat(customerFixedAmount) || baseRent) * proration.applicableDays / 30 * 100) / 100
+          ? Math.round(sameUnitRunning.reduce((sum, l) => {
+              const pr = calculateContractPeriodMonthlyRevenue({
+                startDate: l.startDate,
+                rentFreeDays: getDayBasedRentFreeDays(l),
+                endDate: billingEndDate(l),
+                monthlyRent: Number(l.monthlyRent) || 0,
+                targetMonth: targetMonthKey,
+              });
+              if (!pr) return sum;
+              return sum + (customerPricingMode === "lease"
+                ? pr.recognizedRevenue
+                : (parseFloat(customerFixedAmount) || Number(l.monthlyRent) || 0) * pr.applicableDays / 30);
+            }, 0) * 100) / 100
           : 0;
         const custCode = (c.customerId || c.id || idx).toString().slice(-4).toUpperCase();
         return {

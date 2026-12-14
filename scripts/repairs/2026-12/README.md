@@ -1,0 +1,11 @@
+# Data repairs, December 2026
+
+One-off scripts that were run once against the live `pms_db`. Kept as a record of what was changed and why;
+do not run them again.
+
+| Script | Run on | What it changed |
+|---|---|---|
+| `stuck-leases.ts` | 2026-12-13 | Closed 26 leases left ACTIVE after check-out had released their unit; cancelled their 24 In Hand cheques (QAR 134,700) with the usual Dr 21400001 / Cr 12900001 entry. |
+| `1000023.ts` | 2026-12-14 | Posted the missing bank-deposit leg of cheque 1000023 (OS41-24, QAR 3,692) to CBQ 12000002 on 2026-11-01 (voucher 1000023-23). |
+| `csh-rec-1000069.ts` | 2026-12-14 | Moved the cash line of CSH-REC-1000069 (QAR 4,900) from "Cash - OS40-44" (121002713) to Cash In Hand (12100001). |
+| `csh-rec-1000069-collector.ts` | 2026-12-14 | Tagged CSH-REC-1000069 as collected by Admin (alameenadmin@yopmail.com). |

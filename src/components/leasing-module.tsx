@@ -3305,7 +3305,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     if (options?.terminateLease) {
       const targetDisp = options.disposition || "Available";
-      persistLeaseClosed(lease);
+      persistLeaseClosed(lease, effectiveDate);
       setLeases((items) =>
         items.map((item) =>
           item.id === lease.id
@@ -6177,14 +6177,27 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
   // A closed lease (terminated at move-out or settled) is saved as CLOSED, so after a reload it no longer
   // holds its unit and the unit can be leased again.
-  function persistLeaseClosed(lease: Lease) {
+  // vacateDate: the day the tenant moved out. It is saved so the month they leave is billed up to that day.
+  function persistLeaseClosed(lease: Lease, vacateDate?: string) {
     const num = String((lease as any).contractNumber || (lease as any).lease_number || "").trim();
-    void db.from("leases").update({ lease_status: "CLOSED" }).eq("id", lease.id).select("id").then(({ data, error }: any) => {
-      if ((error || !data || data.length === 0) && num) {
-        void db.from("leases").update({ lease_status: "CLOSED" }).eq("lease_number", num).then(({ error: e2 }: any) => {
-          if (e2) console.warn("[persistLeaseClosed]", e2.message);
-        });
-      }
+    const vacated = /^\d{4}-\d{2}-\d{2}/.test(String(vacateDate || "")) ? String(vacateDate).slice(0, 10) : undefined;
+    const stamp: Record<string, unknown> = {
+      lease_status: "CLOSED",
+      updated_at: new Date().toISOString(),
+      ...(vacated ? { actual_vacate_date: vacated } : {}),
+    };
+    const done = () => window.dispatchEvent(new Event("pms_data_updated"));
+    const failed = (msg: string) => {
+      console.warn("[persistLeaseClosed]", msg);
+      toast.error(`Lease for ${lease.unit} could not be closed in the database (${msg}). The unit may not be available for a new lease until it is.`);
+    };
+    void db.from("leases").update(stamp).eq("id", lease.id).select("id").then(({ data, error }: any) => {
+      if (!error && data && data.length > 0) return done();
+      if (!num) return failed(error?.message || "lease not found");
+      void db.from("leases").update(stamp).eq("lease_number", num).select("id").then(({ data: d2, error: e2 }: any) => {
+        if (e2 || !d2 || d2.length === 0) failed(e2?.message || "lease not found");
+        else done();
+      });
     });
   }
 
@@ -6559,7 +6572,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     // 5. Close lease and update unit disposition
     if (lease) {
-      persistLeaseClosed(lease);
+      persistLeaseClosed(lease, earlyVacateDate || undefined);
       setLeases((items) => items.map((item) => (
         item.id === lease.id
           ? {
@@ -6984,7 +6997,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         cancelAllUnpresented: true,
         reason: startCheckoutForm.notes || (isCancellation ? "Lease Cancellation" : isEarlyVacate ? `Early Lease Termination (${moveOutDate})` : `Checkout (${moveOutDate})`),
         terminateLease: isCancellation,
-      });
+      }).catch((e) => toast.error(e instanceof Error ? e.message : "Cheques were not cancelled."));
     }
 
     recordAudit({
@@ -7076,6 +7089,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       ? "Vacant - Under Maintenance"
       : "Available") as Unit["status"];
     const sameProperty = (it: any) => String(it.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase();
+    // The tenant has moved out: the lease itself is closed too, not only the unit. A lease left ACTIVE kept
+    // blocking new leases on the released unit and kept being billed by the bulk invoice run.
+    const vacatedOn = checkout.moveOutDate || today.toISOString().split("T")[0];
+    persistLeaseClosed(lease, vacatedOn);
+    setLeases((items) => items.map((item) => (
+      item.id === lease.id ? { ...item, status: "closed" as LeaseStatus, actualVacateDate: vacatedOn } : item
+    )));
     setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
     setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
     void updateUnitForLease({
@@ -7100,7 +7120,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         effectiveDate: checkout.moveOutDate || today.toISOString().split("T")[0],
         cancelAllUnpresented: true,
         reason: `Check-Out Inspection Completed (${checkout.moveOutDate || today.toISOString().split("T")[0]})`,
-      });
+      }).catch((e) => toast.error(e instanceof Error ? e.message : "Cheques were not cancelled."));
     }
 
     recordAudit({
@@ -14519,9 +14539,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 )}
               </div>
               {(() => {
-                const activeLeases = leases.filter(
-                  (l) => (l.status as any) !== "closed" && (l.status as any) !== "terminated" && (l.status as any) !== "checkout"
-                );
+                // A renewed lease has been replaced by its renewal: only the renewal is checked out, so the old
+                // contract is not offered (it showed up twice per unit, e.g. MS80-26 old + renewed).
+                const activeLeases = leases.filter((l) => {
+                  const st = String(l.status || "").toLowerCase();
+                  return !["closed", "terminated", "checkout", "renewed", "expired", "cancelled"].includes(st);
+                });
                 return (
                   <SearchableSelect
                     disabled={isFixedTenantCheckout}
@@ -18400,7 +18423,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                               effectiveDate: checkout.moveOutDate || today.toISOString().split("T")[0],
                               cancelAllUnpresented: true,
                               reason: `PDC Cancellation at Check-Out (${checkout.moveOutDate || today.toISOString().split("T")[0]})`,
-                            });
+                            }).catch((e) => toast.error(e instanceof Error ? e.message : "Cheques were not cancelled."));
                           }}
                         >
                           Cancel PDCs

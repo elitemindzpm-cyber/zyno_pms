@@ -653,6 +653,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             specialConditions: l.special_conditions || "",
             noticePeriodDays: Number(l.notice_period_days || 30),
             status: (l.lease_status?.toLowerCase() as LeaseStatus) || "active",
+            actualVacateDate: l.actual_vacate_date ? String(l.actual_vacate_date).slice(0, 10) : undefined,
             // Collection progress is saved in leases.collection_status when Collect posts successfully.
             collectionStatus: l.collection_status || null,
             // Signature details saved by the Signatures workflow.

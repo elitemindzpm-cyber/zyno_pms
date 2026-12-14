@@ -202,6 +202,75 @@ router.post('/voucher-cheque', async (req: Request, res: Response) => {
   } catch (e: any) { console.error('[voucher-cheque]', e?.message); res.status(500).json({ error: 'Failed to save the cheque number' }); }
 });
 
+// Employees who can be named as the cash collector on a receipt (id, name and employee code only).
+router.get('/collectors', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized' });
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT id, employee_id_code AS code, TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) AS name
+        FROM employees ORDER BY first_name, last_name`;
+    // Admin users who take cash themselves are offered too, as "user:<id>" (they are not in the employee list).
+    const admins = await prisma.$queryRaw<any[]>`SELECT id, email FROM users WHERE UPPER(role) = 'ADMIN' ORDER BY email`;
+    res.json({ data: [
+      ...admins.map((a) => ({ id: `user:${a.id}`, code: null, name: `Admin (${a.email})` })),
+      ...rows,
+    ] });
+  } catch (e: any) { console.error('[collectors]', e?.message); res.status(500).json({ error: 'Failed to load employees' }); }
+});
+
+// Records which employee collected the cash on a receipt voucher (cash in place of a PDC, counter receipts).
+router.post('/voucher-collector', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const voucherNumber = String(req.body?.voucher_number || '').trim();
+    const employeeId = String(req.body?.employee_id || '').trim().slice(0, 41); // employee id, or user:<id> for an admin
+    if (!voucherNumber || !employeeId) return res.status(400).json({ error: 'voucher_number and employee_id are required' });
+    let name = '';
+    if (employeeId.startsWith('user:')) {
+      const usr = await prisma.$queryRaw<any[]>`SELECT email FROM users WHERE id = ${employeeId.slice(5)} AND UPPER(role) = 'ADMIN' LIMIT 1`;
+      if (!usr.length) return res.status(404).json({ error: 'Admin user not found' });
+      name = `Admin (${usr[0].email})`;
+    } else {
+      const emp = await prisma.$queryRaw<any[]>`SELECT id, first_name, last_name FROM employees WHERE id = ${employeeId} LIMIT 1`;
+      if (!emp.length) return res.status(404).json({ error: 'Employee not found' });
+      name = `${emp[0].first_name || ''} ${emp[0].last_name || ''}`.trim();
+    }
+    const n = await prisma.$executeRaw`UPDATE fin_vouchers SET collected_by_employee_id = ${employeeId}, collected_by_name = ${name}
+      WHERE voucher_number = ${voucherNumber} OR reference_no = ${voucherNumber}`;
+    if (!n) return res.status(404).json({ error: 'Voucher not found' });
+    res.json({ data: { voucher_number: voucherNumber, employee_id: employeeId, name } });
+  } catch (e: any) { console.error('[voucher-collector]', e?.message); res.status(500).json({ error: 'Failed to save the collector' }); }
+});
+
+// Employee Cash Collection Statement: cash receipts tagged with the employee who collected them, with the cash
+// account they were posted to and the tenant / unit, between two dates.
+router.get('/employee-cash-collections', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized' });
+    const ymdRe = /^\d{4}-\d{2}-\d{2}$/;
+    const from = ymdRe.test(String(req.query.from || '')) ? String(req.query.from) : '1900-01-01';
+    const to = ymdRe.test(String(req.query.to || '')) ? String(req.query.to) : '2999-12-31';
+    const employeeId = String(req.query.employee_id || '').trim();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT v.voucher_number, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS d, v.reference_no, v.description,
+             v.collected_by_employee_id AS employee_id, v.collected_by_name AS employee_name,
+             l.account_code, l.account_name, l.debit_amount AS amount,
+             u.unit_ref AS unit, p.title AS property
+        FROM fin_vouchers v
+        JOIN fin_voucher_lines l ON l.voucher_id = v.id AND l.debit_amount > 0 AND l.account_code LIKE '121%'
+        LEFT JOIN units u ON u.id = l.unit_id
+        LEFT JOIN properties p ON p.id = l.property_id
+       WHERE v.collected_by_employee_id IS NOT NULL
+         AND v.voucher_date BETWEEN ${from} AND ${to}
+         AND (${employeeId} = '' OR v.collected_by_employee_id = ${employeeId})
+       ORDER BY v.collected_by_name, v.voucher_date, v.voucher_number`;
+    res.json({ data: rows.map((r) => ({ ...r, amount: Number(r.amount) })) });
+  } catch (e: any) { console.error('[employee-cash-collections]', e?.message); res.status(500).json({ error: 'Failed to load cash collections' }); }
+});
+
 // Bank Reconciliation workbench: bank accounts from the chart of accounts, the GL book balance as of a date, and every
 // bank line up to that date with its cheque number and whether it has been ticked as cleared on the bank statement.
 router.get('/bank-rec/workbench', async (req: Request, res: Response) => {
@@ -1350,7 +1419,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
 });
 
 // Cancels (returns) a lease's unpresented cheques: the cancellation voucher (Dr 21400001 / Cr 12900001) and the
-// status change of every cheque happen in ONE transaction, so a posted voucher can never be left with cheques
+// status change of every cheque happen in ONE transaction (imported cheques carry the lease NUMBER in lease_id), so a posted voucher can never be left with cheques
 // still "In Hand", or the other way round. The cheques and amounts are taken from the register, not the browser.
 router.post('/cancel-lease-pdcs', async (req: Request, res: Response) => {
   try {
@@ -1369,7 +1438,8 @@ router.post('/cancel-lease-pdcs', async (req: Request, res: Response) => {
     const result = await txn(async (tx) => {
       const cheques = await tx.$queryRaw<any[]>`
         SELECT id, cheque_number, amount, cheque_date FROM fin_pdc_register
-         WHERE lease_id = ${lease.id} AND LOWER(status) IN ('in hand', 'received', 'in_hand')
+         WHERE (lease_id = ${lease.id} OR (${lease.lease_number ?? null} IS NOT NULL AND lease_id = ${lease.lease_number ?? null}))
+           AND LOWER(status) IN ('in hand', 'received', 'in_hand')
            AND (${cancelAll ? 1 : 0} = 1 OR cheque_date >= ${effective})
          FOR UPDATE`;
       if (!cheques.length) return { count: 0, total: 0, voucher_number: null };

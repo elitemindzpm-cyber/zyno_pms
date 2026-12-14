@@ -4,6 +4,8 @@ type LeaseWindow = {
   endDate?: unknown;
   commencement_date?: unknown;
   expiry_date?: unknown;
+  actualVacateDate?: unknown;
+  actual_vacate_date?: unknown;
 };
 
 const ACTIVE_STATUSES = new Set(["active", "pending", "fully_signed", "collection_completed"]);
@@ -14,9 +16,11 @@ const NON_BILLABLE_STATUSES = new Set([
   "checked_out",
   "closed",
   "expired",
-  "renewed",
   "terminated",
 ]);
+// A RENEWED lease stays billable: it ran until the renewal began, so in the month the renewal starts it owes
+// rent for its own days (e.g. 1-19 Nov) and the renewed lease for the rest. Billing prorates each lease by its
+// own dates, so a renewed lease adds nothing to the months after it ended.
 
 function dateOnly(value: unknown): string {
   const date = String(value ?? "").slice(0, 10);
@@ -52,6 +56,31 @@ export function leaseOverlapsDateRange(
   return (!end || end >= requestedStart) && (!requestedEnd || !start || start <= requestedEnd);
 }
 
+function vacateDateOf(lease: LeaseWindow): string {
+  return dateOnly(lease.actualVacateDate ?? lease.actual_vacate_date);
+}
+
+/**
+ * A lease is billed while it runs. A closed / checked-out / terminated lease whose move-out date is saved is still
+ * billed for the days up to that date (see billingEndDate), so the month the tenant leaves is charged pro rata.
+ */
 export function isLeaseBillable(lease: LeaseWindow): boolean {
-  return !NON_BILLABLE_STATUSES.has(String(lease.status ?? "").trim().toLowerCase());
+  const status = String(lease.status ?? "").trim().toLowerCase();
+  if (!NON_BILLABLE_STATUSES.has(status)) return true;
+  return ["closed", "checkout", "checked_out", "terminated"].includes(status) && Boolean(vacateDateOf(lease));
+}
+
+/** The last day rent is billed for: the lease end date, or the move-out date when the tenant left earlier. */
+export function billingEndDate(lease: LeaseWindow): string {
+  const end = dateOnly(lease.endDate ?? lease.expiry_date);
+  const vacated = vacateDateOf(lease);
+  if (vacated && (!end || vacated < end)) return vacated;
+  return end;
+}
+
+/** Billable in the month "YYYY-MM": a closed lease only until the month its tenant moved out. */
+export function isLeaseBillableInMonth(lease: LeaseWindow, monthKey: string): boolean {
+  if (!isLeaseBillable(lease)) return false;
+  const end = billingEndDate(lease);
+  return !end || !vacateDateOf(lease) || end >= `${monthKey}-01`;
 }

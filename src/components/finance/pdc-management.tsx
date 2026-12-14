@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Receipt,
   AlertTriangle,
@@ -489,6 +490,14 @@ export function PdcManagement() {
   const [cashReceiptDate, setCashReceiptDate] = useState(new Date().toISOString().split("T")[0]);
   const [cashNotes, setCashNotes] = useState("");
   const [cashCollectorName, setCashCollectorName] = useState("Finance Department");
+  // The employee who took the cash: saved on the cash voucher for the Employee Cash Collection Statement.
+  const [cashCollectorId, setCashCollectorId] = useState("");
+  const [collectors, setCollectors] = useState<{ id: string; name: string; code?: string | null }[]>([]);
+  useEffect(() => {
+    apiRequest("/api/accounting/collectors")
+      .then((r: any) => setCollectors(Array.isArray(r?.data) ? r.data : []))
+      .catch(() => setCollectors([]));
+  }, []);
 
   // Bank Transfer Modal state
   const [bankTransferModalOpen, setBankTransferModalOpen] = useState(false);
@@ -1593,7 +1602,8 @@ export function PdcManagement() {
     setCashAmount(String(remaining > 0 ? remaining : original));
     setCashReceiptDate(new Date().toISOString().split("T")[0]);
     setCashNotes("");
-    setCashCollectorName("Finance Department");
+    setCashCollectorName("");
+    setCashCollectorId("");
     setCashModalOpen(true);
   }
 
@@ -1652,6 +1662,10 @@ export function PdcManagement() {
     const alreadyPaid = Number(pdc.paid_amount) || 0;
     const confirmedAmt = parseFloat(cashAmount) || Math.max(0, originalAmt - alreadyPaid);
     const newPaidTotal = alreadyPaid + confirmedAmt;
+    if (!cashCollectorId) {
+      toast.error("Select the employee who collected the cash.");
+      return;
+    }
     const isFullyPaid = newPaidTotal >= originalAmt - 0.01;
     const nextStatus = isFullyPaid ? "Replaced" : "Partial Cash";
     const receiptDate = cashReceiptDate || new Date().toISOString().split("T")[0];
@@ -1662,15 +1676,18 @@ export function PdcManagement() {
 
     try {
       // 1. Persist to DB using cashDepositInPlaceOfPdc (posts double entry and cancels cheque custody)
-      await cashDepositInPlaceOfPdc(
+      const { collectorSaved } = await cashDepositInPlaceOfPdc(
         pdc.id,
         String(chqNo),
         confirmedAmt,
         cashNotes,
         receiptDate,
         cashCollectorName,
-        buildPdcHints(pdc),
+        { ...buildPdcHints(pdc), collectorEmployeeId: cashCollectorId },
       );
+      if (!collectorSaved) {
+        toast.warning(`Cash was recorded, but ${cashCollectorName || "the collector"} could not be saved on the voucher, so it will not show in their Cash Collection Statement.`);
+      }
       syncLocalRenewalPdcStatus(pdc, isFullyPaid ? "replaced" : "partial_cash");
       window.dispatchEvent(new Event("pdcs_updated"));
 
@@ -3679,11 +3696,17 @@ export function PdcManagement() {
                   {/* Remarks and Cashier */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <Label className="text-[11px] font-semibold">Cashier / Collected By</Label>
-                      <Input
-                        className="h-8 text-xs"
-                        value={cashCollectorName}
-                        onChange={(e) => setCashCollectorName(e.target.value)}
+                      <Label className="text-[11px] font-semibold">Cash Collected By (Employee) *</Label>
+                      <SearchableSelect
+                        value={cashCollectorId}
+                        onValueChange={(id) => {
+                          const emp = collectors.find((c) => c.id === id);
+                          setCashCollectorId(id);
+                          setCashCollectorName(emp?.name || "");
+                        }}
+                        options={collectors.map((c) => ({ label: c.code ? `${c.name} (${c.code})` : c.name, value: c.id }))}
+                        placeholder="Select employee..."
+                        emptyText="No matching employee"
                       />
                     </div>
                     <div className="space-y-1">
