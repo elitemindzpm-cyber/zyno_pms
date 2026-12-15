@@ -1933,6 +1933,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         const isEligible = lease.status === "closed" || lease.status === "checkout" || (lease as any).earlyVacate;
         if (isEligible) {
           const exists = updated.some((c) => c.leaseId === lease.id);
+          // The lease's saved move-out date is the truth. A check-out record created earlier from the lease end
+          // date (e.g. 2027-09-30 for a tenant who left on 2026-10-31) is brought back in line with it.
+          const savedVacate = String((lease as any).actualVacateDate || "").slice(0, 10);
+          if (exists && savedVacate) {
+            const idx = updated.findIndex((c) => c.leaseId === lease.id);
+            const cur = updated[idx];
+            if (cur.moveOutDate !== savedVacate) {
+              updated[idx] = { ...cur, moveOutDate: savedVacate, inspectionDate: cur.inspectionDate === cur.moveOutDate ? savedVacate : cur.inspectionDate };
+              changed = true;
+            }
+          }
           if (!exists) {
             const vDate = (lease as any).actualVacateDate || (lease as any).plannedVacateDate || lease.endDate || (today instanceof Date ? today.toISOString().split("T")[0] : "2026-09-30");
             const isReadyForSettlement = lease.status === "closed";

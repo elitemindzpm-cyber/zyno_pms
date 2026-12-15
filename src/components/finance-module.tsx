@@ -5582,6 +5582,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     description: string;
     /** fin_cost_centers id (e.g. a company vehicle), optional. */
     costCenter?: string;
+    /** Tenant lease (DB id) this line belongs to, so the line also reaches that unit and the customer's SOA. */
+    leaseRef?: string;
   };
   // Cost centers (company vehicles etc.) a journal line can be charged to.
   const [jvCostCenters, setJvCostCenters] = useState<{ id: string; code: string; name: string }[]>([]);
@@ -5781,6 +5783,14 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             description: linePropName && !baseDesc.includes(`[${linePropName}]`) ? `${baseDesc} [${linePropName}]` : baseDesc,
             property_id: linePropUuids[idx] || headerPropUuid,
             ...(l.costCenter ? { cost_center_id: l.costCenter } : {}),
+            // A line tied to a tenant lease carries the lease, unit and customer, so it shows on that unit and in
+            // the customer's statement of account.
+            ...(() => {
+              const tl: any = l.leaseRef ? (leases || []).find((x: any) => String(x.reservationId || x.id) === l.leaseRef) : undefined;
+              return tl
+                ? { lease_id: tl.reservationId || undefined, unit_id: tl.unitId || undefined, customer_id: tl.customerId || undefined, property_id: tl.propertyId || linePropUuids[idx] || headerPropUuid }
+                : {};
+            })(),
           };
         });
 
@@ -6406,6 +6416,29 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                                   ))}
                                 </SelectContent>
                               </Select>
+                            )}
+                            {/receivable/i.test(line.account) && (
+                              <div className="mt-1">
+                                <SearchableSelect
+                                  value={line.leaseRef || ""}
+                                  onValueChange={(val) => {
+                                    setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, leaseRef: val || undefined } : l));
+                                  }}
+                                  options={((leases || []) as any[])
+                                    .filter((l) => !["cancelled", "draft"].includes(String(l.status || "").toLowerCase()))
+                                    .filter((l) => {
+                                      const lp = line.property || form.property;
+                                      return !lp || lp === "All / Corporate" || resolveCanonicalPropertyName(l.property, undefined, l.property) === resolveCanonicalPropertyName(lp, undefined, lp);
+                                    })
+                                    .sort((a, b) => String(a.unit).localeCompare(String(b.unit)) || String(b.startDate).localeCompare(String(a.startDate)))
+                                    .map((l) => ({
+                                      label: `${l.unit} — ${l.tenantName} [${String(l.startDate).slice(0, 10)} to ${String(l.endDate).slice(0, 10)}]`,
+                                      value: String(l.reservationId || l.id),
+                                    }))}
+                                  placeholder="Unit / tenant (for SOA)..."
+                                  emptyText="Select a property first"
+                                />
+                              </div>
                             )}
                           </td>
                           <td className="py-2 px-2">
