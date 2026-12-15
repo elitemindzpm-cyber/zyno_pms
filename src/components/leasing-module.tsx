@@ -14541,9 +14541,26 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               {(() => {
                 // A renewed lease has been replaced by its renewal: only the renewal is checked out, so the old
                 // contract is not offered (it showed up twice per unit, e.g. MS80-26 old + renewed).
-                const activeLeases = leases.filter((l) => {
-                  const st = String(l.status || "").toLowerCase();
-                  return !["closed", "terminated", "checkout", "renewed", "expired", "cancelled"].includes(st);
+                const isOpen = (l: any) => !["closed", "terminated", "checkout", "renewed", "expired", "cancelled"].includes(String(l.status || "").toLowerCase());
+                const openLeases = leases.filter(isOpen);
+                // The old contract can still read "active" after a renewal is created, so also hide any lease that
+                // an open lease points back to (previousLeaseId / renewalOf), or that a later open lease of the
+                // same tenant + unit follows on from.
+                const supersededIds = new Set<string>();
+                openLeases.forEach((l: any) => {
+                  const prev = l.previousLeaseId || l.renewalOf || l.renewal_of;
+                  if (prev) supersededIds.add(String(prev));
+                });
+                const activeLeases = openLeases.filter((l) => {
+                  if (supersededIds.has(String(l.id))) return false;
+                  const lStart = new Date(l.startDate).getTime();
+                  const lEnd = new Date(l.endDate).getTime();
+                  return !openLeases.some((o) => {
+                    if (o.id === l.id || o.unit !== l.unit || o.property !== l.property || o.customerId !== l.customerId) return false;
+                    const oStart = new Date(o.startDate).getTime();
+                    // Successor begins after this lease started and no later than a day after it ends.
+                    return !isNaN(oStart) && !isNaN(lStart) && !isNaN(lEnd) && oStart > lStart && oStart <= lEnd + 86400000;
+                  });
                 });
                 return (
                   <SearchableSelect
