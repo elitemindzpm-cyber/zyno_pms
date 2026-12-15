@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { billingEndDate, isLeaseBillable } from "@/lib/lease-availability";
 import React, { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -407,8 +408,8 @@ export function UnbilledUnitsReportSubModule() {
 
     // 1. Process all active leases first (authoritative for occupied units, rent, contract dates)
     leases.forEach((l, idx) => {
-      if (l.status === "closed" || l.status === "checkout" || (l as any).status === "cancelled")
-        return;
+      // A closed / checked-out lease still counts for the days it ran (up to its move-out or end date).
+      if (!isLeaseBillable(l as any)) return;
 
       const propName = l.property || "Unassigned Property";
       const unitName = l.unit || `Unit-${idx + 1}`;
@@ -416,7 +417,7 @@ export function UnbilledUnitsReportSubModule() {
 
       // Check if lease is active during the selected period
       const leaseStart = l.startDate ? l.startDate.split("T")[0] : "2020-01-01";
-      const leaseEnd = l.endDate ? l.endDate.split("T")[0] : "2099-12-31";
+      const leaseEnd = billingEndDate(l as any) || (l.endDate ? l.endDate.split("T")[0] : "2099-12-31");
       const overlapsPeriod = leaseStart <= effectivePeriod.end && leaseEnd >= effectivePeriod.start;
       if (!overlapsPeriod) {
         outOfPeriodUnits.push({ prop: propName, unit: unitName });
