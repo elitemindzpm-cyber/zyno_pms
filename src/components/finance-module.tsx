@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { EmployeeExpenseReportSubModule } from "@/components/finance/employee-expense-report";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -197,6 +198,7 @@ const FINANCE_NAV = [
       { key: "property_pnl", label: "Property wise Profit and Loss", icon: Building2 },
       { key: "property_pnl_detailed", label: "Property Wise P&L (Detailed)", icon: Building2 },
       { key: "vehicle_expense_report", label: "Vehicle-Wise Expense Report", icon: Layers },
+      { key: "employee_expense_report", label: "Employee-Wise Expense Report", icon: Users },
       { key: "revenue_generation", label: "Revenue Generation", icon: TrendingUp },
       { key: "trial_balance_simple", label: "Trial Balance (Simple)", icon: Scale },
       { key: "trial_balance", label: "Trial Balance", icon: Scale },
@@ -324,6 +326,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "property_pnl": return <PropertyWiseProfitAndLossSubModule />;
     case "property_pnl_detailed": return <PropertyWiseDetailedPnlSubModule />;
     case "vehicle_expense_report": return <VehicleExpenseReportSubModule />;
+    case "employee_expense_report": return <EmployeeExpenseReportSubModule />;
     case "balance_sheet": return <BalanceSheetSubModule />;
     case "general_ledger": return <GeneralLedgerReportSubModule />;
     case "cash_flow_statement": return <CashFlowSubModule />;
