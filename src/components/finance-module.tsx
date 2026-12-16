@@ -5065,23 +5065,15 @@ function PayableInvoiceSubModule() {
                     {expenseLines.map((line, idx) => (
                       <tr key={line.id} className="hover:bg-muted/20">
                         <td className="py-2 px-2">
-                          <Select
+                          <SearchableSelect
                             value={line.account}
                             onValueChange={val =>
                               setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, account: val } : l)))
                             }
-                          >
-                            <SelectTrigger className="h-8 text-xs font-mono w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-72">
-                              {expenseAccountOptions.map(acc => (
-                                <SelectItem key={acc} value={acc} className="text-xs font-mono">
-                                  {acc}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            options={expenseAccountOptions.map(acc => ({ label: acc, value: acc }))}
+                            placeholder="Search expense account (code or name)..."
+                            emptyText="No matching expense account"
+                          />
                         </td>
                         <td className="py-2 px-2">
                           <Select
