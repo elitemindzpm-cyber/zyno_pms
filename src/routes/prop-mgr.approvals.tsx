@@ -144,7 +144,7 @@ function ApprovalsPage() {
       {/* Auto-seed approvals when empty handled in effect below */}
 
       {/* KPIs */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border-amber-200 bg-amber-50/50">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">

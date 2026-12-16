@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState, type LinkProps } from "@tanstack/react-router";
-import { LogOut, ChevronRight } from "lucide-react";
+import { LogOut, ChevronRight, Menu } from "lucide-react";
 
 import { type ReactNode, useState, useEffect } from "react";
 
@@ -58,6 +58,35 @@ const ACCENT           = "text-teal-400";          // highlight text
 const ACCENT_BORDER    = "border-l-2 border-teal-400";
 const DIVIDER          = "border-[#30363d]";
 
+// Below the md breakpoint the sidebar is a slide-in drawer opened from the top bar; from md up it is the fixed column.
+function sidebarClass(mobileOpen: boolean, desktopWidth: string, extra?: string) {
+  return cn(
+    mobileOpen
+      ? "flex fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl"
+      : "hidden",
+    "md:static md:z-auto md:flex md:max-w-none md:shadow-none shrink-0 flex-col border-r overflow-hidden",
+    desktopWidth, DIVIDER, SIDEBAR_BG, extra,
+  );
+}
+
+function MobileNavBackdrop({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={onClose} aria-hidden="true" />;
+}
+
+function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label="Open navigation menu"
+      className="md:hidden -ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted"
+    >
+      <Menu className="h-5 w-5" />
+    </button>
+  );
+}
+
 // ─── AppShell ─────────────────────────────────────────────────────────────────
 
 export function AppShell({
@@ -110,6 +139,17 @@ export function AppShell({
   }
 
   const [impersonation, setImpersonation] = useState<any>(null);
+  // Mobile navigation drawer: closes after navigating and on Escape.
+  const [navOpen, setNavOpen] = useState(false);
+  const openNav = () => setNavOpen(true);
+  const closeNav = () => setNavOpen(false);
+  useEffect(() => { setNavOpen(false); }, [pathname, searchParams?.tab]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setNavOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navOpen]);
 
   useEffect(() => {
     setImpersonation(getImpersonationSession());
@@ -129,7 +169,7 @@ export function AppShell({
   // ════════════════════════════════════════════════════════════════════════════
   if (navModules) {
     return (
-      <div className="flex flex-col h-screen overflow-hidden">
+      <div className="flex flex-col h-dvh overflow-hidden">
         {impersonation && impersonation.isImpersonating && (
           <div className="bg-amber-500 text-slate-950 px-4 py-1.5 flex items-center justify-between text-xs font-semibold z-50 shrink-0 shadow-md">
             <div className="flex items-center gap-2">
@@ -145,7 +185,9 @@ export function AppShell({
           </div>
         )}
         <div className="flex flex-1 min-h-0 overflow-hidden">
+          <MobileNavBackdrop open={navOpen} onClose={closeNav} />
           <NavModulesSidebar
+            mobileOpen={navOpen}
             navModules={navModules}
             consoleLabel={consoleLabel}
             profile={profile}
@@ -159,13 +201,16 @@ export function AppShell({
           {/* ── Main content ─────────────────────────────────── */}
           <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-background">
             {/* Top bar */}
-            <header className="h-12 border-b flex items-center justify-between px-6 shrink-0 bg-background/95 backdrop-blur-sm gap-3">
-              <h1 className="text-sm font-semibold text-foreground truncate">{title}</h1>
+            <header className="h-12 border-b flex items-center justify-between px-3 sm:px-6 shrink-0 bg-background/95 backdrop-blur-sm gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <MobileMenuButton onOpen={openNav} />
+                <h1 className="text-sm font-semibold text-foreground truncate">{title}</h1>
+              </div>
               <div className="flex items-center gap-2">
                 <InAppNotificationBell />
               </div>
             </header>
-            <main className="flex-1 overflow-y-auto p-6">{children}</main>
+            <main className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
           </div>
         </div>
       </div>
@@ -177,6 +222,9 @@ export function AppShell({
   if (navGroups) {
     return (
       <LegacyNavGroupsLayout
+        mobileOpen={navOpen}
+        onOpenNav={openNav}
+        onCloseNav={closeNav}
         navGroups={navGroups}
         consoleLabel={consoleLabel}
         profile={profile}
@@ -195,8 +243,9 @@ export function AppShell({
   // Flat nav
   // ════════════════════════════════════════════════════════════════════════════
   return (
-    <div className="flex h-screen overflow-hidden">
-      <nav className={cn("hidden md:flex w-56 shrink-0 flex-col border-r h-screen overflow-hidden", DIVIDER, SIDEBAR_BG)}>
+    <div className="flex h-dvh overflow-hidden">
+      <MobileNavBackdrop open={navOpen} onClose={closeNav} />
+      <nav className={sidebarClass(navOpen, "md:w-56", "h-dvh")}>
         <div className={cn("flex items-center gap-3 px-5 py-4 border-b", DIVIDER, SIDEBAR_HEADER)}>
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-teal-500 text-white font-bold text-xs shrink-0">{orgInitial}</div>
           <div className="min-w-0">
@@ -224,11 +273,12 @@ export function AppShell({
           </button>
         </div>
       </nav>
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden bg-background">
-        <header className="h-12 border-b flex items-center px-6 shrink-0 bg-background/95 backdrop-blur-sm">
+      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden bg-background">
+        <header className="h-12 border-b flex items-center gap-2 px-3 sm:px-6 shrink-0 bg-background/95 backdrop-blur-sm">
+          <MobileMenuButton onOpen={openNav} />
           <h1 className="text-sm font-semibold truncate">{title}</h1>
         </header>
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
       </div>
     </div>
   );
@@ -237,6 +287,7 @@ export function AppShell({
 // ─── 3-layer sidebar component ───────────────────────────────────────────────
 
 function NavModulesSidebar({
+  mobileOpen = false,
   navModules,
   consoleLabel,
   profile,
@@ -247,6 +298,7 @@ function NavModulesSidebar({
   orgName = "ZYNO Property Management System",
   orgInitial = "A",
 }: {
+  mobileOpen?: boolean;
   navModules: NavModule[];
   consoleLabel?: string;
   profile: { initials: string; name: string; meta: string };
@@ -334,7 +386,7 @@ function NavModulesSidebar({
   }
 
   return (
-    <nav className={cn("hidden md:flex w-60 shrink-0 flex-col border-r", DIVIDER, SIDEBAR_BG, "overflow-hidden")}>
+    <nav className={sidebarClass(mobileOpen, "md:w-60")}>
 
       {/* ── Header: logo + console name ──────────────────────────────────── */}
       <div className={cn("flex items-center gap-3 px-5 py-4 border-b shrink-0", DIVIDER, SIDEBAR_HEADER)}>
@@ -495,6 +547,9 @@ function NavModulesSidebar({
 // ─── Legacy 2-layer nav (navGroups) ──────────────────────────────────────────
 
 function LegacyNavGroupsLayout({
+  mobileOpen = false,
+  onOpenNav,
+  onCloseNav,
   navGroups,
   consoleLabel,
   profile,
@@ -505,6 +560,9 @@ function LegacyNavGroupsLayout({
   orgName = "ZYNO Property Management System",
   orgInitial = "A",
 }: {
+  mobileOpen?: boolean;
+  onOpenNav: () => void;
+  onCloseNav: () => void;
   navGroups: NavGroup[];
   consoleLabel?: string;
   profile: { initials: string; name: string; meta: string };
@@ -534,8 +592,9 @@ function LegacyNavGroupsLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <nav className={cn("hidden md:flex w-60 shrink-0 flex-col border-r h-screen overflow-hidden", DIVIDER, SIDEBAR_BG)}>
+    <div className="flex h-dvh overflow-hidden">
+      <MobileNavBackdrop open={mobileOpen} onClose={onCloseNav} />
+      <nav className={sidebarClass(mobileOpen, "md:w-60", "h-dvh")}>
         {/* Logo */}
         <div className={cn("flex items-center gap-3 px-5 py-4 border-b shrink-0", DIVIDER, SIDEBAR_HEADER)}>
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-teal-500 text-white font-bold text-xs shrink-0">{orgInitial}</div>
@@ -615,11 +674,12 @@ function LegacyNavGroupsLayout({
         </div>
       </nav>
 
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden bg-background">
-        <header className="h-12 border-b flex items-center px-6 shrink-0 bg-background/95 backdrop-blur-sm">
+      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden bg-background">
+        <header className="h-12 border-b flex items-center gap-2 px-3 sm:px-6 shrink-0 bg-background/95 backdrop-blur-sm">
+          <MobileMenuButton onOpen={onOpenNav} />
           <h1 className="text-sm font-semibold truncate">{title}</h1>
         </header>
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
       </div>
     </div>
   );

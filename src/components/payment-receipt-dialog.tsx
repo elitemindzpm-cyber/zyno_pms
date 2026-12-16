@@ -108,7 +108,7 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
             {/* 3-Way Match Chain */}
             <div className="space-y-1.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">3-Way Procurement Match Chain</span>
-              <div className="grid grid-cols-3 gap-2 p-3 rounded-lg border bg-background text-[11px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded-lg border bg-background text-[11px]">
                 <div className="border-r pr-2">
                   <span className="text-muted-foreground block text-[10px]">Purchase Order</span>
                   <span className="font-mono font-bold text-cyan-600 dark:text-cyan-400">{currentReceipt.po_number || "—"}</span>

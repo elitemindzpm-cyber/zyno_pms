@@ -674,7 +674,7 @@ export function PropertyWiseProfitAndLossSubModule() {
       )}
 
       {/* ── KPI METRICS CARDS ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="p-3.5 shadow-xs border bg-card">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Portfolio Revenue</span>
@@ -899,7 +899,7 @@ export function PropertyWiseProfitAndLossSubModule() {
         </div>
 
         {/* Portfolio Table Footer Summary */}
-        <div className="p-3 px-6 bg-muted/40 border-t flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+        <div className="p-3 px-4 sm:px-6 bg-muted/40 border-t flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
           <div className="font-semibold text-foreground flex items-center gap-2">
             <span>Portfolio Total:</span>
             <Badge variant="outline" className="font-mono text-xs">

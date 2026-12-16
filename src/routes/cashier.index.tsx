@@ -54,7 +54,7 @@ function CashierDashboard() {
     <div className="space-y-8 animate-in fade-in duration-500">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Cashier Operations</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Cashier Operations</h1>
           <p className="text-muted-foreground mt-1">Manage daily collections and post-dated cheques.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -77,9 +77,9 @@ function CashierDashboard() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-6 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Collected</CardTitle>
             <div className="h-9 w-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 className="h-4 w-4" />
@@ -92,7 +92,7 @@ function CashierDashboard() {
         </Card>
 
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">PDCs In Hand</CardTitle>
             <div className="h-9 w-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
               <FileText className="h-4 w-4" />
@@ -105,7 +105,7 @@ function CashierDashboard() {
         </Card>
 
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active Leases</CardTitle>
             <div className="h-9 w-9 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center">
               <ArrowRightLeft className="h-4 w-4" />
@@ -118,7 +118,7 @@ function CashierDashboard() {
         </Card>
 
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Vouchers Posted</CardTitle>
             <div className="h-9 w-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
               <ReceiptIcon className="h-4 w-4" />

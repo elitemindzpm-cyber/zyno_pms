@@ -132,7 +132,7 @@ export function EmployeeExpenseReportSubModule() {
       </div>
 
       <Card>
-        <CardContent className="p-3 grid grid-cols-1 md:grid-cols-5 gap-3">
+        <CardContent className="p-3 grid grid-cols-2 md:grid-cols-5 gap-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
           <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="h-8 text-xs" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="h-8 text-xs" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">Employee</Label><SearchableSelect value={employee} onValueChange={(v) => setEmployee(v || "ALL")} options={employeeOptions} placeholder="All employees" emptyText="No employee" /></div>

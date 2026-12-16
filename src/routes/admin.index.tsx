@@ -162,7 +162,7 @@ function AdminDashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <StatCard
           label="Portfolio"
           value={loading ? "Loading..." : `${properties.length} properties`}
@@ -193,7 +193,7 @@ function AdminDashboard() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="lg:col-span-2">
           <CardContent className="p-6">
             <div className="flex items-center justify-between">

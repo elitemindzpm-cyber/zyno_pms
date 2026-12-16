@@ -469,7 +469,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
           </div>
 
           {/* Signatures as per branding */}
-          <div className="grid grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
             <div>
               <div className="border-b pb-8 border-dashed"></div>
               <p className="mt-2 font-semibold text-foreground">Tenant's Signature</p>

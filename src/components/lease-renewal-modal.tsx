@@ -554,7 +554,7 @@ export function LeaseRenewalModal({
 
         {/* STEPPER PROGRESS BAR */}
         <div className="bg-muted/40 border-b border-border px-6 py-3">
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { num: 1, label: "Renewal Terms", desc: "Decision & Dates", icon: FileText },
               { num: 2, label: "Security Deposit", desc: "Carry Forward / Top-Up", icon: ShieldCheck },

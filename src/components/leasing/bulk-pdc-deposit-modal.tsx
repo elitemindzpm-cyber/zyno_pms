@@ -1178,7 +1178,7 @@ export function BulkPdcDepositModal({
           {/* STEP: EXECUTION HISTORY VIEW */}
           {currentStep === "history" && (
             <Card className="border-border/60">
-              <CardHeader className="pb-3 flex flex-row items-center justify-between border-b bg-muted/20">
+              <CardHeader className="pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between border-b bg-muted/20">
                 <div>
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <History className="h-4 w-4 text-primary" /> Excel Ingestion Lineage &amp; Execution History

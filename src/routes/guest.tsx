@@ -202,7 +202,7 @@ function GuestDashboard() {
         <GuestSidebar openRequests={openRequests} />
 
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-20 flex h-[58px] items-center justify-between border-b border-[#d9ded8] bg-[#fbfaf5] px-5 lg:px-7">
+          <header className="sticky top-0 z-20 flex h-[58px] items-center justify-between border-b border-[#d9ded8] bg-[#fbfaf5] px-3 sm:px-5 lg:px-7">
             <h1 className="text-base font-semibold">Guest portal</h1>
             <div className="flex items-center gap-3">
               <Link to="/" className="hidden text-xs text-[#435552] hover:text-[#004d48] sm:inline">
@@ -212,7 +212,7 @@ function GuestDashboard() {
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#004d48] text-xs font-bold text-white">
                   AM
                 </span>
-                <span className="text-xs leading-tight">
+                <span className="hidden text-xs leading-tight sm:inline">
                   <span className="block font-semibold">{profile.fullName}</span>
                   <span className="block text-[#5f6d6a]">Guest - Active stay</span>
                 </span>
@@ -220,13 +220,28 @@ function GuestDashboard() {
             </div>
           </header>
 
-          <main className="px-5 py-6 lg:px-7">
+          <main className="px-3 py-4 sm:px-5 sm:py-6 lg:px-7">
+            {/* Mobile section switcher (the sidebar is hidden below md) */}
+            <TabsList className="mb-4 flex h-auto w-full justify-start gap-1 bg-[#052724] p-1 md:hidden">
+              {[
+                ["overview", "Overview"], ["stays", "Stays"], ["details", "Details"], ["payments", "Payments"],
+                ["facilities", "Facility booking"], ["documents", "Documents"], ["support", "Support"],
+              ].map(([value, label]) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="text-white/80 data-[state=active]:bg-[#e4ad31] data-[state=active]:text-[#052724]"
+                >
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
             <TabsContent value="overview" className="m-0 space-y-6">
-              <div className="rounded-b-2xl bg-gradient-to-br from-[#004d48] to-[#2e6f69] p-7 text-white shadow-sm">
+              <div className="rounded-b-2xl bg-gradient-to-br from-[#004d48] to-[#2e6f69] p-4 sm:p-7 text-white shadow-sm">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/75">
                   Guest - {activeBooking?.properties?.title ?? "Upcoming stay"}
                 </p>
-                <h2 className="mt-2 text-3xl font-semibold">Hello, {profile.fullName.split(" ")[0]}</h2>
+                <h2 className="mt-2 text-2xl sm:text-3xl font-semibold">Hello, {profile.fullName.split(" ")[0]}</h2>
                 <p className="mt-3 max-w-2xl text-sm text-white/90">
                   Review your reservation, update arrival details, manage documents, and contact guest services before check-in.
                 </p>
@@ -240,7 +255,7 @@ function GuestDashboard() {
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 xl:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                 <MetricCard label="Upcoming stays" value={String(upcoming.length)} hint={loading ? "Loading stays" : "Synced from bookings"} icon={<CalendarIcon />} />
                 <MetricCard label="Guests" value={String(companions.length + 1)} hint="Primary plus companions" icon={<Users />} />
                 <MetricCard label="Documents" value="4" hint="1 requires signature" icon={<FileText />} />
@@ -331,7 +346,7 @@ function GuestDashboard() {
               </div>
 
               <PortalCard title="Stay preferences" description="These details help the host prepare the property before arrival.">
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 xl:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Language" value={preferences.language} onChange={(value) => setPreferences({ ...preferences, language: value })} icon={<SlidersHorizontal />} />
                   <Field label="Bed setup" value={preferences.bedSetup} onChange={(value) => setPreferences({ ...preferences, bedSetup: value })} icon={<BedDouble />} />
                   <Field label="Temperature" value={preferences.temperature} onChange={(value) => setPreferences({ ...preferences, temperature: value })} icon={<SlidersHorizontal />} />
@@ -377,7 +392,7 @@ function GuestDashboard() {
 
             <TabsContent value="facilities" className="m-0 space-y-5">
               <PageTitle title="Facility booking" />
-              <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-5 lg:grid-cols-2 xl:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
                 {facilities.map((facility) => (
                   <Card key={facility.name} className="border-[#d8dfdc] bg-white shadow-sm">
                     <CardContent className="p-6">
@@ -510,7 +525,7 @@ function ActiveStay({ booking }: { booking: Booking }) {
             {status.label}
           </Badge>
         </div>
-        <div className="mt-5 grid gap-4 text-sm sm:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           <StayFact label="Check-in" value={formatDate(booking.check_in)} />
           <StayFact label="Check-out" value={formatDate(booking.check_out)} />
           <StayFact label="Guests" value={String(booking.guests_count)} />
@@ -559,11 +574,11 @@ function PortalCard({ title, description, children }: { title?: string; descript
 function MetricCard({ icon, label, value, hint }: { icon: ReactNode; label: string; value: string; hint: string }) {
   return (
     <Card className="border-[#d8dfdc] bg-white shadow-sm">
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between">
+      <CardContent className="p-3 sm:p-5">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.16em] text-[#40524f]">{label}</p>
-            <p className="mt-3 text-2xl font-semibold">{value}</p>
+            <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.08em] sm:tracking-[0.16em] text-[#40524f]">{label}</p>
+            <p className="mt-2 sm:mt-3 text-xl sm:text-2xl font-semibold">{value}</p>
             <p className="mt-1 text-xs text-[#53615e]">{hint}</p>
           </div>
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-[#e8f1ef] text-[#004d48] [&>svg]:h-4 [&>svg]:w-4">

@@ -545,8 +545,10 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   // The property master keeps one "Street / Building Name" value (e.g. "Street 840" or "Al Wakra Street 840").
   // Split it into the street name and the street number so the contract does not print "Street Street 840".
   const splitStreet = splitStreetValue(raw.streetNumber || raw.street_building_name || raw.street_no || "");
-  const streetName = raw.streetNameEn || raw.street_name || raw.streetName || splitStreet.name;
-  const streetNameAr = raw.streetNameAr || raw.street_name_ar || streetName;
+  // "Street" is printed by the template, so a name that already says "Street" must not repeat it.
+  const stripStreetWord = (t: unknown) => String(t ?? "").replace(/^(?:\s*(?:street|st\.?)\s+)+/i, "").replace(/(?:\s+(?:street|st\.?))+\s*$/i, "").replace(/^\s*(?:street|st\.?)\s*$/i, "").trim();
+  const streetName = stripStreetWord(raw.streetNameEn || raw.street_name || raw.streetName || splitStreet.name);
+  const streetNameAr = String(raw.streetNameAr || raw.street_name_ar || streetName).replace(/^\s*شارع\s+/, "").replace(/^\s*شارع\s*$/, "").trim();
   const street = splitStreet.number || "—";
   const building = raw.buildingNumber || raw.building_no || raw.plot_building_no || raw.block_tower || "—";
 
@@ -862,7 +864,7 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
     }
     .contract-table td {
       border: none !important;
-      padding: 3.5px 6px;
+      padding: 5px 6px;
       vertical-align: top;
     }
     .col-en {
@@ -870,8 +872,8 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: ltr;
       text-align: left;
       font-family: 'Inter', Arial, sans-serif;
-      font-size: 8.9pt;
-      line-height: 1.38;
+      font-size: 10pt;
+      line-height: 1.5;
       color: #0f172a;
       padding-right: 14px !important;
     }
@@ -880,11 +882,14 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: rtl;
       text-align: right;
       font-family: 'Cairo', 'Amiri', 'Traditional Arabic', Tahoma, sans-serif;
-      font-size: 9.7pt;
-      line-height: 1.42;
+      font-size: 10.8pt;
+      line-height: 1.5;
       color: #0f172a;
       padding-left: 14px !important;
     }
+    .page4-tight td { padding: 3.5px 6px; }
+    .page4-tight .col-en { font-size: 9pt; line-height: 1.4; }
+    .page4-tight .col-ar { font-size: 9.7pt; line-height: 1.42; }
     .clause-num {
       font-weight: 700;
     }
@@ -1328,7 +1333,7 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       </div>
 
       <div class="page-body-padded">
-        <table class="contract-table">
+        <table class="contract-table page4-tight">
 
           <!-- Clause 18 -->
           <tr>

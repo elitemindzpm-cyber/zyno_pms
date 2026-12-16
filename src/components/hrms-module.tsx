@@ -1238,7 +1238,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           </div>
 
           {/* KPI Stat Cards */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             <Card className="hover:shadow-md transition-shadow">
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
@@ -1301,7 +1301,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           </div>
 
           {/* Quick Actions & Recent Broadcasts */}
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* Quick Actions */}
             <Card className="lg:col-span-1">
               <CardHeader>
@@ -1349,7 +1349,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
 
             {/* Announcements & Bulletin */}
             <Card className="lg:col-span-2">
-              <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
                 <div>
                   <CardTitle className="text-base font-semibold">Company Bulletins & Notices</CardTitle>
                   <CardDescription>Official announcements across all property branches</CardDescription>
@@ -1638,10 +1638,10 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
       {/* ── TAB 3: ATTENDANCE & SHIFTS ────────────────────────────────────────── */}
       {activeTab === "attendance" && (
         <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* Shifts Overview */}
             <Card className="lg:col-span-1">
-              <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
                 <div>
                   <CardTitle className="text-base font-semibold">Work Shifts</CardTitle>
                   <CardDescription>Configured rosters and shifts</CardDescription>
@@ -2338,7 +2338,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
       {activeTab === "performance" && (
         <div className="space-y-6">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle className="text-base font-semibold">Performance & Appraisal Cycles</CardTitle>
                 <CardDescription>360-degree reviews, KPA goals, and annual evaluation scorecards</CardDescription>
@@ -2349,7 +2349,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
             </CardHeader>
             <CardContent>
               <div className="space-y-6">
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div className="p-4 rounded-xl border bg-card">
                     <p className="text-xs text-muted-foreground uppercase font-medium">Active Cycle</p>
                     <h4 className="text-base font-bold mt-1">
@@ -2737,7 +2737,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           </div>
 
           {/* Master Explorer: 2-Column Split View with Interactive Tree on Left */}
-          <div className="grid gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-2 gap-6 lg:grid-cols-12 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* Left: Organization Hierarchy Tree View Navigation */}
             <Card className="lg:col-span-4 h-fit">
               <CardHeader className="pb-3 border-b">
@@ -2886,7 +2886,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
               <div className="grid gap-6 md:grid-cols-1">
                 {/* Master Records Table Card */}
                 <Card>
-                  <CardHeader className="flex flex-row items-center justify-between pb-3">
+                  <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
                     <div>
                       <CardTitle className="text-base font-semibold flex items-center gap-2">
                         <span>{MASTER_CATEGORIES_CONFIG.find((c) => c.key === selectedMasterKey)?.label}</span>
@@ -3123,7 +3123,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Help Desk Tickets */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle className="text-base font-semibold">Employee Help Desk</CardTitle>
                 <CardDescription>Grievances, IT, and HR query resolution</CardDescription>
@@ -3153,7 +3153,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
 
           {/* Announcements Manager */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle className="text-base font-semibold">Broadcast Center</CardTitle>
                 <CardDescription>Internal announcements and circulars</CardDescription>

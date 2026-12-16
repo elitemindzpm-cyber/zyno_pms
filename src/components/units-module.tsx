@@ -721,7 +721,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Units Directory</h2>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Units Directory</h2>
           <p className="mt-1 text-muted-foreground">
             Manage all rental and sale units across your portfolio.
           </p>
@@ -809,7 +809,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
           { label: "Renewal Due", value: renewalDue, icon: FileText, color: "text-amber-600" },
         ].map((item) => (
           <Card key={item.label}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
               <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 {item.label}
               </CardTitle>
@@ -1178,7 +1178,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                 <h3 className="mb-3 border-b pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Utility Meters
                 </h3>
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {[
                     { label: "Electricity", value: selectedUnit.electricity_meter_no, icon: Zap, color: "text-yellow-500" },
                     { label: "Water", value: selectedUnit.water_meter_no, icon: Droplets, color: "text-blue-500" },
@@ -1508,7 +1508,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                 {/* Utility Meters */}
                 <div className="col-span-2 mt-2 border-t pt-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Utility Meters</p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1">
                       <Label className="flex items-center gap-1"><Zap className="h-3 w-3 text-yellow-500" /> Electricity</Label>
                       <Input value={form.electricity_meter_no || ""} onChange={(e) => setF("electricity_meter_no", e.target.value)} placeholder="Meter No." />

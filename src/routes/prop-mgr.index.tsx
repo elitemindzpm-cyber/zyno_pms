@@ -94,15 +94,15 @@ function HostDashboard() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Welcome back, {hostName}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Welcome back, {hostName}</h1>
           <p className="text-muted-foreground mt-2">Manage your properties and reservations.</p>
         </div>
       </div>
 
       {/* Stats Cards */}
-      <div className="grid gap-6 md:grid-cols-4 mb-8">
+      <div className="grid grid-cols-2 gap-6 md:grid-cols-4 mb-8 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active Listings</CardTitle>
             <Home className="h-4 w-4 text-primary" />
           </CardHeader>
@@ -112,7 +112,7 @@ function HostDashboard() {
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active Leases</CardTitle>
             <BarChart className="h-4 w-4 text-primary" />
           </CardHeader>
@@ -122,7 +122,7 @@ function HostDashboard() {
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Available Units</CardTitle>
             <Home className="h-4 w-4 text-primary" />
           </CardHeader>
@@ -132,7 +132,7 @@ function HostDashboard() {
           </CardContent>
         </Card>
         <Card className="border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Linked Assets</CardTitle>
             <Package className="h-4 w-4 text-primary" />
           </CardHeader>

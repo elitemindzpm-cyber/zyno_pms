@@ -35,14 +35,14 @@ function StatCard({
 
   return (
     <Card className="border border-border/80 shadow-sm bg-card hover:shadow-md transition-all">
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between mb-2">
+      <CardContent className="p-3 sm:p-5">
+        <div className="flex items-center justify-between gap-1 mb-2">
           <p className="text-xs font-semibold text-muted-foreground uppercase">{label}</p>
           <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
             {icon}
           </div>
         </div>
-        <p className={`text-2xl font-extrabold ${toneStyles[tone]}`}>{value}</p>
+        <p className={`text-xl sm:text-2xl font-extrabold ${toneStyles[tone]}`}>{value}</p>
         {(hint || delta) && (
           <div className="flex items-center gap-2 mt-1.5">
             {delta && <span className={`text-xs font-bold ${toneStyles[tone]}`}>{delta}</span>}
@@ -139,7 +139,7 @@ function SuperAdminDashboard() {
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span>Platform Governance & Multi-Tenant Operations</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Platform Master Overview</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Platform Master Overview</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Real-time monitoring across all tenant organisations, Qatar financial books, properties, and background cron automations.
             </p>
@@ -223,7 +223,7 @@ function SuperAdminDashboard() {
       </div>
 
       {/* Primary KPI Stats */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <StatCard
           label="Tenant Organisations"
           value={String(stats.totalTenants)}
@@ -255,7 +255,7 @@ function SuperAdminDashboard() {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <StatCard
           label="Total Registered Users"
           value={String(stats.totalUsers)}
@@ -288,10 +288,10 @@ function SuperAdminDashboard() {
       </div>
 
       {/* Middle Section: Recent Organisations & System Health */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
         {/* Recent Organisations */}
         <Card className="lg:col-span-2 border border-border/80 shadow-sm bg-card">
-          <CardHeader className="flex flex-row items-center justify-between pb-4 border-b border-border/40">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-4 border-b border-border/40">
             <div>
               <CardTitle className="text-base font-bold">Onboarded Organisations</CardTitle>
               <CardDescription className="text-xs">Latest client companies active on the platform</CardDescription>

@@ -70,7 +70,7 @@ function PaymentsPage() {
       )}
 
       {/* Summary KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Kpi label="Outstanding Balance" value={formatQAR(outstandingTotal)} tone={overdueInvoices.length > 0 ? "danger" : outstandingTotal > 0 ? "warn" : "success"} hint={`${outstandingInvoices.length} invoices pending`} />
         <Kpi label="Total Paid (This Year)" value={formatQAR(totalPaid)} tone="success" hint={`${paidInvoices.length} receipts issued`} />
         <Kpi label="Annual Rent" value={formatQAR(tenantLease?.annualRent ?? 0)} tone="neutral" hint={tenantLease ? `${tenantLease.installments} installments · ${formatQAR(tenantLease.installmentAmount)} each` : "No active lease"} />
@@ -78,7 +78,7 @@ function PaymentsPage() {
       </div>
 
       <Tabs defaultValue="invoices" className="space-y-4">
-        <TabsList className="grid grid-cols-3 w-full max-w-md">
+        <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full max-w-md">
           <TabsTrigger value="invoices">Invoices</TabsTrigger>
           <TabsTrigger value="pdc">PDC Cheques</TabsTrigger>
           <TabsTrigger value="history">Payment History</TabsTrigger>

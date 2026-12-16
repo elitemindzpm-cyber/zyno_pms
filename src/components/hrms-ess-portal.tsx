@@ -511,7 +511,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
 
       {/* ── TAB 1: MY PROFILE / DOSSIER ────────────────────────────────────────── */}
       {activeTab === "my_details" && (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle className="text-base font-semibold">Personal & Organizational Dossier</CardTitle>
@@ -840,7 +840,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
       {activeTab === "leaves" && (
         <div className="space-y-6">
           {/* Leave Quota Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             <Card className="p-4 border-l-4 border-l-blue-500 bg-card/60">
               <span className="text-xs text-muted-foreground block font-medium">Annual Leave Quota</span>
               <div className="text-2xl font-bold text-blue-600 mt-1">0 <span className="text-xs text-muted-foreground font-normal">/ 0 Days</span></div>
@@ -898,7 +898,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
               </div>
 
               {/* Comprehensive Filters Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t mt-3">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t mt-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                 {/* Search */}
                 <div className="relative">
                   <Label className="text-[11px] text-muted-foreground">Search Records</Label>
@@ -1363,7 +1363,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                 <h4 className="text-sm font-bold flex items-center gap-2">
                   <DollarSign className="h-4 w-4 text-primary" /> End-of-Service Benefit (EOSB) Accrual Snapshot
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div className="p-3 rounded-lg border bg-muted/20">
                     <span className="text-[11px] text-muted-foreground block font-medium">Basic Pay Base</span>
                     <span className="font-bold text-sm">{(employee.basic_salary || 0).toLocaleString()} QAR</span>

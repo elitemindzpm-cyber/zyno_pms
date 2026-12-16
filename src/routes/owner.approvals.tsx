@@ -18,11 +18,11 @@ function OwnerApprovals() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Approvals</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Approvals</h1>
         <p className="text-sm text-muted-foreground mt-1">Lease and operational approval requests</p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">

@@ -90,6 +90,7 @@ import {
   ImageIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import {
   customerIdentityMasters,
   documentVerificationMasters,
@@ -5395,6 +5396,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   // Generates the printout from the lease data plus whatever was corrected in the review dialog.
   async function printContractFromReview() {
     if (!contractReview) return;
+    const missing = CONTRACT_REVIEW_SECTIONS.flatMap((sec) => sec.fields).filter((f) => f.required && !String(contractReview.draft[f.k] ?? "").trim());
+    if (missing.length) {
+      toast.error(`Enter ${missing.map((f) => f.label).join(", ")} before generating the contract.`);
+      return;
+    }
     if (!(await saveContractReviewEdits())) return;
     const { raw, draft: v } = contractReview;
     const num = (s: string) => Number(String(s).replace(/,/g, "")) || 0;
@@ -7868,7 +7874,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           </div>
 
           {/* ── Modal Footer ── */}
-          <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between gap-2.5 shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2 gap-2.5 shrink-0">
             <div className="text-xs text-muted-foreground hidden sm:block">
               {reservationForm.isHold && Number(reservationForm.tokenAmount) > 0 ? (
                 <span className="text-emerald-600 dark:text-emerald-400 font-medium">
@@ -7895,7 +7901,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       <Dialog open={createCustomerOpen} onOpenChange={(open) => { setCreateCustomerOpen(open); if (!open) setCustomerStep(1); }}>
         <DialogContent className="sm:max-w-[780px] max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
           {/* ── Header ── */}
-          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
                 <UserPlus className="h-5 w-5" />
@@ -8083,7 +8089,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   <BadgeCheck className="h-3.5 w-3.5 text-primary" /> Individual Identity & Personal Records
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Nationality">
                     <SearchableSelect
                       options={nationalityOptions}
@@ -8121,7 +8127,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="QID / National ID No.">
                     <Input
                       placeholder="11 numeric digits"
@@ -8209,7 +8215,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   <Building2 className="h-3.5 w-3.5 text-primary" /> Corporate Registration & Legal Credentials
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Commercial Registration No. (Optional)">
                     <Input
                       placeholder="CR-109283"
@@ -8286,7 +8292,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Computer Card No.">
                     <Input
                       placeholder="CC-448291"
@@ -8363,7 +8369,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Registered Office Address">
                     <Input
                       placeholder="West Bay, Tower 3, Floor 14"
@@ -8469,7 +8475,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         />
                       </Field>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                       <Field label="Primary Contact Person">
                         <Input
                           placeholder="Nasser Al-Mannai"
@@ -8522,7 +8528,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           </div>
 
           {/* ── Footer Navigation ── */}
-          <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between gap-2.5">
+          <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2 gap-2.5">
             <div className="text-xs text-muted-foreground">Step {customerStep} of 3</div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => { if (customerStep > 1) { setCustomerStep(customerStep - 1); } else { setCreateCustomerOpen(false); setCustomerStep(1); } }}>
@@ -8550,7 +8556,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── VIEW CUSTOMER DIALOG ──────────────────────────────────── */}
       <Dialog open={viewCustomerOpen} onOpenChange={setViewCustomerOpen}>
         <DialogContent className="sm:max-w-[720px] max-h-[88vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
                 <Users className="h-5 w-5" />
@@ -8720,7 +8726,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Industry Activity</span>
                       <span>{viewCustomerData.industryActivity || "—"}</span>
@@ -8848,7 +8854,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-primary" /> Contact & Communication Records
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div className="p-2.5 rounded-lg bg-background border">
                     <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Primary Mobile</span>
                     <strong className="text-foreground">{viewCustomerData.primaryMobile || viewCustomerData.mobile || "—"}</strong>
@@ -8889,7 +8895,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── EDIT CUSTOMER DIALOG ──────────────────────────────────── */}
       <Dialog open={editCustomerOpen} onOpenChange={setEditCustomerOpen}>
         <DialogContent className="sm:max-w-[760px] max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
                 <Users className="h-5 w-5" />
@@ -9055,7 +9061,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   <BadgeCheck className="h-3.5 w-3.5 text-primary" /> Individual Personal & Identity Records
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Nationality">
                     <SearchableSelect
                       options={nationalityOptions}
@@ -9093,7 +9099,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="QID / National ID No.">
                     <Input
                       placeholder="11 numeric digits"
@@ -9207,7 +9213,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   <Building2 className="h-3.5 w-3.5 text-primary" /> Corporate Registration & Legal Credentials
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Commercial Registration No. (Optional)">
                     <Input
                       placeholder="CR-109283"
@@ -9284,7 +9290,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Computer Card No.">
                     <Input
                       placeholder="CC-448291"
@@ -9361,7 +9367,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <Field label="Registered Office Address">
                     <Input
                       placeholder="West Bay, Tower 3, Floor 14"
@@ -9427,7 +9433,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       />
                     </Field>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     <Field label="Primary Contact Person">
                       <Input
                         placeholder="Nasser Al-Mannai"
@@ -9683,7 +9689,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Banknote className="h-3.5 w-3.5 text-primary" /> Financial & PDC Terms
               </span>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Monthly Rent (QR) *">
                   <Input type="number" value={createLeaseForm.monthlyRent} onChange={e => setCreateLeaseForm(f => ({ ...f, monthlyRent: e.target.value }))} className="bg-background" />
                 </Field>
@@ -9702,7 +9708,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </Select>
                 </Field>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="No. of PDC Cheques">
                   <Input type="number" min={1} max={36} value={createLeaseForm.pdcCount} onChange={e => setCreateLeaseForm(f => ({ ...f, pdcCount: e.target.value }))} className="bg-background" />
                 </Field>
@@ -9865,7 +9871,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── RELEASE RESERVATION DIALOG ────────────────────────────── */}
       <Dialog open={releaseOpen} onOpenChange={setReleaseOpen}>
         <DialogContent className="sm:max-w-xl max-h-[92vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-red-500/10 via-rose-500/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-red-500/10 via-rose-500/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-red-500/10 text-red-600 border border-red-500/20 shadow-sm">
                 <XCircle className="h-5 w-5" />
@@ -9979,7 +9985,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </span>
             </div>
           </div>
-          <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between gap-2.5">
+          <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2 gap-2.5">
             <span className="text-xs text-muted-foreground">
               {selectedReservationForRelease?.isHold && Number(selectedReservationForRelease?.tokenAmount) > 0
                 ? `Will refund QAR ${Number(selectedReservationForRelease.tokenAmount).toLocaleString()} via ${releaseRefundMode}`
@@ -10001,7 +10007,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── GENERATE RENEWAL NOTICE DIALOG ────────────────────────── */}
       <Dialog open={renewalNoticeOpen} onOpenChange={setRenewalNoticeOpen}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
                 <CalendarClock className="h-5 w-5" />
@@ -10077,7 +10083,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           <div className="p-6 space-y-4">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Select Verification Decision</Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant={verifyDocForm.status === "verified" ? "default" : "outline"}
@@ -10161,13 +10167,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{section.title}</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {section.fields.map((f) => (
-                    <Field key={f.k} label={f.label}>
+                    <Field key={f.k} label={f.required ? `${f.label} *` : f.label}>
                       <Input
                         type={f.type || "text"}
                         dir={f.rtl ? "rtl" : undefined}
                         value={contractReview.draft[f.k] ?? ""}
                         onChange={(e) => setContractReview((cur) => cur ? { ...cur, draft: { ...cur.draft, [f.k]: e.target.value } } : cur)}
-                        className="bg-background text-xs"
+                        className={cn("bg-background text-xs", f.required && !String(contractReview.draft[f.k] ?? "").trim() && "border-destructive focus-visible:ring-destructive")}
+                        aria-required={f.required || undefined}
                       />
                     </Field>
                   ))}
@@ -10325,7 +10332,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <CreditCard className="h-3.5 w-3.5 text-primary" /> Payment Frequency & PDCs
               </span>
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <Field label="Frequency">
                   <Select value={agreementTermsForm.paymentFrequency} onValueChange={(v) => setAgreementTermsForm((f) => ({ ...f, paymentFrequency: v as any }))}>
                     <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
@@ -10512,7 +10519,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                 {/* Lease Period & Date Overrides */}
                 <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Lease Period & PDC Count</p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="Lease Start Date">
                       <Input type="date" value={collectForm.startDate} onChange={(e) => setCollectForm((f) => ({ ...f, startDate: e.target.value }))} />
                     </Field>
@@ -10589,7 +10596,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                     )}
                     {collectForm.paymentMode === "Guarantee Cheque" && (
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <Field label="Guarantee Cheque No.">
                           <Input value={collectForm.rentGuaranteeChequeNo} onChange={(e) => setCollectForm((f) => ({ ...f, rentGuaranteeChequeNo: e.target.value }))} placeholder="e.g. GNT-44321" />
                         </Field>
@@ -11011,7 +11018,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       <div className="text-xs text-primary font-semibold bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5">
                         🔀 Split Payment — Enter amounts per payment method. Leave at 0 to skip.
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <Field label="Cash (QAR)">
                           <Input type="number" value={collectForm.depositSplitCash} onChange={(e) => setCollectForm((f) => ({ ...f, depositSplitCash: e.target.value }))} placeholder="0" />
                         </Field>
@@ -11022,7 +11029,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Input type="number" value={collectForm.depositSplitCheque} onChange={(e) => setCollectForm((f) => ({ ...f, depositSplitCheque: e.target.value }))} placeholder="0" />
                         </Field>
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <Field label="Bank Transfer Ref No.">
                           <Input value={collectForm.depositSplitBankRef} onChange={(e) => setCollectForm((f) => ({ ...f, depositSplitBankRef: e.target.value }))} placeholder="e.g. TRF-QNB-001" />
                         </Field>
@@ -11474,7 +11481,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── KEY HANDOVER DIALOG ───────────────────────────────── */}
       <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
                 <Key className="h-5 w-5" />
@@ -11528,7 +11535,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
                 <div className="rounded-lg border bg-muted/30 p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keys &amp; Access Items</p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="Keys Issued"><Input type="number" min="0" value={handoverForm.keys} onChange={e => setHandoverForm(f => ({ ...f, keys: e.target.value }))} /></Field>
                     <Field label="Access Cards"><Input type="number" min="0" value={handoverForm.accessCards} onChange={e => setHandoverForm(f => ({ ...f, accessCards: e.target.value }))} /></Field>
                     <Field label="Parking Remotes"><Input type="number" min="0" value={handoverForm.parkingRemotes} onChange={e => setHandoverForm(f => ({ ...f, parkingRemotes: e.target.value }))} /></Field>
@@ -11796,7 +11803,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── VIEW HANDOVER DETAIL & SIGNED RECEIPT DIALOG ──────────────────────────── */}
       <Dialog open={handoverViewOpen} onOpenChange={setHandoverViewOpen}>
         <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-          <div className="bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent px-6 py-4 border-b flex items-center justify-between shrink-0">
+          <div className="bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2 shrink-0">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 shadow-sm">
                 <Key className="h-5 w-5" />
@@ -12841,7 +12848,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </Badge>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2.5 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                         <div className="border rounded-lg p-2 bg-muted/20">
                           <div className="flex justify-between items-center text-muted-foreground text-[10px] uppercase font-semibold">
                             <span>Overall Condition</span>
@@ -12865,7 +12872,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-2 text-xs font-semibold">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
                         <div className={`rounded-lg border p-2 text-center ${selectedHandover.acWorking !== false ? "border-emerald-200 bg-emerald-50/50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300" : "border-rose-200 bg-rose-50/50 text-rose-700"}`}>🌀 A/C {selectedHandover.acWorking !== false ? "Operational ✓" : "Defective ✗"}</div>
                         <div className={`rounded-lg border p-2 text-center ${selectedHandover.plumbingOk !== false ? "border-emerald-200 bg-emerald-50/50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300" : "border-rose-200 bg-rose-50/50 text-rose-700"}`}>🚿 Plumb. {selectedHandover.plumbingOk !== false ? "Tested ✓" : "Issue ✗"}</div>
                         <div className={`rounded-lg border p-2 text-center ${selectedHandover.electricalOk !== false ? "border-emerald-200 bg-emerald-50/50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300" : "border-rose-200 bg-rose-50/50 text-rose-700"}`}>💡 Elec. {selectedHandover.electricalOk !== false ? "Tested ✓" : "Issue ✗"}</div>
@@ -13155,7 +13162,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           })()}
 
           {/* Modal Footer */}
-          <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between gap-2.5 shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2 gap-2.5 shrink-0">
             <Button variant="outline" size="sm" onClick={() => setHandoverViewOpen(false)}>
               Close
             </Button>
@@ -13209,7 +13216,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── PREVIEW SIGNED HANDOVER DOCUMENT MODAL ── */}
       <Dialog open={previewSignedDocOpen} onOpenChange={setPreviewSignedDocOpen}>
         <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-6 py-3 border-b flex flex-row items-center justify-between">
+          <DialogHeader className="px-4 sm:px-6 py-3 border-b flex flex-row items-center justify-between">
             <div>
               <DialogTitle className="text-sm font-bold">Signed Handover Document</DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">{previewSignedDocName}</DialogDescription>
@@ -13261,7 +13268,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             </div>
           </div>
           <div className="p-6 space-y-4">
-            <div className="rounded-xl border bg-muted/20 p-3.5 text-xs grid grid-cols-3 gap-2">
+            <div className="rounded-xl border bg-muted/20 p-3.5 text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div><span className="text-muted-foreground block text-[10px] uppercase font-semibold">Proposed Rent</span><strong className="text-foreground">QR {selectedDiscussRenewal?.proposedRent?.toLocaleString()}</strong></div>
               <div><span className="text-muted-foreground block text-[10px] uppercase font-semibold">Proposed Period</span><strong className="text-foreground">{selectedDiscussRenewal?.proposedPeriod}</strong></div>
               <div><span className="text-muted-foreground block text-[10px] uppercase font-semibold">Expiry Date</span><strong className="text-foreground">{selectedDiscussRenewal?.expiryDate}</strong></div>
@@ -13424,7 +13431,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </label>
                 </div>
                 {addVoucherForm.createPdc && (
-                  <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                     <Field label="Cheque No.">
                       <Input value={addVoucherForm.pdcChequeNo} onChange={e => setAddVoucherForm(f => ({ ...f, pdcChequeNo: e.target.value }))} placeholder="CHQ-001" className="bg-background text-xs" />
                     </Field>
@@ -14113,7 +14120,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         {/* Damage Payment Channel Tabs: Bank Transfer, Cash, Cheque, Bank Guarantee */}
                         <div className="space-y-1">
                           <Label className="text-[10px] font-semibold text-blue-950">Payment Channel / Instrument</Label>
-                          <div className="grid grid-cols-4 gap-1.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                             <button
                               type="button"
                               onClick={() => setSettleRefundForm(f => ({ ...f, damagePaymentMode: "Bank Transfer", payerBank: f.payerBank === "Cash In Hand" ? "QNB" : f.payerBank }))}
@@ -14154,7 +14161,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </div>
 
                         {/* Dynamic fields based on payment mode */}
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <div className="space-y-1">
                             <Label className="text-[10px] font-medium text-blue-950">
                               {dmgPayMode === "Cash" ? "Cash Receipt / Slip #" :
@@ -14300,7 +14307,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         <span className="text-[10px] text-muted-foreground">Editable before final posting</span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div className="space-y-1">
                           <Label className="text-[10px] font-medium text-muted-foreground">Damage / Repairs (QAR)</Label>
                           <Input
@@ -14382,7 +14389,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </span>
                         <span className="text-[10px] text-teal-700">Unused rent refund if PDC deposited</span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div className="space-y-1">
                           <label className="text-[10px] font-medium text-teal-900">Days Occupied in Month</label>
                           <input
@@ -14510,7 +14517,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         Settlement Financial Summary
                       </span>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div className="p-2 rounded bg-background border">
                           <span className="text-muted-foreground block text-[10px]">Security Deposit Held:</span>
                           <span className="font-bold text-foreground font-mono">QAR {grossDeposit.toLocaleString()}</span>
@@ -14656,7 +14663,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <CreditCard className="h-3.5 w-3.5 text-amber-600" />
                           <span>Bank Cheque Disbursement Details</span>
                         </div>
-                        <div className="grid grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div className="space-y-1">
                             <Label className="text-[10px] font-semibold text-muted-foreground">Cheque Number</Label>
                             <Input
@@ -14958,7 +14965,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     <Label className="text-[10px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300">
                       Workflow Action Type
                     </Label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {[
                         { id: "standard_checkout", label: "Check-Out / Non-Renewal", desc: "End-of-term move-out" },
                         { id: "early_termination", label: "Early Lease Termination", desc: "Mid-term vacate & PDC cancel" },
@@ -15231,7 +15238,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       ? (Number(completeCheckoutForm.unusedRentRefund) || 0) : 0;
                     const netRefund = dep + _unusedRent - totalDeductions;
                     return (
-                      <div className="grid grid-cols-3 gap-2 text-xs pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1">
                         <div className="p-2 rounded bg-background border">
                           <span className="text-muted-foreground block text-[11px]">Gross Deposit:</span>
                           <span className="font-bold text-foreground font-mono">QR {dep.toLocaleString()}</span>
@@ -15282,7 +15289,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         </span>
                         <span className="text-[10px] text-teal-700">Unused rent refund if PDC was deposited</span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div className="space-y-1">
                           <label className="text-[10px] font-semibold text-teal-900">Days Occupied in Month</label>
                           <Input
@@ -15540,7 +15547,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </Button>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Total Customers" value={customersLoading ? "…" : allCustomers.length} icon={<Users className="h-4 w-4 text-emerald-600" />} description="Active tenant profiles" />
             <Metric label="Individual Tenants" value={customersLoading ? "…" : allCustomers.filter(c => c?.type === "individual").length} icon={<UserCheck className="h-4 w-4 text-blue-600" />} description="Personal residential leases" />
             <Metric label="Corporate Accounts" value={customersLoading ? "…" : allCustomers.filter(c => c?.type === "company").length} icon={<Building2 className="h-4 w-4 text-indigo-600" />} description="Commercial & bulk company leases" />
@@ -15560,7 +15567,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <Lock className="mr-2 h-4 w-4" /> Create Reservation
             </Button>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Active Reserved" value={activeReservations} icon={<Lock className="h-4 w-4 text-blue-600" />} description="Currently held units" />
             <Metric label="Converted to Lease" value={(reservations || []).filter(r => r?.status === "converted").length} icon={<CheckCircle2 className="h-4 w-4 text-emerald-600" />} description="Successfully converted" />
             <Metric label="Released / Expired" value={(reservations || []).filter(r => r?.status === "released" || r?.status === "expired").length} icon={<AlertCircle className="h-4 w-4 text-amber-600" />} description="Released back to inventory" />
@@ -15607,7 +15614,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </Button>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Total Agreements" value={(leases || []).length} icon={<FileSignature className="h-4 w-4 text-emerald-600" />} description="All contract records" />
             <Metric label="Active Contracts" value={(leases || []).filter(l => l?.status === "active" || l?.status === "fully_signed").length} icon={<CheckCircle2 className="h-4 w-4 text-blue-600" />} description="Live tenancy contracts" />
             <Metric label="Draft / In-Review" value={(leases || []).filter(l => l?.status === "documents_pending" || l?.status === "documents_verified" || l?.status === "tenant_signed_pending_collection").length} icon={<Clock className="h-4 w-4 text-amber-600" />} description="Pending execution" />
@@ -15624,7 +15631,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <p className="text-muted-foreground">Gate execution with tenant digital/ink signature, security deposit & PDC collection, and landlord countersign.</p>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Pending Collection" value={(leases || []).filter(l => !l?.collectionCompleted).length} icon={<Wallet className="h-4 w-4 text-amber-600" />} description="PDCs / Deposit not yet collected" />
             <Metric label="Collections Completed" value={(leases || []).filter(l => l?.collectionCompleted).length} icon={<CheckCircle2 className="h-4 w-4 text-green-600" />} description="Receipts generated & locked" />
             <Metric label="Fully Signed" value={(leases || []).filter(l => l?.status === "fully_signed" || l?.status === "active").length} icon={<FileCheck className="h-4 w-4 text-emerald-600" />} description="Tenant & Landlord executed" />
@@ -15641,7 +15648,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <p className="text-muted-foreground">Formal key issue notice, access cards, meter readings, inventory verification, and check-in inspection.</p>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric
               label="Ready For Keys"
               value={0}
@@ -15689,7 +15696,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </Button>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric
               label="Total Vouchers"
               value={vouchersLoading ? "…" : allVouchers.length}
@@ -15766,7 +15773,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               )}
             </Button>
           </div>
-          <div className="grid gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Total Renewal Pending" value={upcomingRenewals.length} icon={<CalendarClock className="h-4 w-4 text-rose-600" />} description="Upcoming expiries & renewal backlog" />
             <Metric label="Expired" value={(renewals || []).filter(r => r.status === "expired").length} icon={<AlertTriangle className="h-4 w-4 text-red-600" />} description="Passed end date without closure" />
             <Metric label="Renewal Confirmed" value={(renewals || []).filter(r => r.status === "renewal_confirmed").length} icon={<CheckCircle2 className="h-4 w-4 text-green-600" />} description="Agreed to renew" />
@@ -15813,7 +15820,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <LogOut className="mr-2 h-4 w-4" /> + Initiate Vacate / Check-Out
             </Button>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Active Check-Outs" value={(settlements || []).filter(s => s?.approval !== "paid").length} icon={<LogOut className="h-4 w-4 text-amber-600" />} description="Move-outs in progress" />
             <Metric label="Open Settlements" value={openSettlements} icon={<Wallet className="h-4 w-4 text-red-600" />} description="Pending deposit refunds" />
             <Metric label="Completed / Settled" value={(settlements || []).filter(s => s?.approval === "paid").length} icon={<CheckCircle2 className="h-4 w-4 text-green-600" />} description="Fully settled & closed" />
@@ -15830,7 +15837,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <p className="text-muted-foreground">Full immutable audit trail across reservation, KYC verification, contracts, keys, and settlements.</p>
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             <Metric label="Audit Events Logged" value={(auditEvents || []).length} icon={<ShieldCheck className="h-4 w-4 text-indigo-600" />} description="Immutable system events" />
             <Metric label="Completed Actions" value={(auditEvents || []).filter(a => a?.status === "completed" || a?.status === "approved").length} icon={<CheckCircle2 className="h-4 w-4 text-green-600" />} description="Approved transitions" />
             <Metric label="Pending Approvals" value={(auditEvents || []).filter(a => a?.status === "pending" || a?.status === "in_review" || a?.status === "pending_approval" || (a?.stage === "Property Manager Handoff" && a?.status !== "approved")).length} icon={<Clock className="h-4 w-4 text-amber-600" />} description="Awaiting action" />
@@ -15927,7 +15934,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
                 return (
                   <div className="pt-3 border-t mt-3 space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+                    <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                       {/* Property Filter (Searchable) */}
                       <div className="space-y-1">
                         <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Property</Label>
@@ -16474,7 +16481,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               </div>
 
               {/* Multi-Dimensional Filters for Documents */}
-              <div className="pt-3 border-t mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="pt-3 border-t mt-3 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                 {/* Customer Filter */}
                 <div className="space-y-1">
                   <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Customer</Label>
@@ -17008,7 +17015,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </div>
 
                   {/* Multi-Dimensional Filter & Search Bar */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {/* Search Input */}
                     <div className="relative md:col-span-2">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -17280,7 +17287,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </div>
 
                   {/* Multi-Dimensional Filter & Search Bar */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {/* Search Input */}
                     <div className="relative md:col-span-2">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -17778,7 +17785,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </div>
 
                   {/* Multi-Dimensional Filter & Search Bar */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {/* Search Input */}
                     <div className="relative md:col-span-2">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -18649,7 +18656,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 pt-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-5 gap-2.5 pt-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {/* Property */}
                     <div>
                       <SearchableSelect
@@ -19089,7 +19096,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     </div>
 
                     {/* Multi-Dimensional Filter Bar for Vouchers with SearchableSelect */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                       {/* Property */}
                       <div>
                         <SearchableSelect
@@ -19529,7 +19536,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                   </div>
 
                   {/* Multi-Dimensional Filter & Search Bar */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-6 gap-2.5 pt-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {/* Search Input */}
                     <div className="relative md:col-span-2">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -19749,7 +19756,7 @@ function Metric({ label, value, icon, description }: { label: string; value: num
         </div>
       </CardHeader>
       <CardContent className="px-4 pb-3 pt-0">
-        <div className="text-xl font-bold truncate">{value}</div>
+        <div className="text-lg sm:text-xl font-bold truncate">{value}</div>
         {description && <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{description}</p>}
       </CardContent>
     </Card>
@@ -19759,7 +19766,7 @@ function Metric({ label, value, icon, description }: { label: string; value: num
 function LifecycleRail() {
   return (
     <Card>
-      <CardContent className="grid gap-2 p-4 md:grid-cols-5 lg:grid-cols-10">
+      <CardContent className="grid grid-cols-2 gap-2 p-4 md:grid-cols-5 lg:grid-cols-10 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         {leaseLifecycleSteps.map((step, index) => (
           <div key={step.code} className="rounded-md border bg-background p-3">
             <div className="mb-2 flex items-center justify-between">
@@ -19927,7 +19934,7 @@ function DataTable({ columns, rows }: { columns: string[]; rows: React.ReactNode
 
 export default LeasingPage;
 /** Fields shown in the "Review Lease Contract Details" dialog (keys match the draft built in downloadLeaseAgreement). */
-const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: string; type?: string; rtl?: boolean }[] }[] = [
+const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: string; type?: string; rtl?: boolean; required?: boolean }[] }[] = [
   { title: "Contract", fields: [
     { k: "contractNumber", label: "Contract No." },
     { k: "contractDate", label: "Contract date", type: "date" },
@@ -19960,7 +19967,7 @@ const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: str
     { k: "streetNameEn", label: "Street name (English)" },
     { k: "streetNameAr", label: "Street name (Arabic)", rtl: true },
     { k: "streetNumber", label: "Street No." },
-    { k: "buildingNumber", label: "Building No." },
+    { k: "buildingNumber", label: "Building No.", required: true },
   ] },
   { title: "Term & payment", fields: [
     { k: "startDate", label: "Start date", type: "date" },

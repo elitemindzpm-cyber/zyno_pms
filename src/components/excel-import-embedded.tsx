@@ -538,7 +538,7 @@ export function ExcelImportEmbedded({
           <Card className="border-border/60">
             <CardHeader className="py-2.5 px-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b bg-muted/20">
               <Tabs value={previewTab} onValueChange={setPreviewTab} className="w-full sm:w-auto">
-                <TabsList className="grid grid-cols-4 sm:flex h-7 bg-muted/80 p-0.5">
+                <TabsList className="grid grid-cols-2 sm:grid-cols-4 sm:flex h-7 bg-muted/80 p-0.5">
                   <TabsTrigger value="ALL" className="text-[11px] h-6 px-2.5">All ({currentBatch.summary.totalRows})</TabsTrigger>
                   <TabsTrigger value="READY" className="text-[11px] h-6 px-2.5 text-emerald-600 font-semibold">Ready ({currentBatch.summary.validRows})</TabsTrigger>
                   {selectedOperation === "UPDATE" && (
@@ -764,7 +764,7 @@ export function ExcelImportEmbedded({
             </CardDescription>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
-            <div className="grid grid-cols-3 gap-3 text-center p-3 bg-muted/40 rounded-lg border border-border/40">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center p-3 bg-muted/40 rounded-lg border border-border/40">
               <div>
                 <p className="text-[11px] text-muted-foreground font-medium">Successfully Processed</p>
                 <p className="text-xl font-bold text-emerald-600 font-mono mt-0.5">{currentBatch.summary.successRows}</p>
@@ -817,7 +817,7 @@ export function ExcelImportEmbedded({
       {/* STEP 5: HISTORY TAB */}
       {currentStep === "history" && (
         <Card className="border-border/60">
-          <CardHeader className="py-3 px-4 flex flex-row items-center justify-between border-b bg-muted/20">
+          <CardHeader className="py-3 px-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between border-b bg-muted/20">
             <div>
               <CardTitle className="text-sm font-semibold">Audit Logs & Execution History ({module.toUpperCase()})</CardTitle>
               <CardDescription className="text-xs">

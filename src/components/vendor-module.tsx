@@ -1016,7 +1016,7 @@ async function handleSaveInvoice() {
 
           {/* Stepper Header Strip */}
           {!editVendor && (
-            <div className="grid grid-cols-4 gap-2 border-b pb-3 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-b pb-3 pt-1">
               {[
                 { step: 1, label: "Vendor Master", icon: Users },
                 { step: 2, label: "Contacts", icon: Phone },
@@ -1086,7 +1086,7 @@ async function handleSaveInvoice() {
                     </p>
                     <span className="text-[10px] text-muted-foreground font-normal bg-muted px-2 py-0.5 rounded border">Optional — can be provided later</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <Field label="Tax / CR Number (Optional)">
                       <Input value={vendorForm.tax_number} onChange={e => setVendorForm({ ...vendorForm, tax_number: e.target.value })} placeholder="CR-88291 (Optional)" className="h-8 text-xs font-mono" />
                     </Field>
@@ -1107,7 +1107,7 @@ async function handleSaveInvoice() {
                     </p>
                     <span className="text-[10px] text-blue-700 dark:text-blue-300 font-normal bg-blue-100/60 dark:bg-blue-900/40 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800">Optional — upload anytime</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                     {/* Terms & Conditions Document */}
                     <div className="p-2 rounded border bg-background flex flex-col justify-between">
                       <div>
@@ -1627,24 +1627,24 @@ async function handleSaveInvoice() {
                   Journal Entry Preview — Double-Entry GL/SL/Account Posting:
                 </div>
                 {/* DEBIT ROW */}
-                <div className="grid grid-cols-4 gap-1 p-2 rounded bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/50">
-                  <span className="font-bold text-blue-700 dark:text-blue-400 col-span-4 text-[10px]">DEBIT (Dr.) — Asset Created</span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-2 rounded bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/50">
+                  <span className="font-bold text-blue-700 dark:text-blue-400 col-span-2 sm:col-span-4 text-[10px]">DEBIT (Dr.) — Asset Created</span>
                   <div className="text-muted-foreground"><strong>GL Code:</strong> 12300001</div>
                   <div className="text-muted-foreground"><strong>Account:</strong> Advance to Vendors</div>
                   <div className="text-muted-foreground"><strong>Group:</strong> Current Assets</div>
                   <div className="text-muted-foreground"><strong>Sub-Ledger:</strong> {vendors.find(v => String(v.id) === advanceForm.vendorId)?.name || "—"}</div>
-                  <div className="col-span-4 font-mono font-bold text-blue-700 dark:text-blue-400">QAR {Number(advanceForm.amount || 0).toLocaleString()}</div>
+                  <div className="col-span-2 sm:col-span-4 font-mono font-bold text-blue-700 dark:text-blue-400">QAR {Number(advanceForm.amount || 0).toLocaleString()}</div>
                 </div>
                 {/* CREDIT ROW */}
-                <div className="grid grid-cols-4 gap-1 p-2 rounded bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/50">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 col-span-4 text-[10px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-2 rounded bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/50">
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400 col-span-2 sm:col-span-4 text-[10px]">
                     CREDIT (Cr.) — {advanceForm.paymentMode.includes("Cash") ? "Cash Disbursed" : "Bank Disbursed"}
                   </span>
                   <div className="text-muted-foreground"><strong>GL Code:</strong> {advanceForm.paymentMode.includes("Cash") ? "12100001" : "12000001"}</div>
                   <div className="text-muted-foreground"><strong>Account:</strong> {advanceForm.paymentMode.includes("Cash") ? "Cash in Hand (Office Vault)" : "Bank Operating Account (QNB)"}</div>
                   <div className="text-muted-foreground"><strong>Group:</strong> Current Assets / {advanceForm.paymentMode.includes("Cash") ? "Cash" : "Bank"}</div>
                   <div className="text-muted-foreground"><strong>Voucher:</strong> ADV-PV / {advanceForm.reference || "Auto"}</div>
-                  <div className="col-span-4 font-mono font-bold text-emerald-700 dark:text-emerald-400">QAR {Number(advanceForm.amount || 0).toLocaleString()}</div>
+                  <div className="col-span-2 sm:col-span-4 font-mono font-bold text-emerald-700 dark:text-emerald-400">QAR {Number(advanceForm.amount || 0).toLocaleString()}</div>
                 </div>
                 <p className="text-[10px] text-muted-foreground italic">
                   This creates a current asset (advance to vendor) sub-ledger entry. Balance auto-offsets future payable invoices for this vendor.
@@ -1754,7 +1754,7 @@ async function handleSaveInvoice() {
                 <div className="flex-1 overflow-y-auto p-5 space-y-4 max-h-[calc(95vh-130px)]">
                   <div className="space-y-4 text-xs">
                     {/* KPI Balance Strip */}
-                    <div className="grid grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <div className="p-3 rounded-lg border bg-blue-500/10 border-blue-500/20 text-center">
                         <p className="text-[10px] text-blue-700 dark:text-blue-400 font-semibold">Total Disbursed</p>
                         <p className="text-lg font-black font-mono text-blue-600 mt-1">QAR {totalDisbursed.toLocaleString()}</p>
@@ -2041,7 +2041,7 @@ async function handleSaveInvoice() {
                       <div className="space-y-3">
 
                         {/* Outstanding Balance Summary */}
-                        <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                           <div className="p-2 rounded-md bg-muted/50 border">
                             <p className="text-[10px] text-muted-foreground">Invoice Total</p>
                             <p className="font-bold font-mono text-sm">QAR {totalDue.toLocaleString()}</p>

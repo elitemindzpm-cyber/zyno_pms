@@ -140,7 +140,7 @@ export function SuperAdminNotificationsPage() {
       </div>
 
       {/* Metrics Row */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border border-border/80">
           <CardContent className="p-4">
             <div className="flex items-center justify-between">

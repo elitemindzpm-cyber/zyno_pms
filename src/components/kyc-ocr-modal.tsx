@@ -129,7 +129,7 @@ export const KYCVerificationOCRModal: React.FC<{
               </Badge>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-12 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
               {/* Document Image Thumbnail */}
               <div className="md:col-span-5 relative group rounded-lg border overflow-hidden bg-black/5 flex flex-col items-center justify-center p-2">
                 <img src={filePreview} alt="Uploaded KYC" className="max-h-48 object-contain rounded" />

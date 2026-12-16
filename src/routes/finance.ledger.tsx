@@ -153,7 +153,7 @@ function GeneralLedger() {
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-muted/20 p-3.5 rounded-lg border">
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 bg-muted/20 p-3.5 rounded-lg border max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <div className="sm:col-span-4">
           <label htmlFor="ledger-account-filter" className="mb-1 block text-xs text-muted-foreground">
             Ledger account

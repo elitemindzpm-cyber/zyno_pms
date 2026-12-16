@@ -178,7 +178,7 @@ function NewLeaseForm() {
                 </div>
 
                 {formData.hasRentFree && (
-                  <div className="grid grid-cols-3 gap-3 pt-2 border-t border-primary/10">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-primary/10">
                     <div className="space-y-1">
                       <Label className="text-xs font-medium">Free Concession Days</Label>
                       <Input
@@ -213,7 +213,7 @@ function NewLeaseForm() {
                         onChange={handleChange}
                       />
                     </div>
-                    <div className="col-span-3 text-xs text-primary/90 bg-background/80 p-2 rounded border border-primary/10">
+                    <div className="sm:col-span-3 text-xs text-primary/90 bg-background/80 p-2 rounded border border-primary/10">
                       ℹ️ <strong>13-Month Term Schedule:</strong> 12 Cheques collected covering 12 paid months. {formData.rentFreePosition === 'FIRST_MONTH' ? 'Month 1 is logged as a Rent-Free Concession (Cheque #1 starts Month 2).' : 'Month 13 is logged as a Rent-Free Concession (Cheques #1-#12 cover Months 1-12).'}
                     </div>
                   </div>

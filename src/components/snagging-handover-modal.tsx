@@ -338,7 +338,7 @@ export const SnaggingHandoverModal: React.FC<{
 
                 {/* Extended Details when not PASS */}
                 {item.status !== 'PASS' && (
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mt-3 pt-3 border-t [&>div]:min-w-0">
+                  <div className="grid grid-cols-2 md:grid-cols-12 gap-3 mt-3 pt-3 border-t [&>div]:min-w-0 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                     <div className="md:col-span-6">
                       <Label className="text-[11px] text-muted-foreground">Defect Notes & Snag Description</Label>
                       <Input
