@@ -157,7 +157,7 @@ function AuthPage() {
       <div className="absolute -bottom-40 left-1/3 w-[500px] h-[500px] bg-blue-500/10 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Top Navigation Bar */}
-      <header className="border-b border-slate-800/80 backdrop-blur-md bg-slate-950/60 sticky top-0 z-20 px-6 py-4 flex items-center justify-between">
+      <header className="border-b border-slate-800/80 backdrop-blur-md bg-slate-950/60 sticky top-0 z-20 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-y-2">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-emerald-600 via-teal-500 to-emerald-400 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20 font-bold">
             <Building2 className="h-5 w-5" />
@@ -183,7 +183,7 @@ function AuthPage() {
 
       {/* Main Container */}
       <main className="flex-1 flex items-center justify-center p-6 md:p-12 relative z-10">
-        <div className="w-full max-w-6xl grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="w-full max-w-6xl grid grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-12 items-center max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
           
           {/* Left Column: Rich Enterprise Highlights */}
           <div className="lg:col-span-7 flex flex-col space-y-6">
@@ -192,7 +192,7 @@ function AuthPage() {
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>Next-Generation Real Estate Infrastructure</span>
               </div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
+              <h1 className="text-2xl sm:text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
                 Complete Real Estate & Property Portfolio ERP
               </h1>
               <p className="text-base text-slate-300 max-w-xl leading-relaxed">

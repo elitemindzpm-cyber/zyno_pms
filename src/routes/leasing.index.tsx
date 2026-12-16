@@ -63,14 +63,14 @@ function LeasingDashboard() {
     <div className="space-y-8 animate-in fade-in duration-500">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Leasing Overview</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Leasing Overview</h1>
           <p className="text-muted-foreground mt-1">Monitor occupancy, lease executions, and renewals.</p>
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-6 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm transition-all hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active Leases</CardTitle>
             <div className="h-9 w-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
               <FileSignature className="h-4 w-4" />
@@ -86,7 +86,7 @@ function LeasingDashboard() {
         </Card>
 
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm transition-all hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Pending Approvals</CardTitle>
             <div className="h-9 w-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
               <Clock className="h-4 w-4" />
@@ -101,7 +101,7 @@ function LeasingDashboard() {
         </Card>
 
         <Card className="bg-white/50 dark:bg-slate-950/50 backdrop-blur-xl border-border/50 shadow-sm transition-all hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Overall Occupancy</CardTitle>
             <div className="h-9 w-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
               <Building className="h-4 w-4" />

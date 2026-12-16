@@ -147,7 +147,7 @@ export function AnalyticsPage() {
               <BarChart3 className="h-3.5 w-3.5 text-amber-300" />
               <span>Real-Time Business Intelligence</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Platform Analytics & Insights</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Platform Analytics & Insights</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Cross-tenant occupancy rates, Qatar regional distribution, recurring subscription revenue, and user role allocation.
             </p>
@@ -171,7 +171,7 @@ export function AnalyticsPage() {
       </div>
 
       {/* KPI Metric Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         {kpiCards.map((card) => (
           <Card key={card.label} className="border border-border/80 shadow-sm bg-card hover:shadow-md transition-all">
             <CardContent className="p-5">

@@ -412,7 +412,7 @@ function ConfigPage() {
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span>Platform Governance & Standards</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Global System Configuration</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Global System Configuration</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Master control center for branding, Qatar localization, automated background engines, security policies, and notification templates.
             </p>
@@ -458,7 +458,7 @@ function ConfigPage() {
 
         {/* ── 1. OVERVIEW TAB ──────────────────────────────────────────────────────── */}
         <TabsContent value="overview" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-6 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* Active Standard Card */}
             <Card className="bg-gradient-to-br from-card to-card/50 border border-primary/20 shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-full blur-xl group-hover:bg-primary/10 transition-all pointer-events-none" />
@@ -570,7 +570,7 @@ function ConfigPage() {
 
           {/* In-App Notifications Feed & Engagement Audit Trail */}
           <Card className="border border-border/80 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/40">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3 border-b border-border/40">
               <div className="flex items-center gap-3">
                 <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
                   <Bell className="h-4 w-4" />
@@ -715,7 +715,7 @@ function ConfigPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-6">
-              <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                 <DisplayField label="Default Timezone" value={`${localization.defaultTimezone || "Asia/Qatar"} (UTC+3)`} />
                 <DisplayField label="Default Currency" value={`${localization.defaultCurrency || "QAR"} (${localization.currencySymbol || "QR"})`} />
                 <DisplayField label="Date Format Standard" value={localization.dateFormat || "DD/MM/YYYY"} />
@@ -884,7 +884,7 @@ function ConfigPage() {
                     </div>
                     <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px]">ACTIVE POLICY</Badge>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-center">
                     <div className="p-2 rounded-lg bg-background border border-border/40">
                       <p className="text-[10px] text-muted-foreground">Grace</p>
                       <p className="text-sm font-bold text-foreground">{engines.gracePeriodDays ?? 5} Days</p>
@@ -1349,7 +1349,7 @@ function ConfigPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Grace Period (Days)</Label>
                 <Input

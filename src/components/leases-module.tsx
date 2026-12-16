@@ -644,7 +644,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
   return (
     <div className="space-y-6">
       {/* ── Summary cards ───────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border-border">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active</CardTitle>
@@ -1160,7 +1160,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
               </div>
 
               {editForm.has_rent_free && (
-                <div className="grid grid-cols-3 gap-2.5 pt-1.5 border-t border-primary/10">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1.5 border-t border-primary/10">
                   <div className="space-y-1">
                     <Label className="text-[10px] font-semibold text-muted-foreground">Free Days</Label>
                     <Input
@@ -1194,7 +1194,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                       max={24}
                     />
                   </div>
-                  <div className="col-span-3 text-[10px] text-primary/80 bg-background/80 p-1.5 rounded border border-primary/10">
+                  <div className="sm:col-span-3 text-[10px] text-primary/80 bg-background/80 p-1.5 rounded border border-primary/10">
                     ℹ️ <strong>13-Month Term Schedule:</strong> 12 Cheques collected covering 12 paid months. {editForm.rent_free_position === 'FIRST_MONTH' ? 'Month 1 is logged as "Rent Free Concession" (Cheques start Month 2).' : 'Month 13 is logged as "Rent Free Concession" (Cheques cover Months 1-12).'}
                   </div>
                 </div>

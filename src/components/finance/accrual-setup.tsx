@@ -731,7 +731,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card>
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground font-medium">Active / Pending Approval</div>

@@ -1963,7 +1963,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       </div>
 
       {/* ── METRIC SUMMARY CARDS (DYNAMICALLY ADAPTED PER SUB-TAB) ───────────── */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         {currentTabConfig.cards.map((card, idx) => {
           const IconComp = card.icon;
           return (
@@ -2004,7 +2004,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                 className="pl-8 h-9 text-xs bg-background"
               />
             </div>
-            <div className="grid grid-cols-3 gap-2 shrink-0 sm:w-[500px]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0 sm:w-[500px]">
               {/* Property Filter */}
               <SearchableSelect
                 value={filterProperty}
@@ -2079,7 +2079,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             </div>
           ) : (
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
                 <div>
                   <CardTitle className="text-base font-bold">Maintenance Service Tickets</CardTitle>
                   <CardDescription className="text-xs">
@@ -2257,7 +2257,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
           </div>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
               <div>
                 <CardTitle className="text-base">Work Orders & Job Execution</CardTitle>
                 <CardDescription className="text-xs">Dispatch technicians, allocate spares or vendor parts, track job costs and sign-offs.
@@ -2361,7 +2361,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         {/* ── TAB 3: PREVENTIVE MAINTENANCE (PPM) ─────────────────────────── */}
         <TabsContent value="ppm" className="space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
               <div>
                 <CardTitle className="text-base">Preventive Maintenance (PPM) Schedules</CardTitle>
                 <CardDescription className="text-xs">Automated routine servicing for central chillers, elevators, fire systems, pumps, and water tanks.</CardDescription>
@@ -2440,7 +2440,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         {/* ── TAB 4: TECHNICIANS & TEAMS ──────────────────────────────────── */}
         <TabsContent value="technicians" className="space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
               <div>
                 <CardTitle className="text-base">In-House Maintenance Technicians</CardTitle>
                 <CardDescription className="text-xs">Capacity management, skills directory, contact details, and performance scores.</CardDescription>
@@ -2484,7 +2484,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         {/* ── TAB 5: SPARE PARTS INVENTORY & PR REORDER ───────────────────── */}
         <TabsContent value="inventory" className="space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
               <div>
                 <CardTitle className="text-base">Facility Spare Parts Warehouse</CardTitle>
                 <CardDescription className="text-xs">Real-time shelf counts, bin locations, and direct integration to Procurement via Purchase Requests (PR).</CardDescription>
@@ -2580,7 +2580,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
           {/* ── SUB-SECTION 1: COMPLETED 3RD-PARTY VENDOR WORK ORDERS (PENDING AP INVOICE) ── */}
           <Card className="border-border">
-            <CardHeader className="flex flex-row items-center justify-between pb-3 bg-muted/20 border-b border-border/60">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3 bg-muted/20 border-b border-border/60">
               <div>
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
                   <Receipt className="h-4 w-4 text-violet-600" />
@@ -2683,7 +2683,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
           {/* ── SUB-SECTION 2: POSTED VENDOR INVOICES TABLE ── */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
               <div>
                 <CardTitle className="text-base">Posted Vendor Maintenance Invoices &amp; AP Sync</CardTitle>
                 <CardDescription className="text-xs">Invoices raised directly by 3rd-party maintenance contractors from Vendor Management, synced into Finance AP.</CardDescription>
@@ -2741,7 +2741,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         {/* ── TAB 7: COSTING & CHARGEBACKS ────────────────────────────────── */}
         <TabsContent value="chargebacks" className="space-y-4">
           <Card>
-            <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <CardHeader className="pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle className="text-base">Tenant Maintenance Cost Allocation &amp; Chargebacks</CardTitle>
                 <CardDescription className="text-xs">
@@ -3013,7 +3013,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
                     {partSourceMode === "warehouse" ? (
                       <div className="space-y-3 pt-1">
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+                        <div className="grid grid-cols-2 md:grid-cols-12 gap-2 items-end max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                           <div className="md:col-span-7">
                             <Label className="text-[11px]">Select Warehouse Spare Part</Label>
                             <SearchableSelect
@@ -4729,7 +4729,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             </div>
 
             {/* Stepper Tabs Bar */}
-            <div className="grid grid-cols-3 gap-1.5 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-2">
               <div
                 onClick={() => setVendorInvStep(1)}
                 className={`flex items-center justify-center gap-1.5 py-1 px-2 rounded text-[11px] font-medium cursor-pointer transition ${
@@ -4907,7 +4907,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                   const tax = base * (rate / 100);
                   const total = base + tax;
                   return (
-                    <div className="p-2 rounded-lg bg-muted/40 border border-border grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-2 rounded-lg bg-muted/40 border border-border grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs">
                       <div>
                         <span className="text-[10px] text-muted-foreground uppercase">Base Amount</span>
                         <p className="font-mono font-bold text-foreground">QAR {base.toLocaleString()}</p>
@@ -5213,7 +5213,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             {/* Row 3: Cost Breakdown */}
             <div className="p-3 rounded-lg bg-muted/40 border border-border space-y-2">
               <p className="font-semibold text-foreground text-[11px] uppercase tracking-wide">Cost Breakdown</p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <Label className="text-[10px]">Labour Cost (QAR)</Label>
                   <Input

@@ -208,7 +208,7 @@ export function ProformaInvoiceDialog({
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 3-Way Procurement Match &amp; Audit Traceability
               </span>
-              <div className="grid grid-cols-4 gap-2.5 p-3 rounded-xl border bg-card">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl border bg-card">
                 <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20">
                   <span className="text-[9px] uppercase font-bold text-blue-700 dark:text-blue-400 block">Purchase Order</span>
                   <span className="font-mono font-bold text-blue-600 dark:text-blue-300 text-xs">

@@ -831,7 +831,7 @@ export function UtilityRechargeRecoverySubModule() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 p-3 rounded-lg border bg-muted/30">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg border bg-muted/30">
               <div>
                 <Label className="text-[11px]">Prev Reading</Label>
                 <Input

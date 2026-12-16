@@ -130,7 +130,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
         `}} />
 
         {/* Action Bar Header */}
-        <div className="flex items-center justify-between px-6 py-3.5 bg-muted/60 border-b">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-4 sm:px-6 py-3.5 bg-muted/60 border-b">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Rental &amp; Receivables Invoice</span>

@@ -354,7 +354,7 @@ export function LeaseExpiryVacancyReportSubModule() {
               </TabsList>
             </Tabs>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 flex-1 max-w-3xl">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 max-w-3xl max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div>
                 <Label className="text-[11px] text-muted-foreground">As-Of Date</Label>
                 <Input

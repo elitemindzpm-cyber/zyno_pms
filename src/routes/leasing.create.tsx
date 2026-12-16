@@ -2976,7 +2976,7 @@ function LeasingPage() {
             {/* Lease Period & Date Overrides */}
             <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Lease Period & PDC Count</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Lease Start Date">
                   <Input type="date" value={collectForm.startDate} onChange={(e) => setCollectForm((f) => ({ ...f, startDate: e.target.value }))} />
                 </Field>
@@ -3048,7 +3048,7 @@ function LeasingPage() {
                     </Button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="First Maturity Date">
                       <Input type="date" value={collectForm.firstChequeDate} onChange={(e) => {
                         const val = e.target.value;
@@ -3357,7 +3357,7 @@ function LeasingPage() {
               <Field label="Handover Date"><Input type="date" value={handoverForm.handoverAt} onChange={e => setHandoverForm(f => ({ ...f, handoverAt: e.target.value }))} /></Field>
               <Field label="Handover Time"><Input type="time" value={handoverForm.handoverTime} onChange={e => setHandoverForm(f => ({ ...f, handoverTime: e.target.value }))} /></Field>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field label="Keys Issued"><Input type="number" value={handoverForm.keys} onChange={e => setHandoverForm(f => ({ ...f, keys: e.target.value }))} /></Field>
               <Field label="Access Cards"><Input type="number" value={handoverForm.accessCards} onChange={e => setHandoverForm(f => ({ ...f, accessCards: e.target.value }))} /></Field>
               <Field label="Parking Remotes"><Input type="number" value={handoverForm.parkingRemotes} onChange={e => setHandoverForm(f => ({ ...f, parkingRemotes: e.target.value }))} /></Field>
@@ -3716,7 +3716,7 @@ function LeasingPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Metric label="Reserved Units" value={activeReservations} icon={<Lock className="h-4 w-4 text-blue-600" />} />
         <Metric label="Document Blocks" value={blockedDocuments} icon={<AlertCircle className="h-4 w-4 text-amber-600" />} />
         <Metric label="Ready For Keys" value={readyForKeys} icon={<KeyRound className="h-4 w-4 text-green-600" />} />
@@ -4365,7 +4365,7 @@ function LeasingPage() {
         </TabsContent>
 
         <TabsContent value="masters">
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             <MasterCard title="Reservation Status Master" icon={<Lock className="h-4 w-4" />} items={reservationStatusMasters} />
             <MasterCard title="Customer Identity Master" icon={<ShieldCheck className="h-4 w-4" />} items={customerIdentityMasters} />
             <MasterCard title="Document Verification Master" icon={<FileCheck2 className="h-4 w-4" />} items={documentVerificationMasters} />
@@ -4424,7 +4424,7 @@ function Metric({ label, value, icon }: { label: string; value: number; icon: Re
         </div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-xl sm:text-2xl font-bold">{value}</div>
       </CardContent>
     </Card>
   );
@@ -4433,7 +4433,7 @@ function Metric({ label, value, icon }: { label: string; value: number; icon: Re
 function LifecycleRail() {
   return (
     <Card>
-      <CardContent className="grid gap-2 p-4 md:grid-cols-5 lg:grid-cols-10">
+      <CardContent className="grid grid-cols-2 gap-2 p-4 md:grid-cols-5 lg:grid-cols-10 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         {leaseLifecycleSteps.map((step, index) => (
           <div key={step.code} className="rounded-md border bg-background p-3">
             <div className="mb-2 flex items-center justify-between">

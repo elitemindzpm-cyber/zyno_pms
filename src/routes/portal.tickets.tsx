@@ -108,7 +108,7 @@ function TicketsPage() {
   return (
     <div className="space-y-6">
       {/* KPI Row */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Kpi label="Open Tickets" value={counts.open} tone="warn" />
         <Kpi label="Resolved" value={counts.resolved} tone="success" />
         <Kpi label="Closed" value={counts.closed} tone="neutral" />

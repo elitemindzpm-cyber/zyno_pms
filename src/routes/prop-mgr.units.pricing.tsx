@@ -60,7 +60,7 @@ function PricingEngine() {
         <p className="text-muted-foreground text-sm mt-1">Configure seasonal pricing and minimum stay rules for your units.</p>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-6 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="md:col-span-1">
           <CardHeader>
             <CardTitle>Add New Rule</CardTitle>

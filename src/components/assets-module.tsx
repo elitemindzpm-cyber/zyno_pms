@@ -2307,7 +2307,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Total Assets</CardTitle>
                 <Package className="h-4 w-4 text-primary" />
               </CardHeader>
@@ -2318,7 +2318,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Available (In Stock)</CardTitle>
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -2329,7 +2329,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Allocated</CardTitle>
                 <Building2 className="h-4 w-4 text-blue-500" />
               </CardHeader>
@@ -2340,7 +2340,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">In Maintenance</CardTitle>
                 <Wrench className="h-4 w-4 text-amber-500" />
               </CardHeader>
@@ -2354,7 +2354,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           <Card className="border-border">
             <Tabs defaultValue="all" value={activeRegistryFilter} onValueChange={v => { setActiveRegistryFilter(v); setRegistryPage(1); }}>
               <div className="p-4 flex flex-col md:flex-row items-center justify-between gap-4 border-b">
-                <TabsList className="grid grid-cols-5 h-9 w-full md:w-auto">
+                <TabsList className="grid grid-cols-2 sm:grid-cols-5 h-9 w-full md:w-auto">
                   <TabsTrigger value="all" className="text-xs">All Assets ({assetCounts.total})</TabsTrigger>
                   <TabsTrigger value="available" className="text-xs">Available ({assetCounts.available})</TabsTrigger>
                   <TabsTrigger value="allocated" className="text-xs">Allocated ({assetCounts.allocated})</TabsTrigger>
@@ -2561,7 +2561,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Total Acquisition Cost</CardTitle>
                 <DollarSign className="h-4 w-4 text-primary" />
               </CardHeader>
@@ -2572,7 +2572,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Accumulated Depreciation</CardTitle>
                 <TrendingDown className="h-4 w-4 text-amber-500" />
               </CardHeader>
@@ -2583,7 +2583,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Net Carrying (Book) Value</CardTitle>
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -2594,7 +2594,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Depreciated Portfolio</CardTitle>
                 <Package className="h-4 w-4 text-blue-500" />
               </CardHeader>
@@ -2608,7 +2608,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           <Card className="border-border">
             <Tabs defaultValue="all" value={deprMethodFilter} onValueChange={v => { setDeprMethodFilter(v); setDeprPage(1); }}>
               <div className="p-4 flex flex-col md:flex-row items-center justify-between gap-4 border-b">
-                <TabsList className="grid grid-cols-3 h-9 w-full md:w-auto">
+                <TabsList className="grid grid-cols-1 sm:grid-cols-3 h-9 w-full md:w-auto">
                   <TabsTrigger value="all" className="text-xs">All Methods ({assetDepreciationList.length})</TabsTrigger>
                   <TabsTrigger value="slm" className="text-xs">Straight Line (SLM)</TabsTrigger>
                   <TabsTrigger value="wdv" className="text-xs">Written Down Value (WDV)</TabsTrigger>
@@ -2716,7 +2716,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Currently Allocated</CardTitle>
                 <Building2 className="h-4 w-4 text-blue-500" />
               </CardHeader>
@@ -2727,7 +2727,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Available for Allocation</CardTitle>
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -2738,7 +2738,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Recorded Movement Logs</CardTitle>
                 <ArrowRightLeft className="h-4 w-4 text-purple-500" />
               </CardHeader>
@@ -2749,7 +2749,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Quick Actions</CardTitle>
                 <Sparkles className="h-4 w-4 text-purple-500" />
               </CardHeader>
@@ -3028,7 +3028,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Active Warranties</CardTitle>
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -3039,7 +3039,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Expiring Soon</CardTitle>
                 <Clock className="h-4 w-4 text-amber-500" />
               </CardHeader>
@@ -3050,7 +3050,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Extended / AMC</CardTitle>
                 <Shield className="h-4 w-4 text-indigo-500" />
               </CardHeader>
@@ -3061,7 +3061,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Expired Warranties</CardTitle>
                 <AlertTriangle className="h-4 w-4 text-red-500" />
               </CardHeader>
@@ -3075,7 +3075,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           <Card className="border-border">
             <Tabs defaultValue="all" value={warrantyFilter} onValueChange={(v) => { setWarrantyFilter(v); setWarrantyPage(1); }}>
               <div className="p-4 flex flex-col md:flex-row items-center justify-between gap-4 border-b">
-                <TabsList className="grid grid-cols-5 h-9 w-full md:w-auto">
+                <TabsList className="grid grid-cols-2 sm:grid-cols-5 h-9 w-full md:w-auto">
                   <TabsTrigger value="all" className="text-xs">All ({warrantyCounts.total})</TabsTrigger>
                   <TabsTrigger value="active" className="text-xs">Active ({warrantyCounts.active})</TabsTrigger>
                   <TabsTrigger value="expiring" className="text-xs">Expiring Soon ({warrantyCounts.expiringSoon})</TabsTrigger>
@@ -3237,7 +3237,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Active Work Orders</CardTitle>
                 <Wrench className="h-4 w-4 text-amber-500" />
               </CardHeader>
@@ -3250,7 +3250,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Completed Services</CardTitle>
                 <CheckCheck className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -3263,7 +3263,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Total Maint. Spend</CardTitle>
                 <DollarSign className="h-4 w-4 text-primary" />
               </CardHeader>
@@ -3276,7 +3276,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </Card>
 
             <Card className="bg-card/50">
-              <CardHeader className="flex flex-row items-center justify-between pb-1 p-4">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Eligible Assets</CardTitle>
                 <Package className="h-4 w-4 text-emerald-500" />
               </CardHeader>
@@ -3288,7 +3288,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           </div>
 
           <Card className="border-border">
-            <CardHeader className="border-b bg-muted/20 pb-3 flex flex-row items-center justify-between">
+            <CardHeader className="border-b bg-muted/20 pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
                   <span className="inline-block w-2 h-2 rounded-full bg-amber-500" /> Asset Maintenance &amp; Service Work Orders
@@ -3421,7 +3421,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       {/* ══════════════════════════════════════════════════════════════════════════ */}
       {moduleTab === "revaluation" && (
         <Card className="border-border">
-          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-row items-center justify-between">
+          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <span className="inline-block w-2 h-2 rounded-full bg-purple-500" /> Asset Revaluation Register
@@ -3490,7 +3490,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       {/* ══════════════════════════════════════════════════════════════════════════ */}
       {moduleTab === "sell" && (
         <Card className="border-border">
-          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-row items-center justify-between">
+          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" /> Asset Sale Register &amp; General Ledger Postings
@@ -3568,7 +3568,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       {/* ══════════════════════════════════════════════════════════════════════════ */}
       {moduleTab === "writeoff" && (
         <Card className="border-border">
-          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-row items-center justify-between">
+          <CardHeader className="border-b bg-muted/20 pb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <span className="inline-block w-2 h-2 rounded-full bg-red-500" /> Asset Write-off Register &amp; GL Loss Logs
@@ -4006,7 +4006,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Policy / Certificate #</Label>
                 <Input
@@ -4082,7 +4082,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <span className="text-[10px] text-muted-foreground">PDF / Images</span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Input
                   className="h-8 text-xs col-span-1"
                   placeholder="Doc Name (e.g. Warranty Certificate)"
@@ -4261,7 +4261,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             {/* ── Section: Purchase & Warranty ── */}
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2 pb-1 border-b border-border">Purchase & Warranty</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Purchase Date</Label>
                   <Input type="date" className="h-8 text-xs" value={editForm.purchase_date} onChange={e => setEditForm(f => ({ ...f, purchase_date: e.target.value }))} />
@@ -4479,7 +4479,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             {/* ── Section: Depreciation & Financials ── */}
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2 pb-1 border-b border-border">Depreciation & Financials</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Life of Asset (Months)</Label>
                   <Input
@@ -4737,7 +4737,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 </div>
 
                 <Tabs defaultValue="overview" className="w-full">
-                  <TabsList className="grid grid-cols-6 h-9">
+                  <TabsList className="grid grid-cols-2 sm:grid-cols-6 h-9">
                     <TabsTrigger value="overview" className="text-xs gap-1">
                       <Layers className="h-3 w-3" /> Master Info
                     </TabsTrigger>
@@ -5141,7 +5141,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             </div>
 
             {/* Stepper Navigation */}
-            <div className="grid grid-cols-4 gap-2 pt-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3">
               {[
                 { step: 1, label: "Asset & Finance GL", icon: DollarSign },
                 { step: 2, label: "Warranty & SLA", icon: ShieldCheck },
@@ -5180,7 +5180,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             {/* ── STEP 1: ASSET DETAILS & FINANCE GENERAL LEDGER ── */}
             {stepperStep === 1 && (
               <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Asset / Item Name *</Label>
                     <Input
@@ -5233,7 +5233,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Brand</Label>
                     <SearchableSelect
@@ -5272,7 +5272,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Asset ID / Barcode Code *</Label>
                     <Input
@@ -5302,7 +5302,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Acquisition / Purchase Cost (QAR) *</Label>
                     <Input
@@ -5473,7 +5473,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <Label className="text-xs font-semibold">Policy / Contract No.</Label>
                         <Input
@@ -5552,7 +5552,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <Input
                       className="h-8 text-xs col-span-1"
                       placeholder="Doc Name (e.g. Invoice / Warranty Card)"
@@ -5643,7 +5643,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <h4 className="font-bold text-foreground text-xs flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5 text-primary" /> Technical Specifications
                   </h4>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <Input
                       className="h-8 text-xs"
                       placeholder="Property (e.g. Dimensions)"
@@ -5884,7 +5884,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <h4 className="font-bold text-foreground text-xs flex items-center gap-1.5">
                     <DollarSign className="h-3.5 w-3.5 text-emerald-500" /> Depreciation &amp; Asset Valuation Balances (QAR)
                   </h4>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold">Opening Cost (QAR)</Label>
                       <Input
@@ -5943,7 +5943,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold">Opening Acc. Depr. (QAR)</Label>
                       <Input
@@ -6008,7 +6008,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <h4 className="font-bold text-foreground text-xs flex items-center gap-1.5">
                     <Calendar className="h-3.5 w-3.5 text-amber-500" /> Service Dates, Lifecycle &amp; Remarks
                   </h4>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold">Last Service Date</Label>
                       <Input

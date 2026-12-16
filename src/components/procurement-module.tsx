@@ -2445,7 +2445,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
             {/* Material Issue Register: GRN -> Job Cards */}
             <Card className="border shadow-xs">
-              <CardHeader className="py-3 px-4 flex flex-row items-center justify-between">
+              <CardHeader className="py-3 px-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <Wrench className="h-4 w-4 text-amber-600" />
@@ -3127,7 +3127,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         {activeTab === "assets" && (
           <div className="space-y-4">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
                 <div>
                   <CardTitle className="text-base">Procurement Asset Queue & Register</CardTitle>
                   <CardDescription>CAPEX / Fixed Asset line items received via GRN — auto-mapped to the central Asset Register.</CardDescription>
@@ -3190,7 +3190,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         {activeTab === "maintenance" && (
           <div className="space-y-4">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
                 <div>
                   <CardTitle className="text-base">Maintenance Stock Inventory</CardTitle>
                   <CardDescription>Spare parts and consumables stocked for facility and building maintenance operations.</CardDescription>
@@ -3507,7 +3507,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
                     return (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                           <div className="p-2 rounded-md bg-muted/50 border">
                             <p className="text-[10px] text-muted-foreground">Invoice Total</p>
                             <p className="font-bold font-mono text-sm">QAR {totalDue.toLocaleString()}</p>
@@ -3909,7 +3909,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           </DialogHeader>
           {selectedStockDetail && (
             <div className="space-y-4 py-2 text-xs">
-              <div className="grid grid-cols-3 gap-3 p-4 rounded-lg bg-muted/40 border">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-lg bg-muted/40 border">
                 <div>
                   <p className="text-muted-foreground">Part Code</p>
                   <p className="font-mono text-primary font-bold text-sm">{selectedStockDetail.item_code}</p>
@@ -4260,7 +4260,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inputs Grid */}
-                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                         {/* Catalog Item Selector */}
                         <div className="md:col-span-6 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -4488,7 +4488,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {/* Vendor & Commercial Terms Strip */}
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 p-3.5 rounded-xl border bg-muted/20">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-3.5 rounded-xl border bg-muted/20 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
               <Field label="Vendor (Supplier) *">
                 <Select
                   value={poForm.vendorId}
@@ -4645,7 +4645,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inputs Grid */}
-                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                         {/* Item Selector */}
                         <div className="md:col-span-6 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -4981,7 +4981,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inspection Grid */}
-                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 items-center max-md:[&>:last-child:nth-child(odd)]:col-span-2">
                         {/* Ordered Spec Info */}
                         <div className="md:col-span-3 p-2.5 rounded-lg bg-muted/40 border space-y-0.5">
                           <span className="text-[10px] text-muted-foreground uppercase font-bold block">Ordered Quantity</span>
@@ -5390,7 +5390,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             {/* Section 3: Pricing & Inventory Control */}
             <div className="p-3 rounded-lg bg-muted/30 border space-y-3">
               <p className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground">Pricing & Inventory Control</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Standard Unit Price (QAR) *">
                   <Input type="number" min="0" value={catalogForm.unit_price} onChange={e => setCatalogForm({ ...catalogForm, unit_price: Number(e.target.value) })} />
                 </Field>
@@ -5587,7 +5587,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
               <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
                 {/* Vendor & Scope Info Strip */}
-                <div className="grid grid-cols-3 gap-3 p-3 rounded-lg border bg-muted/20">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg border bg-muted/20">
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Vendor Profile</span>
                     <p className="font-semibold text-foreground mt-0.5">{getVendorName(viewPo.vendor_id)}</p>
@@ -5665,7 +5665,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 {/* Traceability & 3-Way Match Chain */}
                 <div className="p-3 border rounded-lg bg-muted/10 space-y-2">
                   <span className="text-[10px] text-muted-foreground uppercase font-bold">Procurement 3-Way Traceability Linkages</span>
-                  <div className="grid grid-cols-4 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                     <div className="p-2 rounded bg-background border">
                       <span className="text-[9px] text-muted-foreground uppercase font-bold block">Purchase Order</span>
                       <span className="font-mono font-bold text-primary">{viewPo.doc_number}</span>
@@ -6210,7 +6210,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               </Select>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-[11px] font-semibold">Quantity to Issue *</Label>
                 <Input

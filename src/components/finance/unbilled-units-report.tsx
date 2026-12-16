@@ -793,7 +793,7 @@ export function UnbilledUnitsReportSubModule() {
       {/* ── Filter Bar (Period + Property-Wise / All Properties + Scope) ───── */}
       <Card className="border bg-card shadow-xs no-print">
         <CardContent className="p-4 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* 1. Property Scope Filter: All Properties vs Property-Wise */}
             <div className="space-y-1.5">
               <Label className="text-[11px] font-semibold flex items-center gap-1.5 text-foreground">
@@ -1031,7 +1031,7 @@ export function UnbilledUnitsReportSubModule() {
                 Click any property card to filter property-wise
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               {propertyBreakdown.map((pb) => {
                 const isSelected = propertyFilter === pb.property;
                 return (

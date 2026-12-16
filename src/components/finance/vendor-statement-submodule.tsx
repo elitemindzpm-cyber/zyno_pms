@@ -328,7 +328,7 @@ export function VendorStatementSubModule() {
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             <div>
               <Label className="text-[11px] text-muted-foreground">Select Supplier / Vendor</Label>
               <Select value={selectedVendor} onValueChange={setSelectedVendor}>

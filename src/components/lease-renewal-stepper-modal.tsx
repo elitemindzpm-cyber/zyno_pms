@@ -588,7 +588,7 @@ ${renewalNotes}` : renewalNotes,
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[840px] max-h-[94vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
         {/* Header with Title and Current Rent Badge */}
-        <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center justify-between">
+        <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-y-2">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
               <RefreshCw className="h-5 w-5" />
@@ -657,7 +657,7 @@ ${renewalNotes}` : renewalNotes,
             })}
           </div>
         ) : (
-          <div className="bg-amber-500/10 border-b px-6 py-2 flex items-center justify-between text-amber-800 dark:text-amber-300 text-xs font-medium">
+          <div className="bg-amber-500/10 border-b px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-y-2 text-amber-800 dark:text-amber-300 text-xs font-medium">
             <span className="flex items-center gap-1.5">
               <AlertCircle className="h-4 w-4" /> Non-Renewal &amp; Move-Out Handover Workflow Active
             </span>
@@ -770,7 +770,7 @@ ${renewalNotes}` : renewalNotes,
                   {/* Term Duration presets */}
                   <div className="space-y-2">
                     <Label className="text-xs font-semibold text-foreground">Term Duration Preset</Label>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {[
                         { id: "12", label: "1 Year (12 Mo)" },
                         { id: "6", label: "6 Months" },
@@ -965,7 +965,7 @@ ${renewalNotes}` : renewalNotes,
           {currentStep === 2 && (
             <div className="space-y-5">
               {/* Metrics bar */}
-              <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-muted/40 border">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-muted/40 border">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-muted-foreground block">Current Deposit Held</span>
                   <span className="text-sm font-bold text-foreground">{formatMoney(oldSecurity)}</span>
@@ -990,7 +990,7 @@ ${renewalNotes}` : renewalNotes,
               {/* Deposit Handling Preset */}
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-foreground">Deposit Settlement Strategy</Label>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <Button
                     type="button"
                     size="sm"
@@ -1255,7 +1255,7 @@ ${renewalNotes}` : renewalNotes,
               {!noPdcApprovalRequested && (
                 <>
                   {/* PDC Schedule Summary Card */}
-                  <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-muted/40 border">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-muted/40 border">
                     <div>
                       <span className="text-[10px] uppercase font-bold text-muted-foreground block">Total Cheques</span>
                       <span className="text-sm font-bold text-foreground">{pdcCheques.length} Cheques</span>
@@ -1295,7 +1295,7 @@ ${renewalNotes}` : renewalNotes,
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Number of Cheques</Label>
                     <Input
@@ -1776,7 +1776,7 @@ ${renewalNotes}` : renewalNotes,
         </div>
 
         {/* ── FOOTER NAVIGATION ──────────────────────────────── */}
-        <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2">
           <div>
             {currentStep > 1 && responseType === "confirm" ? (
               <Button

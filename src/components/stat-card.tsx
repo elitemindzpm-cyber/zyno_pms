@@ -26,11 +26,11 @@ export function StatCard({
 
   return (
     <Card className="overflow-hidden">
-      <CardContent className="p-5">
+      <CardContent className="p-3 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</p>
+            <p className="text-[10px] sm:text-xs font-medium uppercase tracking-wide sm:tracking-wider text-muted-foreground">{label}</p>
+            <p className="mt-1 sm:mt-2 text-xl sm:text-2xl font-semibold tracking-tight text-foreground">{value}</p>
             {(delta || hint) && (
               <p className={cn("mt-1 text-xs", toneClass)}>
                 {delta && <span className="font-medium">{delta}</span>}

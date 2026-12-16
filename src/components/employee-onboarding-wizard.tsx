@@ -370,7 +370,7 @@ export function EmployeeOnboardingWizard({
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-2">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid grid-cols-3 w-full">
+            <TabsList className="grid grid-cols-1 sm:grid-cols-3 w-full">
               <TabsTrigger value="personal" className="text-xs">
                 <User className="h-3.5 w-3.5 mr-1.5" /> Personal & Role
               </TabsTrigger>
@@ -638,7 +638,7 @@ export function EmployeeOnboardingWizard({
                     Accrued Eligible Leave: {liveLeaveEntitlement.eligibleLeaveDays} Days ({liveLeaveEntitlement.eligibleLeaveSalary.toLocaleString()} QAR)
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div>
                     <Label className="text-xs font-semibold">Last Leave Start Date</Label>
                     <Input

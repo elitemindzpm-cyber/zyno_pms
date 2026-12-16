@@ -3868,7 +3868,7 @@ function LeasingPage() {
             {/* Lease Period & Date Overrides */}
             <div className="rounded-lg border bg-muted/20 p-3 space-y-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Lease Period & PDC Count</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Lease Start Date">
                   <Input type="date" value={collectForm.startDate} onChange={(e) => setCollectForm((f) => ({ ...f, startDate: e.target.value }))} />
                 </Field>
@@ -3959,7 +3959,7 @@ function LeasingPage() {
                     </Button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="First Maturity Date">
                       <Input type="date" value={collectForm.firstChequeDate} onChange={(e) => {
                         const val = e.target.value;
@@ -4178,7 +4178,7 @@ function LeasingPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <Field label="Agency Commission (QR)">
                   <Input type="number" value={collectForm.agencyCommission} onChange={(e) => setCollectForm((f) => ({ ...f, agencyCommission: e.target.value }))} placeholder="0" />
                 </Field>
@@ -4484,7 +4484,7 @@ function LeasingPage() {
 
                 <div className="rounded-lg border bg-muted/30 p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keys &amp; Access Items</p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="Keys Issued"><Input type="number" min="0" value={handoverForm.keys} onChange={e => setHandoverForm(f => ({ ...f, keys: e.target.value }))} /></Field>
                     <Field label="Access Cards"><Input type="number" min="0" value={handoverForm.accessCards} onChange={e => setHandoverForm(f => ({ ...f, accessCards: e.target.value }))} /></Field>
                     <Field label="Parking Remotes"><Input type="number" min="0" value={handoverForm.parkingRemotes} onChange={e => setHandoverForm(f => ({ ...f, parkingRemotes: e.target.value }))} /></Field>
@@ -4802,7 +4802,7 @@ function LeasingPage() {
                   <p className="text-xs font-semibold uppercase text-muted-foreground mb-1">Tenant Acknowledgement</p>
                   <p className="italic">{selectedHandover.tenantAcknowledgement}</p>
                 </div>
-                <div className="grid grid-cols-4 gap-2 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div className={`rounded border p-2 text-center ${selectedHandover.acWorking ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700"}`}>🌀 A/C<br />{selectedHandover.acWorking ? "OK" : "Issue"}</div>
                   <div className={`rounded border p-2 text-center ${selectedHandover.plumbingOk ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700"}`}>🚿 Plumb.<br />{selectedHandover.plumbingOk ? "OK" : "Issue"}</div>
                   <div className={`rounded border p-2 text-center ${selectedHandover.electricalOk ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700"}`}>💡 Elec.<br />{selectedHandover.electricalOk ? "OK" : "Issue"}</div>
@@ -4952,7 +4952,7 @@ function LeasingPage() {
                   </label>
                 </div>
                 {addVoucherForm.createPdc && (
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <Field label="Cheque No.">
                       <Input value={addVoucherForm.pdcChequeNo} onChange={e => setAddVoucherForm(f => ({ ...f, pdcChequeNo: e.target.value }))} placeholder="CHQ-001" />
                     </Field>
@@ -5008,7 +5008,7 @@ function LeasingPage() {
               <Input value={securityDepositForm.receiptNo} onChange={e => setSecurityDepositForm(f => ({ ...f, receiptNo: e.target.value }))} placeholder="Auto-generated if blank" />
             </Field>
             {(securityDepositForm.method === "PDC" || securityDepositForm.method === "Guarantee Cheque") && (
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Field label="Cheque No.">
                   <Input value={securityDepositForm.chequeNo} onChange={e => setSecurityDepositForm(f => ({ ...f, chequeNo: e.target.value }))} />
                 </Field>
@@ -5203,7 +5203,7 @@ function LeasingPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Metric label="Reserved Units" value={activeReservations} icon={<Lock className="h-4 w-4 text-blue-600" />} />
         <Metric label="Document Blocks" value={blockedDocuments} icon={<AlertCircle className="h-4 w-4 text-amber-600" />} />
         <Metric label="Ready For Keys" value={readyForKeys} icon={<KeyRound className="h-4 w-4 text-green-600" />} />
@@ -5227,7 +5227,7 @@ function LeasingPage() {
 
         <TabsContent value="reservations" className="space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle>Unit Reservation - Lease Module</CardTitle>
                 <CardDescription>Reserving a unit locks it from Available to Reserved until conversion, expiry or release.</CardDescription>
@@ -5257,7 +5257,7 @@ function LeasingPage() {
 
         <TabsContent value="customers" className="space-y-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle>Customer Master With Duplicate Validation</CardTitle>
                 <CardDescription>Duplicate checks run across Qatar ID, passport, CR number, mobile and email before activation.</CardDescription>
@@ -5345,7 +5345,7 @@ function LeasingPage() {
 
         <TabsContent value="agreement">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
               <div>
                 <CardTitle>Lease Agreement Terms & Payment Schedule Rules</CardTitle>
                 <CardDescription>Agreement data now includes payment frequency, PDC count, grace/penalty terms, maintenance, utilities, parking, special clauses and notice period.</CardDescription>
@@ -5700,12 +5700,12 @@ function LeasingPage() {
         <TabsContent value="vouchers">
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle>Detailed Voucher Accounting</CardTitle>
                   <CardDescription>Named financial documents model rent receipt, deposit, PDC clearance, cheque return, rental income and settlement. Vouchers posted here are automatically synced to Finance.</CardDescription>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => { setSecurityDepositForm(f => ({ ...f, leaseId: leases[0]?.id || "" })); setSecurityDepositOpen(true); }}>
                     <ShieldCheck className="mr-2 h-4 w-4" /> Security Deposit
                   </Button>
@@ -5818,13 +5818,13 @@ function Metric({ label, value, icon }: { label: string; value: number; icon: Re
   return (
     <Card>
       <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-xs font-medium uppercase text-muted-foreground">{label}</CardTitle>
+        <div className="flex items-center justify-between gap-1">
+          <CardTitle className="text-[10px] sm:text-xs font-medium uppercase text-muted-foreground">{label}</CardTitle>
           {icon}
         </div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-xl sm:text-2xl font-bold">{value}</div>
       </CardContent>
     </Card>
   );
@@ -5833,7 +5833,7 @@ function Metric({ label, value, icon }: { label: string; value: number; icon: Re
 function LifecycleRail() {
   return (
     <Card>
-      <CardContent className="grid gap-2 p-4 md:grid-cols-5 lg:grid-cols-10">
+      <CardContent className="grid grid-cols-2 gap-2 p-4 md:grid-cols-5 lg:grid-cols-10 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         {leaseLifecycleSteps.map((step, index) => (
           <div key={step.code} className="rounded-md border bg-background p-3">
             <div className="mb-2 flex items-center justify-between">

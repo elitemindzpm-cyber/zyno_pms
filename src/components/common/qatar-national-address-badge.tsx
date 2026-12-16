@@ -198,7 +198,7 @@ export function QatarBluePlate({
       </div>
 
       {/* 3 Main Blue Plate Number Columns (Building - Street - Zone) */}
-      <div className="grid grid-cols-3 gap-2 text-center px-1">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center px-1">
         {/* Building Number */}
         <div className="bg-[#07234b]/80 rounded p-1.5 border border-blue-400/20">
           <div className="text-[9px] text-blue-200 font-medium">المبنى / Building</div>

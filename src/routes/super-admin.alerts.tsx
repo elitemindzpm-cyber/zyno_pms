@@ -272,7 +272,7 @@ export function AlertsPage() {
               <Bell className="h-3.5 w-3.5 text-amber-300" />
               <span>Notification Governance & Broadcast Delivery</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">In-App & Alerts Management</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">In-App & Alerts Management</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Configure system notification rules, compose transactional email templates with live side-by-side preview, and dispatch scheduled platform announcements.
             </p>

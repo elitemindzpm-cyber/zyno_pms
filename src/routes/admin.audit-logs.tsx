@@ -148,7 +148,7 @@ function AdminAuditAndEngagementPage() {
       {/* Dynamic Metric Cards depending on the view */}
       {isEngagementView ? (
         /* Notification Analytics Metrics */
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           <Card className="border border-indigo-500/20 bg-indigo-500/5">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
@@ -203,7 +203,7 @@ function AdminAuditAndEngagementPage() {
         </div>
       ) : (
         /* System Audit Trail Metrics */
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           <Card className="border border-red-500/20 bg-red-500/5">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">

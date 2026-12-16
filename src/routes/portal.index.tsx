@@ -120,7 +120,7 @@ function PortalHome() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <KpiCard
           label="Outstanding Balance"
           value={formatQAR(outstandingTotal)}
@@ -155,7 +155,7 @@ function PortalHome() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
         {/* Recent Activity */}
         <Card className="lg:col-span-2">
           <CardContent className="p-0">
@@ -254,12 +254,12 @@ function KpiCard({ label, value, hint, icon, tone, to }: {
   return (
     <Link to={to}>
       <Card className="hover:shadow-md transition-shadow cursor-pointer">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
+        <CardContent className="p-3 sm:p-5">
+          <div className="flex items-center justify-between gap-1 mb-2 sm:mb-3">
+            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide sm:tracking-wider text-muted-foreground">{label}</span>
             <div className={`rounded-lg p-2 ${colors[tone]}`}>{icon}</div>
           </div>
-          <p className="text-2xl font-bold">{value}</p>
+          <p className="text-xl sm:text-2xl font-bold">{value}</p>
           <p className="mt-1 text-xs text-muted-foreground truncate">{hint}</p>
         </CardContent>
       </Card>

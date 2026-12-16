@@ -699,7 +699,7 @@ export function ManagePropertyPage({
           <Button asChild variant="ghost" size="sm" className="mb-2 -ml-3">
             <Link to={`${basePath}/properties`}><ChevronLeft className="mr-1 h-4 w-4" /> Back to Properties</Link>
           </Button>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
             {isViewMode ? 'View Property' : 'Edit Property'}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{property.title} · {property.city}, {property.country}</p>
@@ -726,7 +726,7 @@ export function ManagePropertyPage({
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-8 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
 
         {/* ── Left Column: Property Edit Form ── */}
         <div className="lg:col-span-2 space-y-6">
@@ -906,7 +906,7 @@ export function ManagePropertyPage({
                   <Input value={zipCode} onChange={e => setZipCode(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-4 pt-2 border-t border-border">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-border">
                 <div className="space-y-2">
                   <Label>Street / Building Name</Label>
                   <Input value={streetBuildingName} onChange={e => setStreetBuildingName(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="e.g. Street 840 / Tower A" />
@@ -924,7 +924,7 @@ export function ManagePropertyPage({
                   <Input value={titleDeedNo} onChange={e => setTitleDeedNo(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={`font-mono ${isViewMode ? 'bg-muted' : ''}`} placeholder="e.g. TD-998822" />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <Label>Municipality / Bldg Ref No.</Label>
                   <Input value={municipalityRefNo} onChange={e => setMunicipalityRefNo(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={`font-mono ${isViewMode ? 'bg-muted' : ''}`} placeholder="e.g. MUN-44012" />
@@ -1019,7 +1019,7 @@ export function ManagePropertyPage({
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <Label>Completion Date</Label>
                   <Input type="date" value={completionDate} onChange={e => setCompletionDate(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} />
@@ -1044,7 +1044,7 @@ export function ManagePropertyPage({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 items-center pt-2 border-t border-border">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center pt-2 border-t border-border">
                 <div className="flex items-center space-x-2 pt-2">
                   <input
                     type="checkbox"

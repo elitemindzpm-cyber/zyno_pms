@@ -172,7 +172,7 @@ export function InvoicesPage() {
               <Receipt className="h-3.5 w-3.5 text-amber-300" />
               <span>Platform Financial Auditing</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Platform Subscription Invoices</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Platform Subscription Invoices</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Complete archive of subscription fee invoices, payment receipts, and tax records for all tenant organisations.
             </p>
@@ -212,7 +212,7 @@ export function InvoicesPage() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border border-border/80 shadow-sm bg-card">
           <CardContent className="p-5">
             <div className="flex items-center justify-between mb-2">

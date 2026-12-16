@@ -548,7 +548,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Properties</h2>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Properties</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Manage your portfolio and track occupancy.
           </p>
@@ -636,7 +636,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
           },
         ].map((item) => (
           <Card key={item.label}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
               <CardTitle className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 {item.label}
               </CardTitle>
@@ -1002,7 +1002,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                     <Building2 className="h-3.5 w-3.5 text-primary" /> Property Identity &amp; Classification
                   </span>
                   <div className="space-y-3">
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1.5 col-span-2">
                         <Label className="text-xs font-semibold">Property / Building Name *</Label>
                         <Input
@@ -1023,7 +1023,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-semibold">Property Type *</Label>
                         <SearchableSelect
@@ -1218,7 +1218,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-semibold">Plot / Building No.</Label>
                         <Input
@@ -1259,7 +1259,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <Building2 className="h-3.5 w-3.5 text-primary" /> Structure &amp; Capacity
                   </span>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold">No. of Floors *</Label>
                       <Input
@@ -1344,7 +1344,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5 text-primary" /> Key Dates, Compliance &amp; Status
                   </span>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold">Completion Date</Label>
                       <Input
@@ -1508,7 +1508,7 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
           </div>
 
           {/* Dialog Footer */}
-          <div className="px-6 py-3.5 bg-muted/40 border-t flex items-center justify-between gap-2">
+          <div className="px-4 sm:px-6 py-3.5 bg-muted/40 border-t flex flex-wrap items-center justify-between gap-y-2 gap-2">
             <Button variant="ghost" size="sm" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>

@@ -1168,7 +1168,7 @@ export function DepositsGuarantees() {
   return (
     <>
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
               <CardTitle>Deposits &amp; Guarantees (GL 21100)</CardTitle>
@@ -1224,7 +1224,7 @@ export function DepositsGuarantees() {
               </Button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               {/* 1. Property Filter (Ascending) */}
               <div className="space-y-1">
                 <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -1322,7 +1322,7 @@ export function DepositsGuarantees() {
             </div>
 
             {/* Sub-row: Date Range & Search & Sort Order */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 pt-1 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div className="sm:col-span-4 relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input

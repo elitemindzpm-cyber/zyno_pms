@@ -353,7 +353,7 @@ export function AdminExcelImportPage() {
       ───────────────────────────────────────────────────────────────────────────── */}
       {currentStep === "history" && (
         <Card className="flex-1 flex flex-col min-h-0 border-border/70 overflow-hidden shadow-xs">
-          <CardHeader className="py-3 px-4 shrink-0 flex flex-row items-center justify-between border-b bg-muted/30">
+          <CardHeader className="py-3 px-4 shrink-0 flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between border-b bg-muted/30">
             <div>
               <CardTitle className="text-sm font-semibold">Excel Ingestion Lineage & Audit History</CardTitle>
               <CardDescription className="text-xs">Immutable ledger of executed batch files, mutations, and generated outcome sheets.</CardDescription>
@@ -479,7 +479,7 @@ export function AdminExcelImportPage() {
           VIEW 2: LANDING & UPLOAD WORKFLOW (STEP 1: Fit completely without page scroll)
       ───────────────────────────────────────────────────────────────────────────── */}
       {currentStep === "upload" && (
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-2 lg:grid-cols-12 gap-3 overflow-hidden max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
           {/* Left Column (5 Cols): Module Selection + Operation */}
           <div className="lg:col-span-5 flex flex-col gap-3 min-h-0">
             {/* Module Picker */}
@@ -534,7 +534,7 @@ export function AdminExcelImportPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-2.5 space-y-2">
-                <div className="grid grid-cols-3 gap-1.5 p-1 bg-muted/70 rounded-lg">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-muted/70 rounded-lg">
                   {(["CREATE", "UPDATE", "DELETE"] as ImportOperation[]).map((op) => {
                     const isSelected = selectedOperation === op;
                     return (
@@ -790,7 +790,7 @@ export function AdminExcelImportPage() {
             <CardHeader className="py-2 px-3.5 shrink-0 border-b bg-muted/20">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                 <Tabs value={previewTab} onValueChange={setPreviewTab} className="w-full sm:w-auto">
-                  <TabsList className="grid grid-cols-4 sm:flex h-7 bg-muted/80 p-0.5">
+                  <TabsList className="grid grid-cols-2 sm:grid-cols-4 sm:flex h-7 bg-muted/80 p-0.5">
                     <TabsTrigger value="ALL" className="text-[11px] h-6 px-2.5">All ({currentBatch.summary.totalRows})</TabsTrigger>
                     <TabsTrigger value="READY" className="text-[11px] h-6 px-2.5 text-emerald-600 font-semibold">Ready ({currentBatch.summary.validRows})</TabsTrigger>
                     {selectedOperation === "UPDATE" && (
@@ -966,7 +966,7 @@ export function AdminExcelImportPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="p-5 space-y-4">
-              <div className="grid grid-cols-3 gap-3 text-center p-3 bg-muted/40 rounded-lg border border-border/40">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center p-3 bg-muted/40 rounded-lg border border-border/40">
                 <div>
                   <p className="text-[11px] text-muted-foreground font-medium">Successfully Processed</p>
                   <p className="text-xl font-bold text-emerald-600 font-mono mt-0.5">{currentBatch.summary.successRows}</p>

@@ -228,7 +228,7 @@ export function FinanceModule({ role, collectionContext }: FinanceModuleProps) {
       {/* ── Main Content Area ─────────────────────────────────── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Breadcrumb / topbar */}
-        <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-4 sm:px-6 py-3 border-b border-border bg-card shrink-0">
           <div className="flex items-center gap-3">
             {activeGroup && (
               <div className={`p-1.5 rounded-md ${activeGroup.bg}`}>
@@ -833,7 +833,7 @@ function CostCenterSubModule() {
             <div><Label>{form.type === "Vehicle" ? "Vehicle No (Cost Center Code)" : "Code"}</Label><Input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></div>
             <div><Label>Cost Center Name</Label><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
             {form.type === "Vehicle" && (
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div><Label>Vehicle Name</Label><Input placeholder="e.g. Pickup" value={form.vehicleName} onChange={e => setForm({ ...form, vehicleName: e.target.value })} /></div>
                 <div><Label>Model</Label><Input placeholder="e.g. 2024" value={form.model} onChange={e => setForm({ ...form, model: e.target.value })} /></div>
                 <div><Label>Brand Name</Label><Input placeholder="e.g. Nissan" value={form.brandName} onChange={e => setForm({ ...form, brandName: e.target.value })} /></div>
@@ -1611,7 +1611,7 @@ function FinanceDashboardSubModule() {
         onClose={() => setRevenueRecognitionOpen(false)}
         onSuccess={() => setRevenueRecognitionOpen(false)}
       />
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="bg-primary/5 border-primary/20 shadow-sm">
           <CardContent className="p-4">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Active Contract Assets</p>
@@ -3404,7 +3404,7 @@ function JournalLedgerSubModule() {
       </div>
 
       {/* Month Range Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-muted/20 p-3 rounded-lg border">
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 bg-muted/20 p-3 rounded-lg border max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <div className="sm:col-span-4 relative">
           <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input
@@ -3732,7 +3732,7 @@ function CreditDebitBuilderSubModule() {
 
       <div className="bg-card p-4 rounded-lg border shadow-sm space-y-3">
         {lines.map((l, idx) => (
-          <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
+          <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center text-xs max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             <div className="sm:col-span-4">
               <SearchableSelect
                 value={l.account}
@@ -4945,7 +4945,7 @@ function PayableInvoiceSubModule() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div>
                 <Label className="text-[11px] font-semibold">Invoice # *</Label>
                 <Input className="h-8 text-xs font-mono font-bold" value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} />
@@ -5240,11 +5240,11 @@ function PayableInvoiceSubModule() {
               </div>
               {payTarget.multi && (
                 <div className="border rounded-lg divide-y">
-                  <div className="grid grid-cols-3 gap-2 p-2 text-[11px] font-semibold text-muted-foreground">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 text-[11px] font-semibold text-muted-foreground">
                     <span>Invoice</span><span className="text-right">Outstanding</span><span className="text-right">Pay now</span>
                   </div>
                   {(payTarget.items || []).map((r: any) => (
-                    <div key={r.invoice_no} className="grid grid-cols-3 gap-2 p-2 items-center">
+                    <div key={r.invoice_no} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 items-center">
                       <span className="font-mono">{r.invoice_no}</span>
                       <span className="text-right font-mono">{Number(r.amount || 0).toLocaleString()}</span>
                       <Input
@@ -8353,7 +8353,7 @@ function BankReconciliationSubModule() {
       </div>
 
       <Card className="p-4 space-y-3 text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           <div className="sm:col-span-2">
             <Label className="text-[11px]">Bank Account</Label>
             <Select value={bankCode} onValueChange={setBankCode}>
@@ -9606,7 +9606,7 @@ function RevenueGenerationSubModule() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-5 gap-2.5 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                 {/* Property Filter */}
                 <div>
                   <Label className="text-[10px] text-muted-foreground mb-0.5 block">Property</Label>
@@ -9973,7 +9973,7 @@ function RevenueGenerationSubModule() {
               <Activity className="h-4 w-4 text-indigo-600" />
               <h4 className="text-xs font-bold text-slate-800">Recognition Decision Logic &amp; Proration Hierarchy</h4>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px]">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px] max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div className="p-2.5 rounded bg-slate-50 border border-slate-200">
                 <div className="font-bold text-slate-700 mb-1">1. Full Service Month</div>
                 <p className="text-muted-foreground leading-snug">
@@ -10380,7 +10380,7 @@ function RevenueGenerationSubModule() {
           <Users className="h-3.5 w-3.5 text-primary" />
           Top Tenant Revenue Contributions
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           {topTenants.map(({ tenant, amount }, idx) => {
             return (
               <div key={tenant} className="bg-muted/30 rounded-lg p-3 border text-center">
@@ -11101,7 +11101,7 @@ function GeneralLedgerReportSubModule() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           {/* 1. Property Filter — Searchable */}
           <div className="space-y-1">
             <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -11208,7 +11208,7 @@ function GeneralLedgerReportSubModule() {
         </div>
 
         {/* Sub-row: Search + Date Range with Current Date (Today) shortcuts + Sort toggle */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1 items-center">
+        <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 pt-1 items-center max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
           <div className="sm:col-span-4 relative">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
@@ -11837,7 +11837,7 @@ function CashBookSubModule() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="p-3 bg-emerald-50 border-emerald-200"><p className="text-xs text-emerald-700 font-semibold">Total Cash In</p><p className="font-mono font-bold text-emerald-800 text-sm">QR {totalIn.toLocaleString()}</p></Card>
         <Card className="p-3 bg-rose-50 border-rose-200"><p className="text-xs text-rose-700 font-semibold">Total Cash Out</p><p className="font-mono font-bold text-rose-800 text-sm">QR {totalOut.toLocaleString()}</p></Card>
         <Card className="p-3 bg-blue-50 border-blue-200"><p className="text-xs text-blue-700 font-semibold">Current Balance</p><p className="font-mono font-bold text-blue-800 text-sm">QR {currentNetBalance.toLocaleString()}</p></Card>
@@ -12689,7 +12689,7 @@ function DebitNoteSubModule() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           { label: "Draft", value: totals.draft, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30 border-slate-200" },
           { label: "Approved", value: totals.approved, color: "text-blue-600", bg: "bg-blue-50 dark:bg-blue-900/20 border-blue-200" },
@@ -13136,7 +13136,7 @@ function CreditNoteSubModule() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           { label: "Draft", value: totals.draft, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30 border-slate-200" },
           { label: "Approved", value: totals.approved, color: "text-blue-600", bg: "bg-blue-50 dark:bg-blue-900/20 border-blue-200" },
@@ -13761,7 +13761,7 @@ function VehicleExpenseReportSubModule() {
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3 p-4 rounded-xl border bg-muted/20">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-xl border bg-muted/20 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <div>
           <Label className="text-[11px] font-semibold mb-1 block">Vehicle Cost Center (Vehicle No)</Label>
           <Select value={selectedVehicleNo} onValueChange={setSelectedVehicleNo}>
@@ -13817,7 +13817,7 @@ function VehicleExpenseReportSubModule() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="p-4 border-border/60">
           <p className="text-[11px] font-semibold uppercase text-muted-foreground">Registered Vehicle Cost Centers</p>
           <p className="text-2xl font-bold mt-1">{COMPANY_VEHICLE_COST_CENTERS.length}</p>

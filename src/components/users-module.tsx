@@ -121,7 +121,7 @@ export function UsersModule({ role }: UsersModuleProps) {
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2">
         <Card className="border-border">
-          <CardHeader className="flex flex-row items-start justify-between pb-4">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row items-start justify-between pb-4">
             <div>
               <CardTitle>Staff users</CardTitle>
               <CardDescription>{profiles.length} accounts · MFA enforced for admin roles</CardDescription>
@@ -194,7 +194,7 @@ export function UsersModule({ role }: UsersModuleProps) {
           <CardContent className="p-0">
             <div className="divide-y divide-border">
               {roleList.map((r, i) => (
-                <div key={r.name || i} className="px-6 py-4 flex justify-between items-center hover:bg-muted/10 transition-colors">
+                <div key={r.name || i} className="px-4 sm:px-6 py-4 flex justify-between items-center hover:bg-muted/10 transition-colors">
                   <div>
                     <div className="font-medium text-sm text-foreground">{r.name}</div>
                     <div className="text-xs text-muted-foreground">{r.desc}</div>

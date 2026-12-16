@@ -358,7 +358,7 @@ export function MastersModule({ role }: MastersModuleProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Masters &amp; Configuration</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Masters &amp; Configuration</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Configure dynamic master reference values for Properties, Units, Customers &amp; Leases, Assets, and Employees with full Excel sync and mandatory controls.
         </p>

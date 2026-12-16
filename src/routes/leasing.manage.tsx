@@ -25,7 +25,7 @@ function HostLeases() {
   return (
     <div className="space-y-6">
       
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border-border">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active</CardTitle>

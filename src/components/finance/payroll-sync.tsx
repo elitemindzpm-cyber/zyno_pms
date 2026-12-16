@@ -137,7 +137,7 @@ export function PayrollSync() {
 
   return (
     <Card className="shadow-sm border-border/70">
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
+      <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
         <div>
           <CardTitle className="text-base flex items-center gap-2">
             <Users className="h-4 w-4 text-blue-500" />

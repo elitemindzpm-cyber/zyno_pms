@@ -1796,7 +1796,7 @@ export function CustomerStatementSubModule({
                 <span className="text-[10px] text-muted-foreground">Days past due date (same as the ageing report)</span>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 text-center font-mono text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono text-xs">
                 <div className="p-2 rounded bg-background border">
                   <span className="text-[10px] text-muted-foreground block">Current / up to 30d overdue</span>
                   <span className="font-bold text-foreground">QAR {agingView.current.toLocaleString()}</span>

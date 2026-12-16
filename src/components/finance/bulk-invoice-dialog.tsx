@@ -1166,7 +1166,7 @@ export function BulkInvoiceDialog({
           </div>
 
           {/* Dialog Footer Actions */}
-          <DialogFooter className="p-4 px-6 border-t bg-muted/40 flex items-center justify-between sm:justify-between shrink-0">
+          <DialogFooter className="p-4 px-4 sm:px-6 border-t bg-muted/40 flex flex-wrap items-center justify-between gap-y-2 sm:justify-between shrink-0">
             <div className="flex items-center gap-2 text-xs">
               <span className="text-muted-foreground">Ready to generate:</span>
               <Badge variant="outline" className="font-bold text-primary font-mono text-xs">

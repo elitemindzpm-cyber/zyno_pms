@@ -102,7 +102,7 @@ function CustomerSettings() {
       </div>
 
       <Tabs defaultValue="profile" className="w-full space-y-4">
-        <TabsList className="grid w-full grid-cols-3 max-w-sm">
+        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 max-w-sm">
           <TabsTrigger value="profile" className="gap-2"><User className="h-3.5 w-3.5" />Profile</TabsTrigger>
           <TabsTrigger value="notifications" className="gap-2"><Bell className="h-3.5 w-3.5" />Alerts</TabsTrigger>
           <TabsTrigger value="security" className="gap-2"><Lock className="h-3.5 w-3.5" />Security</TabsTrigger>
@@ -167,7 +167,7 @@ function CustomerSettings() {
 
               <div className="border-t border-border pt-4">
                 <h4 className="text-sm font-semibold mb-3">Emergency Contact</h4>
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="ec-name">Name</Label>
                     <Input id="ec-name" value={emergency.name} onChange={e => setEmergency({ ...emergency, name: e.target.value })} />

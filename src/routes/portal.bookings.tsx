@@ -67,7 +67,7 @@ function BookingsPage() {
   return (
     <div className="space-y-6">
       {/* KPI Row */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Kpi label="Available Facilities" value={facilities.length} icon="🏢" />
         <Kpi label="My Upcoming Bookings" value={myBookingsList.filter(b => b.status === "confirmed" || b.status === "pending").length} icon="📅" />
         <Kpi label="Total Bookings Made" value={myBookingsList.length} icon="✅" />
@@ -81,7 +81,7 @@ function BookingsPage() {
 
         {/* Facilities Grid */}
         <TabsContent value="facilities">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             {facilities.map(f => (
               <Card key={f.id} className="overflow-hidden hover:shadow-md transition-shadow">
                 <CardContent className="p-0">
@@ -199,7 +199,7 @@ function BookingsPage() {
               </div>
               <div>
                 <Label>Select Time Slot</Label>
-                <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {slotOptions.map(slot => (
                     <button key={slot} onClick={() => setSelectedSlot(slot)}
                       className={`rounded-lg border p-2 text-xs font-medium transition-colors ${

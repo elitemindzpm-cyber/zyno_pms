@@ -19,7 +19,7 @@ function SalesContracts() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Contracts</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Contracts</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage sales contracts and e-signatures</p>
         </div>
         <Button className="gap-2">
@@ -28,7 +28,7 @@ function SalesContracts() {
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium">Pending Signature</CardTitle>

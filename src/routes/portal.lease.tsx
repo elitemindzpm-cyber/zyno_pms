@@ -95,7 +95,7 @@ function LeasePage() {
       </div>
 
       {/* Status Cards Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <StatusCard icon={<Calendar className="h-4 w-4" />} label="Lease Start" value={lease.startDate} />
         <StatusCard icon={<Calendar className="h-4 w-4" />} label="Lease Expiry" value={lease.endDate} />
         <StatusCard icon={<Clock className="h-4 w-4" />} label="Notice Required By" value={noticeCutoff} hint={`${lease.noticePeriodDays}-day notice period`} />
@@ -114,7 +114,7 @@ function LeasePage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
         {/* Unit Details */}
         <Card className="lg:col-span-2">
           <CardHeader className="pb-3">

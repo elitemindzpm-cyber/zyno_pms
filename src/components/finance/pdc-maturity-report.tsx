@@ -309,7 +309,7 @@ export function PdcMaturityForecastReportSubModule() {
               </TabsList>
             </Tabs>
 
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 flex-1 max-w-4xl">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 max-w-4xl max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div>
                 <Label className="text-[11px] text-muted-foreground">Reference Date</Label>
                 <Input

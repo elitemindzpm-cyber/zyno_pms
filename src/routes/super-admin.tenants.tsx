@@ -678,7 +678,7 @@ export function TenantsPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <Card className="border border-border/80 shadow-sm bg-card">
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
@@ -1118,7 +1118,7 @@ export function TenantsPage() {
                 {/* Plan Selector */}
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold">Select Subscription Tier</Label>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(["Starter", "Professional", "Enterprise"] as const).map((tier) => {
                       const p = PLAN_PRESETS[tier];
                       const cost = form.billing_cycle === "annual" ? p.price_annual : p.price_monthly;

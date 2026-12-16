@@ -312,7 +312,7 @@ export function BillingPage() {
               <CreditCard className="h-3.5 w-3.5 text-amber-300" />
               <span>Subscription & Feature Entitlements</span>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Subscription Plans & Tiers</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Subscription Plans & Tiers</h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Create, configure, and manage subscription pricing tiers with granular capacity limits and RBAC module permissions for tenant onboarding.
             </p>
@@ -368,7 +368,7 @@ export function BillingPage() {
             Loading subscription plans...
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             {plans.map((plan) => {
               const price = activeTabBilling === "annual" ? plan.price_annual_qar : plan.price_monthly_qar;
               return (

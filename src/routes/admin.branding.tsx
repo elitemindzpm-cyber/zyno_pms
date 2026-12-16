@@ -521,7 +521,7 @@ function DocumentBrandingPage() {
 
               <div className="space-y-2 p-3 bg-slate-50 rounded border border-slate-200">
                 <p className="font-semibold text-slate-900">Contract Summary / ملخص العقد:</p>
-                <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-700">
                   <div><strong>Property / العقار:</strong> Tower 18, Unit 502</div>
                   <div><strong>Period / المدة:</strong> 12 Months Fixed</div>
                   <div><strong>Rent / القيمة:</strong> QAR 144,000.00 / Annual</div>
@@ -630,7 +630,7 @@ function DocumentBrandingPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -688,7 +688,7 @@ function DocumentBrandingPage() {
 
         {/* ── TAB 1: GLOBAL BRANDING & SIGNATURE ASSETS ── */}
         <TabsContent value="global" className="space-y-6 pt-4">
-          <div className="grid lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-6 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
             {/* Left: Uploads & Signatures */}
             <div className="lg:col-span-7 space-y-6">
               {/* Header Letterhead Upload */}
@@ -839,7 +839,7 @@ function DocumentBrandingPage() {
                         {/* Image Fit Selector */}
                         <div className="space-y-1.5">
                           <Label className="text-xs font-medium">Image Aspect Fit Mode</Label>
-                          <div className="grid grid-cols-4 gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {(["fill", "cover", "contain", "none"] as const).map((fitMode) => (
                               <Button
                                 key={fitMode}
@@ -1194,7 +1194,7 @@ function DocumentBrandingPage() {
             const sub = branding.submodules[subKey];
             return (
               <TabsContent key={subKey} value={subKey} className="space-y-6 pt-4">
-                <div className="grid lg:grid-cols-12 gap-6">
+                <div className="grid grid-cols-2 lg:grid-cols-12 gap-6 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
                   {/* Left Column: Submodule Controls & Image Sizing */}
                   <div className="lg:col-span-6 space-y-5">
                     
@@ -1354,7 +1354,7 @@ function DocumentBrandingPage() {
                           {/* Image Fit Selector */}
                           <div className="space-y-1.5">
                             <Label className="text-xs font-medium">Image Aspect Fit Mode</Label>
-                            <div className="grid grid-cols-4 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               {(["fill", "cover", "contain", "none"] as const).map((fitMode) => (
                                 <Button
                                   key={fitMode}
@@ -1402,7 +1402,7 @@ function DocumentBrandingPage() {
                         {/* Language Mode Toggle */}
                         <div>
                           <Label className="text-xs font-semibold mb-1.5 block">Document Language Mode</Label>
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {(["en", "ar", "bilingual"] as const).map((mode) => (
                               <Button
                                 key={mode}

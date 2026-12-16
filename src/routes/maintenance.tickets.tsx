@@ -162,7 +162,7 @@ function HostMaintenance() {
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+        <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start max-md:[&>:last-child:nth-child(odd)]:col-span-2">
           {grouped.map((col) => (
             <div key={col.key} className="bg-muted/30 rounded-xl p-4 border border-border">
               <div className="flex items-center justify-between mb-4">
@@ -238,7 +238,7 @@ function HostMaintenance() {
 
               <div>
                 <h4 className="font-semibold">Log Material / Part</h4>
-                <div className="grid grid-cols-3 gap-3 mt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
                   <div>
                     <Label>Part</Label>
                     <Select value={partId} onValueChange={v => setPartId(v)}>
@@ -336,7 +336,7 @@ function HostMaintenance() {
           {selectedTicket && (
             <div className="mt-4 space-y-3">
               <h4 className="font-semibold">Update Ticket</h4>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <Label>Status</Label>
                   <Select value={editStatus || ''} onValueChange={v => setEditStatus(v as MaintenanceTicket['status'])}>
