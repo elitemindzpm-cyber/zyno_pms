@@ -205,6 +205,10 @@ export function ManagePropertyPage({
   const [titleDeedNo, setTitleDeedNo] = useState("");
   const [municipalityRefNo, setMunicipalityRefNo] = useState("");
   const [ownerLandlord, setOwnerLandlord] = useState("");
+  const [landlordNameAr, setLandlordNameAr] = useState("");
+  const [landlordPoBox, setLandlordPoBox] = useState("");
+  const [areaZoneAr, setAreaZoneAr] = useState("");
+  const [streetBuildingNameAr, setStreetBuildingNameAr] = useState("");
   const [propertyManager, setPropertyManager] = useState("");
   const [noOfFloors, setNoOfFloors] = useState("");
   const [noOfUnits, setNoOfUnits] = useState("");
@@ -277,7 +281,11 @@ export function ManagePropertyPage({
     setPlotBuildingNo(prop.plot_building_no || "");
     setTitleDeedNo(prop.title_deed_no || "");
     setMunicipalityRefNo(prop.municipality_ref_no || "");
-    setOwnerLandlord(String(municipality.owner_landlord || ""));
+    setOwnerLandlord(String((prop as any).landlord_name || municipality.owner_landlord || ""));
+    setLandlordNameAr(String((prop as any).landlord_name_ar || ""));
+    setLandlordPoBox(String((prop as any).landlord_po_box || ""));
+    setAreaZoneAr(String((prop as any).area_zone_ar || ""));
+    setStreetBuildingNameAr(String((prop as any).street_building_name_ar || ""));
     setPropertyManager(prop.property_manager || "");
     setNoOfFloors(String(prop.no_of_floors ?? ""));
     setNoOfUnits(String(prop.no_of_units ?? ""));
@@ -513,6 +521,10 @@ export function ManagePropertyPage({
         costCenterName: proposedCostCenterName,
       },
       ownerLandlord,
+      landlordNameAr,
+      landlordPoBox,
+      areaZoneAr,
+      streetBuildingNameAr,
       documents,
     });
     if (isMockProperty) {
@@ -886,6 +898,10 @@ export function ManagePropertyPage({
                   <Input value={areaZone} onChange={e => setAreaZone(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} />
                 </div>
                 <div className="space-y-2">
+                  <Label>Area / Zone (Arabic)</Label>
+                  <Input dir="rtl" value={areaZoneAr} onChange={e => setAreaZoneAr(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="المنطقة" />
+                </div>
+                <div className="space-y-2">
                   <Label>Zip / Postal Code</Label>
                   <Input value={zipCode} onChange={e => setZipCode(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} />
                 </div>
@@ -894,6 +910,10 @@ export function ManagePropertyPage({
                 <div className="space-y-2">
                   <Label>Street / Building Name</Label>
                   <Input value={streetBuildingName} onChange={e => setStreetBuildingName(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="e.g. Street 840 / Tower A" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Street / Building Name (Arabic)</Label>
+                  <Input dir="rtl" value={streetBuildingNameAr} onChange={e => setStreetBuildingNameAr(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="اسم الشارع" />
                 </div>
                 <div className="space-y-2">
                   <Label>Plot / Building No.</Label>
@@ -912,6 +932,14 @@ export function ManagePropertyPage({
                 <div className="space-y-2">
                   <Label>Owner / Landlord</Label>
                   <Input value={ownerLandlord} onChange={e => setOwnerLandlord(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="e.g. Sheikh Hassan" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Owner / Landlord (Arabic)</Label>
+                  <Input dir="rtl" value={landlordNameAr} onChange={e => setLandlordNameAr(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="اسم المالك" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Landlord P.O. Box</Label>
+                  <Input value={landlordPoBox} onChange={e => setLandlordPoBox(e.target.value)} readOnly={isViewMode} disabled={isViewMode} className={isViewMode ? 'bg-muted' : ''} placeholder="Printed on the lease contract" />
                 </div>
                 <div className="space-y-2">
                   <Label>Property Manager</Label>

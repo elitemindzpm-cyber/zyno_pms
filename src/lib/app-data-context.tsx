@@ -539,6 +539,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           email:    c.email_address || c.email || "",
           nationality: c.nationality || "",
           poBox:    c.po_box || "",
+          nameAr:   c.full_name_ar || "",
           customerStatus: c.customer_status || "Active",
           status:   "active" as any,
           _source:  "db",
@@ -629,6 +630,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             id: l.lease_number || l.id,
             customerId: l.customer_id || "",
             reservationId: l.id || "",
+            createdAt: l.created_at ? String(l.created_at).slice(0, 10) : undefined,
             unitId: l.unit_id || "",
             propertyId: l.property_id || "",
             property: l.properties?.title || propMap.get(l.property_id) || "Property",
@@ -643,6 +645,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
               ? monthlyFromTotal(Number(l.rental_amount), leaseTermMonths(l.commencement_date, l.expiry_date, l.lease_period_months))
               : 0,
             securityDeposit: Number(l.security_deposit || 0),
+            utilityDeposit: Number(l.utility_deposit || 0),
             pdcCount: Number(l.number_of_pdc) || defaultPdcCount(l.lease_period_months, l.payment_frequency),
             paymentFrequency: (l.payment_frequency?.toLowerCase() as LeasePaymentFrequency) || "monthly",
             gracePeriodDays: Number(l.grace_period_days || 7),

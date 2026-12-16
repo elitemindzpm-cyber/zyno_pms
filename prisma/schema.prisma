@@ -281,6 +281,7 @@ model customers {
   permanent_address         String?   @db.Text
   local_address             String?   @db.Text
   po_box                    String?   @db.VarChar(50)
+  full_name_ar              String?   @db.Text
   emergency_contact_name    String?   @db.Text
   emergency_contact_phone   String?   @db.Text
   employer_name             String?   @db.Text
@@ -1913,7 +1914,8 @@ model leases {
   payment_frequency                                                 String?              @default("Monthly") @db.Text
   security_deposit                                                  Decimal?             @default(0.0000) @db.Decimal(18, 4)
   security_deposit_status                                           String?              @default("Pending") @db.Text
-  grace_period_days                                                 Int?                 @default(5)
+  utility_deposit                                                   Decimal?             @default(0.0000) @db.Decimal(18, 4)
+  grace_period_days                                                Int?                 @default(5)
   late_penalty_percentage                                           Decimal?             @default(0.0000) @db.Decimal(18, 4)
   late_penalty_fixed                                                Decimal?             @default(0.0000) @db.Decimal(18, 4)
   renewal_terms                                                     String?              @db.Text
@@ -2933,6 +2935,11 @@ model properties {
   ownership_type              String?                       @db.Text
   area_zone                   String?                       @db.Text
   street_building_name        String?                       @db.Text
+  landlord_name               String?                       @db.VarChar(255)
+  landlord_name_ar            String?                       @db.VarChar(255)
+  landlord_po_box             String?                       @db.VarChar(50)
+  area_zone_ar                String?                       @db.Text
+  street_building_name_ar     String?                       @db.Text
   plot_building_no            String?                       @db.Text
   title_deed_no               String?                       @db.Text
   municipality_ref_no         String?                       @db.Text

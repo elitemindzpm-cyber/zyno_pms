@@ -13,6 +13,7 @@ import { kvStore } from "@/lib/kv-store";
  * All pages have comfortable font sizing & line heights so each page is naturally balanced without large empty gaps.
  */
 
+import { LEASE_WORDING_FIELDS } from './lease-wording';
 import {
   AL_AMEEN_PAGE1_HEADER_BASE64,
   AL_AMEEN_PAGE2_PLUS_HEADER_BASE64,
@@ -144,6 +145,12 @@ export interface LeaseContractData {
   tenantSignatureDate?: string;
   tenantSignatureDateAr?: string;
 }
+
+// Standard wording defaults (the org can override them in Document Branding; see lease-wording.ts).
+const WORDING_DEFAULTS: Record<string, string> = Object.fromEntries(
+  LEASE_WORDING_FIELDS.flatMap((f) => [[f.key, f.value], [f.keyAr, f.valueAr]]),
+);
+function wording(key: string): string { return WORDING_DEFAULTS[key] ?? ""; }
 
 // Landlord / Tenant responsibility wording in Arabic, so the Arabic column follows the English choice.
 function responsibilityAr(v: string): string {
@@ -369,12 +376,17 @@ function cleanUnitCode(rawUnit: string): string {
 function calculateMonthSpan(startDateStr: string, endDateStr: string): number {
   if (!startDateStr || !endDateStr) return 12;
   // Only the date part: a full timestamp (2027-10-31T00:00:00.000Z) made the end day unreadable and dropped a month.
-  const [sy, sm] = startDateStr.slice(0, 10).split('-').map(Number);
+  const [sy, sm, sd] = startDateStr.slice(0, 10).split('-').map(Number);
   const [ey, em, ed] = endDateStr.slice(0, 10).split('-').map(Number);
   if (!sy || !sm || !ey || !em) return 12;
-  let months = (ey - sy) * 12 + (em - sm);
-  // If the end day covers (nearly) the whole final month, count it
-  if (ed >= 27) months += 1;
+  // The end date is inclusive, so measure to the day after it: 01/11/2026 - 31/10/2027 is exactly 12 months and
+  // 15/11/2026 - 14/11/2027 is 12 too (the old "end day >= 27" rule got every mid-month lease wrong).
+  const next = new Date(Date.UTC(ey, em - 1, (ed || 1) + 1));
+  const ny = next.getUTCFullYear(), nm = next.getUTCMonth() + 1, nd = next.getUTCDate();
+  let months = (ny - sy) * 12 + (nm - sm);
+  const dayGap = nd - (sd || 1);
+  if (dayGap >= 15) months += 1;
+  else if (dayGap <= -15) months -= 1;
   return Math.max(1, months);
 }
 
@@ -465,6 +477,16 @@ function titleCaseName(name: string): string {
   return String(name || "—").trim().toLowerCase().replace(/(^|\s)(\S)/g, (_m, a, b) => a + b.toUpperCase()).replace(/^(Mr|Ms|Mrs|Dr|Eng)\.?\s/, (m0, t) => `${t}. `);
 }
 
+/** "Street 840" → { name: "", number: "840" }; "Al Wakra Street 840" → { name: "Al Wakra", number: "840" }; "Salwa Road" → { name: "Salwa Road", number: "" } */
+export function splitStreetValue(value: unknown): { name: string; number: string } {
+  const s = String(value ?? "").trim();
+  if (!s) return { name: "", number: "" };
+  const m = s.match(/^(.*?)[\s,\-]*(?:no\.?|number|#)?\s*(\d+[A-Za-z]?)\s*$/i);
+  const clean = (t: string) => t.replace(/\b(street|st\.?)\s*$/i, "").replace(/^\s*(street|st\.?)\s+/i, "").replace(/[\s,\-]+$/, "").trim();
+  if (m) return { name: clean(m[1]), number: m[2] };
+  return { name: clean(s) || s, number: "" };
+}
+
 /**
  * Builds full dynamic contract data matching the specific tenant and property
  */
@@ -520,9 +542,12 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   const waterMeter = raw.waterNumber || raw.water_meter_no || raw.kahramaa_water_no || raw.waterMeter || "—";
   const zone = raw.zoneEn || raw.area_zone || raw.zone || propName;
   const zoneAr = raw.zoneAr || raw.area_zone_ar || zone;
-  const streetName = raw.streetNameEn || raw.street_name || raw.streetName || "";
+  // The property master keeps one "Street / Building Name" value (e.g. "Street 840" or "Al Wakra Street 840").
+  // Split it into the street name and the street number so the contract does not print "Street Street 840".
+  const splitStreet = splitStreetValue(raw.streetNumber || raw.street_building_name || raw.street_no || "");
+  const streetName = raw.streetNameEn || raw.street_name || raw.streetName || splitStreet.name;
   const streetNameAr = raw.streetNameAr || raw.street_name_ar || streetName;
-  const street = raw.streetNumber || raw.street_building_name || raw.street_no || "—";
+  const street = splitStreet.number || "—";
   const building = raw.buildingNumber || raw.building_no || raw.plot_building_no || raw.block_tower || "—";
 
   const depositRatio = rent > 0 && deposit > 0 ? deposit / rent : 0;
@@ -583,9 +608,11 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     contractDate: formatEnglishDate(contractDateSrc),
     contractDateAr: formatArabicDate(contractDateSrc),
 
+    // Landlord: the organisation's Document Branding settings (passed in by the caller). The old Al Ameen
+    // values stay only as a last resort when nothing is configured.
     landlordNameEn: raw.landlordNameEn || "M/s. AL AMEEN REAL ESTATE",
     landlordNameAr: raw.landlordNameAr || "السادة/ الأمين للعقارات",
-    landlordPoBox: raw.landlordPoBox || "5213",
+    landlordPoBox: String(raw.landlordPoBox ?? "").trim(),
     landlordAddressEn: raw.landlordAddressEn || "Doha, Qatar",
     landlordAddressAr: raw.landlordAddressAr || "الدوحة- قطر",
     landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Real Estate").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()),
@@ -599,12 +626,13 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     tenantNameAr: raw.tenantNameAr || `السيد/ ${toArabicTenantName(tenantName)}`,
     tenantQid: qid,
     tenantPoBox: raw.tenantPoBox || "—",
-    tenantAddressEn: raw.tenantAddressEn || "Doha – Qatar",
-    tenantAddressAr: raw.tenantAddressAr || "الدوحة - قطر",
+    // No invented address: print only what the customer record holds.
+    tenantAddressEn: raw.tenantAddressEn || "",
+    tenantAddressAr: raw.tenantAddressAr || raw.tenantAddressEn || "",
     tenantMobile: mobile,
     tenantEmail: raw.tenantEmail || "—",
-    occupancyConditionEn: raw.occupancyConditionEn || "Occupant must be one family only",
-    occupancyConditionAr: raw.occupancyConditionAr || "يجب ان يكون الساكن عائلة واحدة فقط",
+    occupancyConditionEn: raw.occupancyConditionEn || wording("occupancyConditionEn"),
+    occupancyConditionAr: raw.occupancyConditionAr || wording("occupancyConditionAr"),
 
     bedroomCount: bedrooms,
     bedroomCountAr: bedroomsNum !== null ? String(bedroomsNum) : "—",
@@ -655,23 +683,23 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
 
     renewalNoticePeriodDays: noticeDays,
     renewalNoticePeriodDaysAr: raw.renewalNoticePeriodDaysAr || String(noticeDays),
-    inventoryReferenceEn: raw.inventoryReferenceEn || "inventory list",
-    inventoryReferenceAr: raw.inventoryReferenceAr || "قائمة الجرد",
+    inventoryReferenceEn: raw.inventoryReferenceEn || wording("inventoryReferenceEn"),
+    inventoryReferenceAr: raw.inventoryReferenceAr || wording("inventoryReferenceAr"),
     rentPaymentGracePeriodDays: graceDays,
     rentPaymentGracePeriodDaysAr: raw.rentPaymentGracePeriodDaysAr || countWordsAr(graceDays),
     rentPaymentGracePeriodDaysEn: raw.rentPaymentGracePeriodDaysEn || countWordsEn(graceDays),
-    landlordTerminationNoticePeriodEn: raw.landlordTerminationNoticePeriodEn || "two weeks",
-    landlordTerminationNoticePeriodAr: raw.landlordTerminationNoticePeriodAr || "أسبوعين",
-    governingLawEn: raw.governingLawEn || "QATAR, LAW NO.4 for the year 2008 amendments concerning of premises and building",
-    governingLawAr: raw.governingLawAr || "القوانين القطرية رقم 4 ،لسنة 2008 التعديلات المتعلقة بعين المؤجرة والمباني",
-    jurisdictionEn: raw.jurisdictionEn || "Civil Court in the STATE OF QATAR",
-    jurisdictionAr: raw.jurisdictionAr || "المحكمة المدنية بدولة قطر",
-    earlyVacationNoticePeriodEn: raw.earlyVacationNoticePeriodEn || "one-month",
-    earlyVacationNoticePeriodAr: raw.earlyVacationNoticePeriodAr || "شهر واحد",
-    earlyVacationCompensationEn: raw.earlyVacationCompensationEn || "one month",
-    earlyVacationCompensationAr: raw.earlyVacationCompensationAr || "شهر واحد",
-    petPolicyEn: raw.petPolicyEn || "Pets are not allowed inside the premises.",
-    petPolicyAr: raw.petPolicyAr || "الحيوانات الأليفة غير مسموح بها داخل المبنى.",
+    landlordTerminationNoticePeriodEn: raw.landlordTerminationNoticePeriodEn || wording("landlordTerminationNoticePeriodEn"),
+    landlordTerminationNoticePeriodAr: raw.landlordTerminationNoticePeriodAr || wording("landlordTerminationNoticePeriodAr"),
+    governingLawEn: raw.governingLawEn || wording("governingLawEn"),
+    governingLawAr: raw.governingLawAr || wording("governingLawAr"),
+    jurisdictionEn: raw.jurisdictionEn || wording("jurisdictionEn"),
+    jurisdictionAr: raw.jurisdictionAr || wording("jurisdictionAr"),
+    earlyVacationNoticePeriodEn: raw.earlyVacationNoticePeriodEn || wording("earlyVacationNoticePeriodEn"),
+    earlyVacationNoticePeriodAr: raw.earlyVacationNoticePeriodAr || wording("earlyVacationNoticePeriodAr"),
+    earlyVacationCompensationEn: raw.earlyVacationCompensationEn || wording("earlyVacationCompensationEn"),
+    earlyVacationCompensationAr: raw.earlyVacationCompensationAr || wording("earlyVacationCompensationAr"),
+    petPolicyEn: raw.petPolicyEn || wording("petPolicyEn"),
+    petPolicyAr: raw.petPolicyAr || wording("petPolicyAr"),
 
     hasRentFree,
     rentFreeDays,
@@ -1039,14 +1067,14 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
             <td class="col-en">
               <div>Contract is made on ${longDateEnHtml(d.contractDate || "")}</div>
               <div>This contract has been made between :</div>
-              <div><strong>${d.landlordNameEn}</strong>, P.O.Box: ${d.landlordPoBox}, ${d.landlordAddressEn} (herein after called LANDLORD) and</div>
+              <div><strong>${d.landlordNameEn}</strong>, ${d.landlordPoBox ? `P.O.Box: ${d.landlordPoBox}, ` : ""}${d.landlordAddressEn} (herein after called LANDLORD) and</div>
               <div><strong>${upperNameKeepTitle(d.tenantNameEn || "")}</strong>, ID No: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? `, P.O. Box: ${d.tenantPoBox}, Doha –Qatar` : ""}, Mob : ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? `, Email : ${d.tenantEmail}` : ""}.<br/>(herein after called TENANT).</div>
               <div class="note-text"><strong>(Note: - ${d.occupancyConditionEn})</strong></div>
             </td>
             <td class="col-ar">
               <div>ابرمت هذا العقد بتاريخ ${longDateAr(d.contractDate || "")} م</div>
               <div>تم ابرام هذا العقد بين كلا من:</div>
-              <div><strong>${d.landlordNameAr}</strong> ص .ب رقم: ${d.landlordPoBox} ${d.landlordAddressAr} (ويشار اليها فيما يلي بعبارة المؤجر) و</div>
+              <div><strong>${d.landlordNameAr}</strong> ${d.landlordPoBox ? `ص .ب رقم: ${d.landlordPoBox} ` : ""}${d.landlordAddressAr} (ويشار اليها فيما يلي بعبارة المؤجر) و</div>
               <div><strong>${d.tenantNameAr}</strong> بطاقة الشخصية رقم: ${d.tenantQid}${d.tenantPoBox && d.tenantPoBox !== "—" ? ` ، ص.ب رقم ${d.tenantPoBox} الدوحة - قطر` : ""} ، رقم الجوال ${d.tenantMobile}${d.tenantEmail && d.tenantEmail !== "—" ? ` ، البريد الإلكتروني ${d.tenantEmail}` : ""} (ويشار اليها فيما يلي بعبارة المستأجر)</div>
               <div class="note-text"><strong>(ملاحظة : ${d.occupancyConditionAr})</strong></div>
             </td>
@@ -1365,9 +1393,9 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
               <div style="font-weight: 700; font-size: 10pt;">NAME OF LANDLORD</div>
               <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left; font-weight: 700;">(اسم المؤجر)</div>
               <div style="margin-top: 4px;">${d.landlordSignNameEn}</div>
-              <div>P.O.Box: ${d.landlordPoBox}, ${(d.landlordAddressEn || "").replace(/,\s*/g, "-")}</div>
+              <div>${d.landlordPoBox ? `P.O.Box: ${d.landlordPoBox}, ` : ""}${(d.landlordAddressEn || "").replace(/,\s*/g, "-")}</div>
               <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left;">${d.landlordSignNameAr}</div>
-              <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left;">ص .ب رقم: ${d.landlordPoBox} ، ${d.landlordAddressAr}</div>
+              <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left;">${d.landlordPoBox ? `ص .ب رقم: ${d.landlordPoBox} ، ` : ""}${d.landlordAddressAr}</div>
             </td>
             <td style="width: 50%; padding-left: 10px; text-align: right;">
               <div style="font-weight: 700; font-size: 10pt;">NAME OF TENANT</div>

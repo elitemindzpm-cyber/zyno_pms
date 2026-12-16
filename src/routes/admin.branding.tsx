@@ -55,6 +55,7 @@ import {
   type DocumentBranding,
   type SubmoduleDocBranding,
 } from "@/lib/document-branding";
+import { LEASE_WORDING_FIELDS } from "@/lib/lease-wording";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/branding")({
@@ -1110,6 +1111,16 @@ function DocumentBrandingPage() {
                     />
                   </div>
 
+                  <div>
+                    <Label className="text-xs">P.O. Box (printed on the lease contract)</Label>
+                    <Input
+                      value={branding.poBox || ""}
+                      onChange={(e) => setBranding({ ...branding, poBox: e.target.value })}
+                      placeholder="5213"
+                      className="h-8 text-xs mt-1"
+                    />
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label className="text-xs">Phone Number</Label>
@@ -1140,6 +1151,37 @@ function DocumentBrandingPage() {
                       className="h-8 text-xs mt-1"
                     />
                   </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Lease Contract Standard Wording</CardTitle>
+                  <CardDescription className="text-xs">
+                    These phrases are printed in every lease contract. Leave a box empty to use the standard wording shown in it.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {LEASE_WORDING_FIELDS.map((f) => (
+                    <div key={f.key} className="space-y-1">
+                      <Label className="text-xs font-semibold">{f.label}</Label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input
+                          value={branding.leaseWording?.[f.key] ?? ""}
+                          onChange={(e) => setBranding({ ...branding, leaseWording: { ...(branding.leaseWording || {}), [f.key]: e.target.value } })}
+                          placeholder={f.value}
+                          className="h-8 text-xs"
+                        />
+                        <Input
+                          dir="rtl"
+                          value={branding.leaseWording?.[f.keyAr] ?? ""}
+                          onChange={(e) => setBranding({ ...branding, leaseWording: { ...(branding.leaseWording || {}), [f.keyAr]: e.target.value } })}
+                          placeholder={f.valueAr}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </CardContent>
               </Card>
             </div>

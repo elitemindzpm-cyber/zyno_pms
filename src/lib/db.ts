@@ -447,6 +447,12 @@ export type Property = {
   ownership_type?: string;
   area_zone?: string;
   street_building_name?: string;
+  /** Arabic wording of the zone / street, and the owner's details, printed on the lease contract. */
+  area_zone_ar?: string;
+  street_building_name_ar?: string;
+  landlord_name?: string;
+  landlord_name_ar?: string;
+  landlord_po_box?: string;
   plot_building_no?: string;
   title_deed_no?: string;
   municipality_ref_no?: string;
@@ -746,6 +752,11 @@ const PROPERTIES_WRITE_KEYS = new Set([
   'ownership_type',
   'area_zone',
   'street_building_name',
+  'area_zone_ar',
+  'street_building_name_ar',
+  'landlord_name',
+  'landlord_name_ar',
+  'landlord_po_box',
   'plot_building_no',
   'title_deed_no',
   'municipality_ref_no',

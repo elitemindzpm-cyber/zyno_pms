@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { LEASE_WORDING_FIELDS } from "@/lib/lease-wording";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -201,6 +202,8 @@ type Customer = {
   localAddress?: string;
   /** P.O. Box, printed on the lease contract. */
   poBox?: string;
+  /** Name in Arabic, printed on the Arabic side of the lease contract. */
+  nameAr?: string;
   status: CustomerStatus;
 
   // Uploaded document attachments
@@ -272,6 +275,8 @@ type Lease = {
   endDate: string;
   monthlyRent: number;
   securityDeposit: number;
+  /** Electricity / water deposit, printed in clause 4 of the lease contract. */
+  utilityDeposit?: number;
   pdcCount: number;
   paymentFrequency: "monthly" | "quarterly" | "half_yearly" | "yearly" | "semi-annual" | "annual";
   gracePeriodDays: number;
@@ -1522,6 +1527,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             nationality: (c.nationality || "") === "—" || (c.nationality || "") === "-" ? "" : (c.nationality || ""),
             customerStatus: c.customer_status || "Active",
             poBox: c.po_box || "",
+            nameAr: c.full_name_ar || "",
             currentAddress: c.current_address || c.local_address || "",
             localAddress: c.local_address || c.current_address || "",
             status: "active" as any, _source: "db",
@@ -2398,10 +2404,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   const [editTermsOpen, setEditTermsOpen] = useState(false);
   const [selectedLeaseForTerms, setSelectedLeaseForTerms] = useState<string | null>(null);
   const [printAddlTerms, setPrintAddlTerms] = useState(false);
+  // Lease contract details shown for checking / correcting before the printout is generated.
+  const [contractReview, setContractReview] = useState<{ raw: any; draft: Record<string, string>; initial: Record<string, string>; ids: { leaseId?: string; customerId?: string; unitId?: string; propertyId?: string } } | null>(null);
   const [agreementTermsForm, setAgreementTermsForm] = useState({
     monthlyRent: 0,
     annualRent: 0,
     securityDeposit: 0,
+    utilityDeposit: 0,
     startDate: "",
     endDate: "",
     freePeriodDays: 0,
@@ -3112,6 +3121,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     permanentAddress: "",
     localAddress: "",
     poBox: "",
+    nameAr: "",
 
     // Document file attachments
     qidFile: "",
@@ -3801,6 +3811,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       trade_licence_no: customerForm.tradeLicenceNo || null,
       computer_card_no: customerForm.computerCardNo || null,
       po_box: customerForm.poBox?.trim() || null,
+      // Only sent when filled in, so saving still works before the full_name_ar column exists.
+      ...(customerForm.nameAr?.trim() ? { full_name_ar: customerForm.nameAr.trim() } : {}),
       current_address: customerForm.currentAddress || customerForm.localAddress || null,
       local_address: customerForm.currentAddress || customerForm.localAddress || null,
     };
@@ -4016,6 +4028,21 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setUploadDocOpen(false);
   }
 
+  // A lease's `id` on screen is its lease number (e.g. SLT-MN31-201-R2); the database key is a different uuid
+  // (kept as `reservationId`). Anything written to the leases table has to use that key.
+  async function resolveLeaseDbId(lease: Lease | undefined | null): Promise<string | null> {
+    if (!lease) return null;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const direct = String((lease as any).reservationId || "");
+    if (uuidRe.test(direct)) return direct;
+    const ref = String(lease.id || "");
+    if (!ref) return null;
+    const { data: row } = await (uuidRe.test(ref)
+      ? db.from("leases").select("id").eq("id", ref).maybeSingle()
+      : db.from("leases").select("id").eq("lease_number", ref).maybeSingle());
+    return row?.id ? String(row.id) : null;
+  }
+
   async function submitAgreementTerms() {
     if (!selectedLeaseForTerms) return;
     const targetId = selectedLeaseForTerms;
@@ -4025,7 +4052,59 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       ...agreementTermsForm,
       monthlyRent: Number(agreementTermsForm.monthlyRent) || 0,
       securityDeposit: Number(agreementTermsForm.securityDeposit) || 0,
+      utilityDeposit: Number(agreementTermsForm.utilityDeposit) || 0,
     };
+
+    // Save to the database first, and only report success if a lease row was actually updated.
+    const months = leaseTermMonths(patch.startDate || termsLease?.startDate, patch.endDate || termsLease?.endDate);
+    const leaseDbUpdate: Record<string, any> = {
+      // The rent is for the whole term: monthly x months in the lease (6 for a 6-month lease, not always 12).
+      rental_amount: patch.monthlyRent * months,
+      lease_period_months: months,
+      security_deposit: patch.securityDeposit,
+      commencement_date: patch.startDate || undefined,
+      expiry_date: patch.endDate || undefined,
+      payment_frequency: patch.paymentFrequency,
+      number_of_pdc: patch.pdcCount,
+      grace_period_days: patch.gracePeriodDays,
+      maintenance_responsibility: patch.maintenanceResponsibility,
+      utility_responsibility: patch.utilityResponsibility,
+      parking_details: patch.parkingDetails,
+      special_conditions: patch.specialConditions,
+      notice_period_days: patch.noticePeriodDays,
+    };
+    // A penalty of 0% is a real value; only skip it when the text is not a number.
+    const penaltyPct = parseFloat(patch.penalties);
+    if (Number.isFinite(penaltyPct)) leaseDbUpdate.late_penalty_percentage = penaltyPct;
+    // Sent only when set (or when the lease already had one, so it can be cleared).
+    if (patch.utilityDeposit > 0 || Number((termsLease as any)?.utilityDeposit) > 0) leaseDbUpdate.utility_deposit = patch.utilityDeposit;
+    // The rent-free days were never saved. Written only when changed, since billing and the contract read them.
+    const freeDays = Number(patch.freePeriodDays) || 0;
+    if (freeDays !== (Number((termsLease as any)?.rentFreeDays) || 0)) {
+      leaseDbUpdate.has_rent_free = freeDays > 0;
+      leaseDbUpdate.rent_free_period_days = freeDays;
+    }
+    Object.keys(leaseDbUpdate).forEach(k => leaseDbUpdate[k] === undefined && delete leaseDbUpdate[k]);
+
+    try {
+      const dbId = await resolveLeaseDbId(termsLease);
+      if (!dbId) {
+        toast.error("This lease is not saved in the database yet, so the changes could not be stored.");
+        return;
+      }
+      const { data: updated, error } = await db.from("leases").update(leaseDbUpdate).eq("id", dbId).select("id");
+      if (error) {
+        toast.error(`Could not save the lease terms: ${error.message}`);
+        return;
+      }
+      if (!updated || updated.length === 0) {
+        toast.error("No lease record was updated, so the changes were not saved.");
+        return;
+      }
+    } catch (err: any) {
+      toast.error(`Could not save the lease terms: ${err?.message || err}`);
+      return;
+    }
 
     setLeases((items) =>
       items.map((item) =>
@@ -4033,44 +4112,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           ? {
             ...item,
             ...patch,
+            ...(freeDays !== (Number((termsLease as any)?.rentFreeDays) || 0) ? { hasRentFree: freeDays > 0, rentFreeDays: freeDays } : {}),
           }
           : item
       )
     );
-
-    // Persist changes to DB Database
-    try {
-      const leaseDbUpdate: Record<string, any> = {
-        // The rent is for the whole term: monthly x months in the lease (6 for a 6-month lease, not always 12).
-        rental_amount: patch.monthlyRent * leaseTermMonths(patch.startDate || termsLease?.startDate, patch.endDate || termsLease?.endDate),
-        lease_period_months: leaseTermMonths(patch.startDate || termsLease?.startDate, patch.endDate || termsLease?.endDate),
-        security_deposit: patch.securityDeposit,
-        commencement_date: patch.startDate || undefined,
-        expiry_date: patch.endDate || undefined,
-        payment_frequency: patch.paymentFrequency,
-        number_of_pdc: patch.pdcCount,
-        grace_period_days: patch.gracePeriodDays,
-        late_penalty_percentage: parseFloat(patch.penalties) || 5,
-        maintenance_responsibility: patch.maintenanceResponsibility,
-        utility_responsibility: patch.utilityResponsibility,
-        parking_details: patch.parkingDetails,
-        special_conditions: patch.specialConditions,
-        notice_period_days: patch.noticePeriodDays,
-      };
-
-      // Filter out undefined keys
-      Object.keys(leaseDbUpdate).forEach(k => leaseDbUpdate[k] === undefined && delete leaseDbUpdate[k]);
-
-      // If UUID, update database
-      if (targetId && !targetId.startsWith("l")) {
-        await db
-          .from("leases")
-          .update(leaseDbUpdate)
-          .eq("id", targetId);
-      }
-    } catch (err: any) {
-      console.warn("[submitAgreementTerms] DB update warning:", err?.message || err);
-    }
 
     toast.success("Lease financials, period, and agreement terms updated successfully!");
 
@@ -4117,8 +4163,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       setLeases(prev => prev.map(l => l.id === targetLease.id ? { ...l, status: "active" as LeaseStatus } : l));
       setUnits(prev => prev.map(u => (u.unit === targetLease.unit || (u as any).unit_number === targetLease.unit) ? { ...u, status: "Occupied" } : u));
       try {
-        void db.from("leases").update({ lease_status: "active" }).eq("id", targetLease.id).then(({ error }: any) => {
-          if (error) toast.error(`Lease approval was not saved: ${error.message}`);
+        void resolveLeaseDbId(targetLease).then((dbId) => {
+          if (!dbId) { toast.error("Lease approval was not saved: the lease was not found in the database."); return; }
+          return db.from("leases").update({ lease_status: "active" }).eq("id", dbId).then(({ error }: any) => {
+            if (error) toast.error(`Lease approval was not saved: ${error.message}`);
+          });
         });
         void db.from("units").update({ status: "Occupied" }).eq("unit_number", targetLease.unit).then(({ error }: any) => {
           if (error) toast.error(`Unit status was not saved: ${error.message}`);
@@ -5068,7 +5117,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     let includeAdditionalTerms = false;
     try { includeAdditionalTerms = kvStore.getItem(`lease_print_addl_terms:${lease.id}`) === "1"; } catch { /* default off */ }
     try {
-      const customer = (customers || []).find((c) => c.id === lease.customerId || (c.name && lease.tenantName && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim()));
+      // Match by the lease's customer id. Fall back to the name only when the lease has no customer id, and only
+      // if exactly one customer has that name (two tenants can share a name).
+      let customer = lease.customerId ? (customers || []).find((c) => c.id === lease.customerId) : undefined;
+      if (!customer && !lease.customerId && lease.tenantName) {
+        const same = (customers || []).filter((c) => c.name && c.name.toLowerCase().trim() === lease.tenantName.toLowerCase().trim());
+        if (same.length === 1) customer = same[0];
+      }
 
       // The unit and property master records, read from the database for THIS lease's unit (a name like "Flat02"
       // exists in every property). The in-memory unit list does not carry bedrooms, furnishing, meters or the
@@ -5092,19 +5147,43 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       }
 
       // Loaded on demand so the lease contract and its letterhead image stay out of the leasing page bundle.
-      const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
-      printBilingualLeaseContract({
+      const { buildContractData, splitStreetValue } = await import("@/lib/qatar-lease-contract");
+      // Landlord = the organisation, from Admin > Document Branding (not hardcoded).
+      const { getDocumentBranding } = await import("@/lib/document-branding");
+      const brand = getDocumentBranding();
+      const landlordEn = (brand.legalEntityName || brand.companyName || "").trim();
+      const landlordAr = (brand.legalEntityNameAr || brand.companyNameAr || "").trim();
+      // The property's own owner (Property master) wins over the organisation's details.
+      const ownerEn = String(propObj?.landlord_name || "").trim() || landlordEn;
+      const ownerAr = String(propObj?.landlord_name_ar || "").trim() || landlordAr;
+      const ownerPoBox = String(propObj?.landlord_po_box || "").trim() || String(brand.poBox || "").trim();
+      // Arabic street: "شارع 840" -> name "" / number from the English value; "شارع السد 12" -> name "السد".
+      const arStreet = String(propObj?.street_building_name_ar || "").trim();
+      const arStreetName = arStreet ? splitStreetValue(arStreet.replace(/^شارع\s*/, "").replace(/\s*شارع$/, "")).name : "";
+      // Standard wording overrides from Document Branding (empty boxes keep the standard text).
+      const wordingOverrides = Object.fromEntries(Object.entries(brand.leaseWording || {}).filter(([, v]) => String(v || "").trim()));
+      const contractRaw: any = ({
         ...lease,
+        ...wordingOverrides,
+        ...(ownerEn ? { landlordNameEn: `M/s. ${ownerEn.toUpperCase()}` } : {}),
+        ...(ownerAr ? { landlordNameAr: `السادة/ ${ownerAr}` } : {}),
+        ...(ownerPoBox ? { landlordPoBox: ownerPoBox } : {}),
+        ...(brand.address ? { landlordAddressEn: brand.address } : {}),
+        ...(brand.addressAr ? { landlordAddressAr: brand.addressAr } : {}),
+        ...(brand.phone ? { landlordPhone: brand.phone } : {}),
+        ...(brand.email ? { landlordEmail: brand.email } : {}),
         contractNumber: lease.contractNumber || String(lease.id || "").toUpperCase(),
         tenantNameEn: lease.tenantName || customer?.name || "Valued Tenant",
         tenantQid: (customer as any)?.qatarId || customer?.qid || (customer as any)?.crNumber || (lease as any).tenantQid || "—",
         tenantMobile: customer?.mobile || customer?.phone || (lease as any).tenantMobile || "—",
         tenantPoBox: (customer as any)?.poBox || undefined,
+        ...((customer as any)?.nameAr ? { tenantNameAr: String((customer as any).nameAr).trim() } : {}),
         tenantEmail: (customer as any)?.email || (lease as any).email || "",
         tenantAddressEn: customer?.address || "",
         propertyAddressEn: lease.property,
         zoneEn: propObj?.area_zone || (lease as any).zone || lease.property,
-        zoneAr: (lease as any).zoneAr || propObj?.area_zone || lease.property,
+        zoneAr: propObj?.area_zone_ar || (lease as any).zoneAr || propObj?.area_zone || lease.property,
+        ...(arStreetName ? { streetNameAr: arStreetName } : {}),
         streetNumber: propObj?.street_building_name || (lease as any).streetNumber || undefined,
         // Building: the property's plot/building number, else the unit's own Block / Tower.
         buildingNumber: propObj?.plot_building_no || propObj?.building_no || unitObj?.block_tower || unitObj?.building_no || (lease as any).buildingNumber || undefined,
@@ -5112,6 +5191,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         monthlyRent: Number(lease.monthlyRent) || 0,
         // Exactly what was agreed on the lease. No fallback to a month's rent.
         securityDepositAmount: Number(lease.securityDeposit) || 0,
+        electricityWaterDeposit: Number((lease as any).utilityDeposit) || 0,
         // Dates — use raw ISO strings so buildContractData can calculate month span
         startDate: lease.startDate,
         endDate: lease.endDate,
@@ -5150,7 +5230,195 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           return { depositReceivedAmount: 0, depositBalanceDue: 0, depositAlreadyReceived: false };
         })(),
         showAdditionalTerms: includeAdditionalTerms,
+        // Date the contract is made, and the signing dates once the signatures workflow has recorded them.
+        contractDate: (lease as any).createdAt || lease.startDate,
+        ...((lease as any).tenantSignedAt ? { tenantSignatureDate: (lease as any).tenantSignedAt, tenantSignatureDateAr: (lease as any).tenantSignedAt } : {}),
+        ...((lease as any).landlordSignedAt ? { landlordSignatureDate: (lease as any).landlordSignedAt, landlordSignatureDateAr: (lease as any).landlordSignedAt } : {}),
       });
+
+      // Show everything the contract will print so it can be checked and corrected before it is generated.
+      const d: any = buildContractData(contractRaw);
+      const txt = (v: unknown) => (v == null || v === "—" ? "" : String(v));
+      const draft: Record<string, string> = {
+        contractNumber: txt(d.contractNumber),
+        contractDate: txt(contractRaw.contractDate).slice(0, 10),
+        landlordNameEn: txt(d.landlordNameEn), landlordNameAr: txt(d.landlordNameAr), landlordPoBox: txt(d.landlordPoBox),
+        landlordAddressEn: txt(d.landlordAddressEn), landlordAddressAr: txt(d.landlordAddressAr),
+        tenantName: txt(d.tenantNameEn), tenantNameAr: txt(d.tenantNameAr), tenantQid: txt(d.tenantQid), tenantMobile: txt(d.tenantMobile),
+        tenantEmail: txt(d.tenantEmail), tenantPoBox: txt(d.tenantPoBox), tenantAddressEn: txt(d.tenantAddressEn), tenantAddressAr: txt(d.tenantAddressAr),
+        unit: txt(d.propertyUnitNumber), bedrooms: txt(contractRaw.bedroomCount), furnishing: txt(d.furnishingStatusEn),
+        electricityNumber: txt(d.electricityNumber), waterNumber: txt(d.waterNumber),
+        zoneEn: txt(d.zoneEn), zoneAr: txt(d.zoneAr), streetNameEn: txt(d.streetNameEn), streetNameAr: txt(d.streetNameAr),
+        streetNumber: txt(d.streetNumber), buildingNumber: txt(d.buildingNumber),
+        monthlyRent: txt(d.monthlyRent), securityDeposit: txt(d.securityDepositAmount), utilityDeposit: txt(d.electricityWaterDeposit),
+        pdcCount: String((Number(d.postDatedChequeCount) || 0) + 1),
+        gracePeriodDays: txt(d.rentPaymentGracePeriodDays), noticePeriodDays: txt(d.renewalNoticePeriodDays),
+        startDate: txt(contractRaw.startDate).slice(0, 10), endDate: txt(contractRaw.endDate).slice(0, 10),
+      };
+      for (const f of LEASE_WORDING_FIELDS) { draft[f.key] = txt(d[f.key]); draft[f.keyAr] = txt(d[f.keyAr]); }
+      setContractReview({
+        raw: contractRaw,
+        draft,
+        initial: { ...draft },
+        ids: { leaseId: (lease as any).reservationId || undefined, customerId: customer?.id, unitId: unitObj?.id, propertyId: propObj?.id },
+      });
+    } catch (error) {
+      console.error(error);
+      alert("Failed to generate lease agreement. Please try again.");
+    }
+  }
+
+  // Writes the corrected details back to the lease, customer, unit and property records (only what was changed).
+  async function saveContractReviewEdits(): Promise<boolean> {
+    if (!contractReview) return true;
+    const { draft: v, initial: i0, ids } = contractReview;
+    const changed = (k: string) => (v[k] ?? "") !== (i0[k] ?? "");
+    const num = (x: string) => Number(String(x).replace(/,/g, "")) || 0;
+    const failures: string[] = [];
+    const run = async (label: string, table: string, id: string | undefined, payload: Record<string, any>) => {
+      if (!id || Object.keys(payload).length === 0) return false;
+      const { error } = await db.from(table).update(payload).eq("id", id);
+      if (error) { failures.push(`${label}: ${error.message}`); return false; }
+      return true;
+    };
+
+    // Lease
+    const leasePatch: Record<string, any> = {};
+    if (changed("startDate") && v.startDate) leasePatch.commencement_date = v.startDate;
+    if (changed("endDate") && v.endDate) leasePatch.expiry_date = v.endDate;
+    if (changed("startDate") || changed("endDate") || changed("monthlyRent")) {
+      const months = leaseTermMonths(v.startDate, v.endDate);
+      leasePatch.lease_period_months = months;
+      leasePatch.rental_amount = num(v.monthlyRent) * months; // the rent on a lease is for its whole term
+    }
+    if (changed("securityDeposit")) leasePatch.security_deposit = num(v.securityDeposit);
+    if (changed("utilityDeposit")) leasePatch.utility_deposit = num(v.utilityDeposit);
+    if (changed("pdcCount")) leasePatch.number_of_pdc = num(v.pdcCount);
+    if (changed("gracePeriodDays")) leasePatch.grace_period_days = num(v.gracePeriodDays);
+    if (changed("noticePeriodDays")) leasePatch.notice_period_days = num(v.noticePeriodDays);
+    const leaseSaved = await run("Lease", "leases", ids.leaseId, leasePatch);
+
+    // Customer
+    const custPatch: Record<string, any> = {};
+    if (changed("tenantNameAr")) custPatch.full_name_ar = v.tenantNameAr.trim() || null;
+    if (changed("tenantQid")) custPatch.qatar_id = v.tenantQid.trim() || null;
+    if (changed("tenantMobile")) { custPatch.mobile_number = v.tenantMobile.trim() || null; custPatch.primary_mobile = custPatch.mobile_number; }
+    if (changed("tenantEmail")) { custPatch.email_address = v.tenantEmail.trim() || null; custPatch.primary_email = custPatch.email_address; }
+    if (changed("tenantPoBox")) custPatch.po_box = v.tenantPoBox.trim() || null;
+    if (changed("tenantAddressEn")) { custPatch.current_address = v.tenantAddressEn.trim() || null; custPatch.local_address = custPatch.current_address; }
+    const custSaved = await run("Customer", "customers", ids.customerId, custPatch);
+
+    // Unit
+    const unitPatch: Record<string, any> = {};
+    if (changed("bedrooms")) unitPatch.bedrooms = v.bedrooms === "" ? null : Math.round(num(v.bedrooms));
+    if (changed("furnishing")) unitPatch.furnishing = v.furnishing.trim() || null;
+    if (changed("electricityNumber")) unitPatch.electricity_meter_no = v.electricityNumber.trim() || null;
+    if (changed("waterNumber")) unitPatch.water_meter_no = v.waterNumber.trim() || null;
+    await run("Unit", "units", ids.unitId, unitPatch);
+
+    // Property (zone / street / building / owner)
+    const propPatch: Record<string, any> = {};
+    if (changed("zoneEn")) propPatch.area_zone = v.zoneEn.trim() || null;
+    if (changed("zoneAr")) propPatch.area_zone_ar = v.zoneAr.trim() || null;
+    if (changed("buildingNumber")) propPatch.plot_building_no = v.buildingNumber.trim() || null;
+    if (changed("streetNameEn") || changed("streetNumber")) {
+      const n = v.streetNameEn.trim(), no = v.streetNumber.trim();
+      propPatch.street_building_name = no ? `${n ? `${n} ` : ""}Street ${no}`.trim() : (n || null);
+    }
+    if (changed("streetNameAr") || changed("streetNumber")) {
+      const n = v.streetNameAr.trim(), no = v.streetNumber.trim();
+      propPatch.street_building_name_ar = n || no ? `شارع ${n} ${no}`.replace(/\s+/g, " ").trim() : null;
+    }
+    if (changed("landlordNameEn")) propPatch.landlord_name = v.landlordNameEn.replace(/^M\/s\.?\s*/i, "").trim() || null;
+    if (changed("landlordNameAr")) propPatch.landlord_name_ar = v.landlordNameAr.replace(/^السادة\/?\s*/, "").trim() || null;
+    if (changed("landlordPoBox")) propPatch.landlord_po_box = v.landlordPoBox.trim() || null;
+    await run("Property", "properties", ids.propertyId, propPatch);
+
+    // Standard wording is the organisation's (Document Branding), so it changes for every contract.
+    const wordingChanges: Record<string, string> = {};
+    for (const f of LEASE_WORDING_FIELDS) {
+      if (changed(f.key)) wordingChanges[f.key] = v[f.key];
+      if (changed(f.keyAr)) wordingChanges[f.keyAr] = v[f.keyAr];
+    }
+    if (Object.keys(wordingChanges).length) {
+      try {
+        const { getDocumentBranding, saveDocumentBranding } = await import("@/lib/document-branding");
+        saveDocumentBranding({ leaseWording: { ...(getDocumentBranding().leaseWording || {}), ...wordingChanges } });
+      } catch (e: any) { failures.push(`Standard wording: ${e?.message || e}`); }
+    }
+
+    if (failures.length) {
+      toast.error(`Some changes could not be saved: ${failures.join("; ")}`);
+      return false;
+    }
+
+    // Keep the on-screen lists in step with what was saved.
+    if (leaseSaved) {
+      setLeases((items) => items.map((l: any) => (l.reservationId === ids.leaseId ? {
+        ...l,
+        ...(changed("startDate") && v.startDate ? { startDate: v.startDate } : {}),
+        ...(changed("endDate") && v.endDate ? { endDate: v.endDate } : {}),
+        ...(changed("monthlyRent") ? { monthlyRent: num(v.monthlyRent) } : {}),
+        ...(changed("securityDeposit") ? { securityDeposit: num(v.securityDeposit) } : {}),
+        ...(changed("utilityDeposit") ? { utilityDeposit: num(v.utilityDeposit) } : {}),
+        ...(changed("pdcCount") ? { pdcCount: num(v.pdcCount) } : {}),
+        ...(changed("gracePeriodDays") ? { gracePeriodDays: num(v.gracePeriodDays) } : {}),
+        ...(changed("noticePeriodDays") ? { noticePeriodDays: num(v.noticePeriodDays) } : {}),
+      } : l)));
+    }
+    if (custSaved) {
+      setCustomers((items: any[]) => items.map((c: any) => (c.id === ids.customerId ? {
+        ...c,
+        ...(changed("tenantNameAr") ? { nameAr: v.tenantNameAr } : {}),
+        ...(changed("tenantQid") ? { qatarId: v.tenantQid, qid: v.tenantQid } : {}),
+        ...(changed("tenantMobile") ? { mobile: v.tenantMobile, phone: v.tenantMobile } : {}),
+        ...(changed("tenantEmail") ? { email: v.tenantEmail } : {}),
+        ...(changed("tenantPoBox") ? { poBox: v.tenantPoBox } : {}),
+        ...(changed("tenantAddressEn") ? { address: v.tenantAddressEn, currentAddress: v.tenantAddressEn, localAddress: v.tenantAddressEn } : {}),
+      } : c)));
+    }
+    const savedAny = leaseSaved || custSaved || Object.keys(unitPatch).length + Object.keys(propPatch).length + Object.keys(wordingChanges).length > 0;
+    if (savedAny) {
+      toast.success("Changes saved to the lease, customer, unit and property records.");
+      recordAudit({
+        stage: "Contract Review",
+        owner: "Leasing Department",
+        input: `Lease ${contractReview.raw?.contractNumber || ""}: corrected details before generating the contract`,
+        approval: "Contract details verified",
+        status: "Updated",
+        output: "Corrected contract details saved to the records",
+      });
+    }
+    return true;
+  }
+
+  // Generates the printout from the lease data plus whatever was corrected in the review dialog.
+  async function printContractFromReview() {
+    if (!contractReview) return;
+    if (!(await saveContractReviewEdits())) return;
+    const { raw, draft: v } = contractReview;
+    const num = (s: string) => Number(String(s).replace(/,/g, "")) || 0;
+    const overrides: Record<string, any> = {
+      contractNumber: v.contractNumber, contractDate: v.contractDate || raw.contractDate,
+      landlordNameEn: v.landlordNameEn, landlordNameAr: v.landlordNameAr, landlordPoBox: v.landlordPoBox,
+      landlordAddressEn: v.landlordAddressEn, landlordAddressAr: v.landlordAddressAr,
+      // the lease's own tenantName / unit are read first by the generator, so they are replaced too
+      tenantName: v.tenantName, tenantNameEn: v.tenantName, tenantNameAr: v.tenantNameAr, tenantSignNameEn: undefined, tenantSignNameAr: undefined,
+      tenantQid: v.tenantQid, tenantMobile: v.tenantMobile, tenantEmail: v.tenantEmail, tenantPoBox: v.tenantPoBox,
+      tenantAddressEn: v.tenantAddressEn, tenantAddressAr: v.tenantAddressAr,
+      unit: v.unit, propertyUnitNumber: v.unit, bedroomCount: v.bedrooms === "" ? undefined : v.bedrooms, furnishingStatusEn: v.furnishing,
+      electricityNumber: v.electricityNumber, waterNumber: v.waterNumber,
+      zoneEn: v.zoneEn, zoneAr: v.zoneAr, streetNameEn: v.streetNameEn, streetNameAr: v.streetNameAr,
+      streetNumber: v.streetNumber, buildingNumber: v.buildingNumber,
+      monthlyRent: num(v.monthlyRent), securityDepositAmount: num(v.securityDeposit), electricityWaterDeposit: num(v.utilityDeposit),
+      pdcCount: num(v.pdcCount) || raw.pdcCount, rentPaymentGracePeriodDays: num(v.gracePeriodDays) || undefined, renewalNoticePeriodDays: num(v.noticePeriodDays) || undefined,
+      startDate: v.startDate || raw.startDate, endDate: v.endDate || raw.endDate, leaseStartDate: v.startDate || raw.startDate, leaseEndDate: v.endDate || raw.endDate,
+    };
+    for (const f of LEASE_WORDING_FIELDS) { overrides[f.key] = v[f.key]; overrides[f.keyAr] = v[f.keyAr]; }
+    try {
+      const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
+      printBilingualLeaseContract({ ...raw, ...overrides });
+      setContractReview(null);
     } catch (error) {
       console.error(error);
       alert("Failed to generate lease agreement. Please try again.");
@@ -7775,6 +8043,15 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         className="bg-background text-xs"
                       />
                     </Field>
+                    <Field label="Name in Arabic (for lease contract)">
+                      <Input
+                        dir="rtl"
+                        placeholder="الاسم بالعربية"
+                        value={customerForm.nameAr || ""}
+                        onChange={(event) => setCustomerForm((form) => ({ ...form, nameAr: event.target.value }))}
+                        className="bg-background text-xs"
+                      />
+                    </Field>
                     <Field label="P.O. Box">
                       <Input
                         placeholder="e.g. 3050"
@@ -8743,6 +9020,15 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     className="bg-background text-xs"
                   />
                 </Field>
+                <Field label="Name in Arabic (for lease contract)">
+                  <Input
+                    dir="rtl"
+                    placeholder="الاسم بالعربية"
+                    value={customerForm.nameAr || ""}
+                    onChange={(event) => setCustomerForm((form) => ({ ...form, nameAr: event.target.value }))}
+                    className="bg-background text-xs"
+                  />
+                </Field>
                 <Field label="P.O. Box">
                   <Input
                     placeholder="e.g. 3050"
@@ -9256,6 +9542,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     trade_licence_no: customerForm.tradeLicenceNo || null,
                     computer_card_no: customerForm.computerCardNo || null,
                     po_box: customerForm.poBox?.trim() || null,
+                    // Sent when filled in, or when the customer already had one (so it can be cleared).
+                    ...((customerForm.nameAr?.trim() || (editCustomerData as any)?.nameAr) ? { full_name_ar: customerForm.nameAr?.trim() || null } : {}),
                     current_address: customerForm.currentAddress || customerForm.localAddress || null,
                     local_address: customerForm.currentAddress || customerForm.localAddress || null,
                   };
@@ -9858,6 +10146,56 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       </Dialog>
 
       {/* ── AGREEMENT TERMS DIALOG ───────────────────────────── */}
+      <Dialog open={!!contractReview} onOpenChange={(o) => { if (!o) setContractReview(null); }}>
+        <DialogContent className="sm:max-w-4xl max-h-[92vh] overflow-hidden flex flex-col p-0 gap-0">
+          <DialogHeader className="px-6 pt-5 pb-3 border-b">
+            <DialogTitle className="text-base font-bold">Review Lease Contract Details</DialogTitle>
+            <DialogDescription className="text-xs">
+              Check every detail that will be printed and correct anything that is wrong. Changes are saved to the lease, customer, unit and property
+              records when you generate the contract. Contract No., contract date, the tenant's English name and the landlord's address are print-only.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
+            {contractReview && CONTRACT_REVIEW_SECTIONS.map((section) => (
+              <div key={section.title} className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{section.title}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {section.fields.map((f) => (
+                    <Field key={f.k} label={f.label}>
+                      <Input
+                        type={f.type || "text"}
+                        dir={f.rtl ? "rtl" : undefined}
+                        value={contractReview.draft[f.k] ?? ""}
+                        onChange={(e) => setContractReview((cur) => cur ? { ...cur, draft: { ...cur.draft, [f.k]: e.target.value } } : cur)}
+                        className="bg-background text-xs"
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {contractReview && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Standard wording (English / Arabic)</div>
+                {LEASE_WORDING_FIELDS.map((f) => (
+                  <div key={f.key} className="space-y-1">
+                    <Label className="text-[11px]">{f.label}</Label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input value={contractReview.draft[f.key] ?? ""} onChange={(e) => setContractReview((cur) => cur ? { ...cur, draft: { ...cur.draft, [f.key]: e.target.value } } : cur)} className="bg-background text-xs" />
+                      <Input dir="rtl" value={contractReview.draft[f.keyAr] ?? ""} onChange={(e) => setContractReview((cur) => cur ? { ...cur, draft: { ...cur.draft, [f.keyAr]: e.target.value } } : cur)} className="bg-background text-xs" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="px-6 py-3.5 bg-muted/40 border-t flex justify-end gap-2.5">
+            <Button variant="outline" size="sm" onClick={() => setContractReview(null)}>Cancel</Button>
+            <Button size="sm" onClick={printContractFromReview}>Save &amp; Generate Contract</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={editTermsOpen} onOpenChange={setEditTermsOpen}>
         <DialogContent className="max-w-2xl max-h-[88vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
           <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center gap-3">
@@ -9923,6 +10261,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                         monthlyRent: Math.round((annual / 12) * 100) / 100,
                       }));
                     }}
+                    className="bg-background font-mono"
+                  />
+                </Field>
+                <Field label="Electricity / Water Deposit (QAR)">
+                  <Input
+                    type="number"
+                    value={agreementTermsForm.utilityDeposit || ""}
+                    onChange={(e) => setAgreementTermsForm((f) => ({ ...f, utilityDeposit: parseFloat(e.target.value) || 0 }))}
                     className="bg-background font-mono"
                   />
                 </Field>
@@ -15991,6 +16337,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           primaryEmail: customer?.primaryEmail || customer?.email || "",
                           currentAddress: customer?.currentAddress || customer?.localAddress || "",
                           poBox: (customer as any)?.poBox || "",
+                          nameAr: (customer as any)?.nameAr || "",
                           preferredCommunication: customer?.preferredCommunication || "WhatsApp",
                           customerStatus: customer?.customerStatus || "Active",
                           approvalStatus: customer?.approvalStatus || "Approved",
@@ -16774,6 +17121,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                               monthlyRent: Number(lease.monthlyRent) || 0,
                               annualRent: (Number(lease.monthlyRent) || 0) * 12,
                               securityDeposit: Number(lease.securityDeposit) || (Number(lease.monthlyRent) || 0),
+                              utilityDeposit: Number((lease as any).utilityDeposit) || 0,
                               startDate: String(lease.startDate || "").slice(0, 10),
                               endDate: String(lease.endDate || "").slice(0, 10),
                               freePeriodDays: Number((lease as any).rentFreeDays) || 0,
@@ -19578,3 +19926,50 @@ function DataTable({ columns, rows }: { columns: string[]; rows: React.ReactNode
 }
 
 export default LeasingPage;
+/** Fields shown in the "Review Lease Contract Details" dialog (keys match the draft built in downloadLeaseAgreement). */
+const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: string; type?: string; rtl?: boolean }[] }[] = [
+  { title: "Contract", fields: [
+    { k: "contractNumber", label: "Contract No." },
+    { k: "contractDate", label: "Contract date", type: "date" },
+  ] },
+  { title: "Landlord", fields: [
+    { k: "landlordNameEn", label: "Name (English)" },
+    { k: "landlordNameAr", label: "Name (Arabic)", rtl: true },
+    { k: "landlordPoBox", label: "P.O. Box" },
+    { k: "landlordAddressEn", label: "Address (English)" },
+    { k: "landlordAddressAr", label: "Address (Arabic)", rtl: true },
+  ] },
+  { title: "Tenant", fields: [
+    { k: "tenantName", label: "Name (English)" },
+    { k: "tenantNameAr", label: "Name (Arabic)", rtl: true },
+    { k: "tenantQid", label: "ID No." },
+    { k: "tenantMobile", label: "Mobile" },
+    { k: "tenantEmail", label: "Email" },
+    { k: "tenantPoBox", label: "P.O. Box" },
+    { k: "tenantAddressEn", label: "Address (English)" },
+    { k: "tenantAddressAr", label: "Address (Arabic)", rtl: true },
+  ] },
+  { title: "Premises", fields: [
+    { k: "unit", label: "Flat / Unit No." },
+    { k: "bedrooms", label: "Bedrooms", type: "number" },
+    { k: "furnishing", label: "Furnishing (Furnished / Semi-Furnished / Unfurnished)" },
+    { k: "electricityNumber", label: "Electricity No." },
+    { k: "waterNumber", label: "Water No." },
+    { k: "zoneEn", label: "Zone (English)" },
+    { k: "zoneAr", label: "Zone (Arabic)", rtl: true },
+    { k: "streetNameEn", label: "Street name (English)" },
+    { k: "streetNameAr", label: "Street name (Arabic)", rtl: true },
+    { k: "streetNumber", label: "Street No." },
+    { k: "buildingNumber", label: "Building No." },
+  ] },
+  { title: "Term & payment", fields: [
+    { k: "startDate", label: "Start date", type: "date" },
+    { k: "endDate", label: "End date", type: "date" },
+    { k: "monthlyRent", label: "Monthly rent (QAR)", type: "number" },
+    { k: "securityDeposit", label: "Security deposit (QAR)", type: "number" },
+    { k: "utilityDeposit", label: "Electricity / water deposit (QAR)", type: "number" },
+    { k: "pdcCount", label: "Total cheques (1 current + rest postdated)", type: "number" },
+    { k: "gracePeriodDays", label: "Rent grace period (days)", type: "number" },
+    { k: "noticePeriodDays", label: "Renewal notice (days)", type: "number" },
+  ] },
+];
