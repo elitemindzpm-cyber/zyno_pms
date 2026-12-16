@@ -5102,22 +5102,17 @@ function PayableInvoiceSubModule() {
                             </SelectContent>
                           </Select>
                           {apCostCenters.length > 0 && (
-                            <Select
-                              value={line.costCenter || "none"}
-                              onValueChange={val =>
-                                setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l)))
-                              }
-                            >
-                              <SelectTrigger className="h-8 text-xs w-full mt-1">
-                                <SelectValue placeholder="Cost center / vehicle" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none" className="text-xs">No cost center</SelectItem>
-                                {apCostCenters.map(cc => (
-                                  <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <div className="mt-1">
+                              <SearchableSelect
+                                value={line.costCenter || "none"}
+                                onValueChange={val =>
+                                  setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, costCenter: !val || val === "none" ? undefined : val } : l)))
+                                }
+                                options={[{ label: "No cost center", value: "none" }, ...apCostCenters.map(cc => ({ label: cc.name, value: cc.id }))]}
+                                placeholder="Cost center / vehicle / employee..."
+                                emptyText="No matching cost center"
+                              />
+                            </div>
                           )}
                         </td>
                         <td className="py-2 px-2">
@@ -6434,22 +6429,17 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                               </SelectContent>
                             </Select>
                             {jvCostCenters.length > 0 && (
-                              <Select
-                                value={line.costCenter || "none"}
-                                onValueChange={(val) => {
-                                  setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l));
-                                }}
-                              >
-                                <SelectTrigger className="h-8 text-xs w-full mt-1">
-                                  <SelectValue placeholder="Cost center / vehicle" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="none" className="text-xs">No cost center</SelectItem>
-                                  {jvCostCenters.map(cc => (
-                                    <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              <div className="mt-1">
+                                <SearchableSelect
+                                  value={line.costCenter || "none"}
+                                  onValueChange={(val) => {
+                                    setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, costCenter: !val || val === "none" ? undefined : val } : l));
+                                  }}
+                                  options={[{ label: "No cost center", value: "none" }, ...jvCostCenters.map(cc => ({ label: cc.name, value: cc.id }))]}
+                                  placeholder="Cost center / vehicle / employee..."
+                                  emptyText="No matching cost center"
+                                />
+                              </div>
                             )}
                             {/receivable/i.test(line.account) && (
                               <div className="mt-1">
