@@ -1186,6 +1186,59 @@ const VOUCHER_SOURCE_LABEL: Record<string, string> = {
   pv: 'Payment Voucher', payment: 'Payment Voucher', 'payment voucher': 'Payment Voucher',
   jv: 'Journal Voucher', journal: 'Journal Voucher', 'journal voucher': 'Journal Voucher',
 };
+// Employee expenses: posted expense lines charged to an employee's cost center (cost center code = employee code).
+// Used by the Employee Expense Report, so the company's total spend on each employee (air tickets, residence permit
+// renewals, ...) is read from the ledger, not rebuilt in the browser.
+router.get('/employee-expenses', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view employee expenses' });
+    const from = isoDate(req.query.from);
+    const to = isoDate(req.query.to);
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT l.id AS id,
+             DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS date,
+             emp.employee_id_code AS employee_code,
+             CONCAT_WS(' ', emp.first_name, emp.last_name) AS employee_name,
+             l.account_code AS account_code,
+             COALESCE(c.account_name, l.account_name) AS account_name,
+             v.voucher_number AS reference,
+             v.voucher_type AS voucher_type,
+             COALESCE(l.description, v.description) AS description,
+             l.debit_amount AS debit,
+             l.credit_amount AS credit,
+             p.title AS property_name
+        FROM fin_voucher_lines l
+        JOIN fin_vouchers v ON v.id = l.voucher_id
+        JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id
+        JOIN employees emp ON emp.employee_id_code = cc.code
+        LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
+        LEFT JOIN properties p ON p.id = l.property_id
+       WHERE LOWER(v.status) = 'posted'
+         AND l.account_code LIKE '5%'
+         AND (${from} IS NULL OR v.voucher_date >= ${from})
+         AND (${to} IS NULL OR v.voucher_date <= ${to})
+       ORDER BY v.voucher_date DESC, l.created_at ASC
+       LIMIT 20001`;
+    const truncated = rows.length > 20000;
+    const data = (truncated ? rows.slice(0, 20000) : rows).map((r) => ({
+      id: String(r.id),
+      date: r.date,
+      employee_code: r.employee_code,
+      employee_name: String(r.employee_name || '').trim(),
+      account_code: r.account_code,
+      account_name: r.account_name || r.account_code,
+      reference: r.reference,
+      voucher_type: r.voucher_type,
+      description: r.description || '',
+      // An expense line is a debit; a credit on it (reversal / credit note) reduces the spend.
+      amount: money2((Number(r.debit) || 0) - (Number(r.credit) || 0)),
+      property_name: r.property_name || '',
+    }));
+    res.json({ data, truncated });
+  } catch (e: any) { fail(res, 'employee-expenses', e, 'Failed to load employee expenses'); }
+});
+
 router.get('/general-ledger', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
