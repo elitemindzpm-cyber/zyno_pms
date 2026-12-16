@@ -572,10 +572,33 @@ export const HrmsApi = {
     return sanitized;
   },
 
+  /**
+   * Every employee has a finance cost center (code = employee code, name = "CODE - Full Name") so expenses, payable
+   * invoices and journals can be charged to the employee. Safe to call repeatedly; never blocks the employee save.
+   */
+  async ensureEmployeeCostCenter(emp: any) {
+    try {
+      const code = String(emp?.employee_id_code || '').trim();
+      if (!code) return;
+      const fullName = [emp?.first_name, emp?.last_name].map((x: any) => String(x || '').trim()).filter(Boolean).join(' ');
+      const name = `${code} - ${fullName || code}`;
+      const { data: existing } = await db.from('fin_cost_centers').select('id, name').eq('code', code).limit(1);
+      const row = Array.isArray(existing) ? existing[0] : undefined;
+      if (!row) {
+        await db.from('fin_cost_centers').insert({ code, name });
+      } else if (fullName && row.name !== name) {
+        await db.from('fin_cost_centers').update({ name }).eq('id', row.id);
+      }
+    } catch (e) {
+      console.warn('[ensureEmployeeCostCenter]', e);
+    }
+  },
+
   async createEmployee(employeeData: any) {
     const sanitized = this.sanitizeEmployeePayload(employeeData);
     const res = await db.from('employees').insert(sanitized).select().single();
     if (!res.error && res.data) {
+      void this.ensureEmployeeCostCenter(res.data);
       saveEmployeeLeaveMeta(res.data.id, employeeData, res.data.employee_id_code || employeeData.employee_id_code);
       res.data = enrichEmployeeWithLeaveMeta(res.data);
     } else if (employeeData?.employee_id_code) {
@@ -598,6 +621,7 @@ export const HrmsApi = {
     }
     const res = await db.from('employees').update({ ...sanitized, updated_at: new Date().toISOString() }).eq('id', id).select().single();
     if (!res.error && res.data) {
+      void this.ensureEmployeeCostCenter(res.data);
       saveEmployeeLeaveMeta(res.data.id, employeeData, res.data.employee_id_code);
       res.data = enrichEmployeeWithLeaveMeta(res.data);
     }

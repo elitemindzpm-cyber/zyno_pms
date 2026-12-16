@@ -47,6 +47,7 @@ import {
   resolvePropertyUuid,
 } from "@/lib/finance/finance-reconciliation";
 import { request as apiRequest } from "@/lib/api-client";
+import { ReceiptModal as VoucherReceiptModal, type TenantReceiptDetails as VoucherReceiptDetails } from "@/components/receipt-modal";
 import { EntryVoucherDialog, EntryStateBadge, useEntryStates, setEntryState, printEntry } from "@/components/finance/entry-voucher-dialog";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { useAppData } from "@/lib/app-data-context";
@@ -5064,23 +5065,15 @@ function PayableInvoiceSubModule() {
                     {expenseLines.map((line, idx) => (
                       <tr key={line.id} className="hover:bg-muted/20">
                         <td className="py-2 px-2">
-                          <Select
+                          <SearchableSelect
                             value={line.account}
                             onValueChange={val =>
                               setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, account: val } : l)))
                             }
-                          >
-                            <SelectTrigger className="h-8 text-xs font-mono w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-72">
-                              {expenseAccountOptions.map(acc => (
-                                <SelectItem key={acc} value={acc} className="text-xs font-mono">
-                                  {acc}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            options={expenseAccountOptions.map(acc => ({ label: acc, value: acc }))}
+                            placeholder="Search expense account (code or name)..."
+                            emptyText="No matching expense account"
+                          />
                         </td>
                         <td className="py-2 px-2">
                           <Select
@@ -5109,22 +5102,17 @@ function PayableInvoiceSubModule() {
                             </SelectContent>
                           </Select>
                           {apCostCenters.length > 0 && (
-                            <Select
-                              value={line.costCenter || "none"}
-                              onValueChange={val =>
-                                setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l)))
-                              }
-                            >
-                              <SelectTrigger className="h-8 text-xs w-full mt-1">
-                                <SelectValue placeholder="Cost center / vehicle" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none" className="text-xs">No cost center</SelectItem>
-                                {apCostCenters.map(cc => (
-                                  <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <div className="mt-1">
+                              <SearchableSelect
+                                value={line.costCenter || "none"}
+                                onValueChange={val =>
+                                  setExpenseLines(lines => lines.map((l, i) => (i === idx ? { ...l, costCenter: !val || val === "none" ? undefined : val } : l)))
+                                }
+                                options={[{ label: "No cost center", value: "none" }, ...apCostCenters.map(cc => ({ label: cc.name, value: cc.id }))]}
+                                placeholder="Cost center / vehicle / employee..."
+                                emptyText="No matching cost center"
+                              />
+                            </div>
                           )}
                         </td>
                         <td className="py-2 px-2">
@@ -5571,6 +5559,36 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     : type === "Payment Voucher"
       ? [...BANK_GL_ACCOUNTS, { code: "12100001", name: "12100001 - Cash In Hand" }, { code: "12100002", name: "12100002 - Petty Cash" }, ...COMMON_GL_ACCOUNTS.filter(a => !a.code.startsWith("12000") && a.code !== "12100001" && a.code !== "12100002")]
       : COMMON_GL_ACCOUNTS;
+
+  // Print a posted Receipt Voucher (rent / security deposit / Kahramaa deposit) as a receipt.
+  const [rvPrintOpen, setRvPrintOpen] = useState(false);
+  const [rvPrintData, setRvPrintData] = useState<VoucherReceiptDetails | null>(null);
+  function openReceiptVoucherPrint(v: any) {
+    const lease: any = (leases || []).find((l: any) => String(l.id) === String(v.leaseId) || String(l.reservationId) === String(v.leaseId));
+    const date = String(v.date || v.period || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const amount = Number(v.amount) || 0;
+    const voucherNo = String(v.voucher_no || v.receiptNo || v.id);
+    setRvPrintData({
+      receiptNo: voucherNo,
+      date,
+      tenantName: v.tenant_name || lease?.tenantName || "—",
+      propertyName: v.property_name || lease?.property || "—",
+      unitRef: v.unit_ref || v.unit_name || lease?.unit || "—",
+      leaseNo: lease?.contractNumber || lease?.id,
+      leaseStartDate: lease?.startDate || date,
+      leaseEndDate: lease?.endDate || date,
+      monthlyRent: Number(lease?.monthlyRent) || 0,
+      totalContractRent: 0,
+      depositAmount: 0,
+      depositMode: "N/A",
+      pdcCount: 0,
+      pdcs: [],
+      vouchers: [{ receiptNo: voucherNo, name: v.name || "Receipt", amount, method: v.method || "System", debit: v.debit, credit: v.credit }],
+      totalCollected: amount,
+      notes: v.name || undefined,
+    });
+    setRvPrintOpen(true);
+  }
 
   // Multi-line state for Journal Voucher
   type JournalLine = {
@@ -6144,7 +6162,14 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       <CheckCircle2 className="h-3.5 w-3.5" /> Complete Payment
                     </Button>
                   ) : (
-                    <span className="text-[11px] text-muted-foreground font-mono">Approved</span>
+                    <div className="flex items-center justify-end gap-2">
+                      {type === "Receipt Voucher" && (
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Print receipt" onClick={() => openReceiptVoucherPrint(v)}>
+                          <Printer className="h-3 w-3" /> Print
+                        </Button>
+                      )}
+                      <span className="text-[11px] text-muted-foreground font-mono">Approved</span>
+                    </div>
                   )}
                 </TableCell>
               </TableRow>
@@ -6152,6 +6177,10 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           </TableBody>
         </Table>
       </div>
+
+      {type === "Receipt Voucher" && (
+        <VoucherReceiptModal open={rvPrintOpen} onOpenChange={setRvPrintOpen} data={rvPrintData} />
+      )}
 
       {(type === "Journal Voucher" || type === "Payment Voucher") && (
         <EntryVoucherDialog
@@ -6400,22 +6429,17 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                               </SelectContent>
                             </Select>
                             {jvCostCenters.length > 0 && (
-                              <Select
-                                value={line.costCenter || "none"}
-                                onValueChange={(val) => {
-                                  setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, costCenter: val === "none" ? undefined : val } : l));
-                                }}
-                              >
-                                <SelectTrigger className="h-8 text-xs w-full mt-1">
-                                  <SelectValue placeholder="Cost center / vehicle" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="none" className="text-xs">No cost center</SelectItem>
-                                  {jvCostCenters.map(cc => (
-                                    <SelectItem key={cc.id} value={cc.id} className="text-xs">{cc.name}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              <div className="mt-1">
+                                <SearchableSelect
+                                  value={line.costCenter || "none"}
+                                  onValueChange={(val) => {
+                                    setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, costCenter: !val || val === "none" ? undefined : val } : l));
+                                  }}
+                                  options={[{ label: "No cost center", value: "none" }, ...jvCostCenters.map(cc => ({ label: cc.name, value: cc.id }))]}
+                                  placeholder="Cost center / vehicle / employee..."
+                                  emptyText="No matching cost center"
+                                />
+                              </div>
                             )}
                             {/receivable/i.test(line.account) && (
                               <div className="mt-1">

@@ -69,6 +69,10 @@ type PropertyFormState = {
   title_deed_no: string;
   municipality_ref_no: string;
   owner_landlord: string;
+  landlord_name_ar: string;
+  landlord_po_box: string;
+  area_zone_ar: string;
+  street_building_name_ar: string;
   property_manager: string;
   no_of_floors: string;
   no_of_units: string;
@@ -106,6 +110,10 @@ const EMPTY_FORM: PropertyFormState = {
   title_deed_no: "",
   municipality_ref_no: "",
   owner_landlord: "",
+  landlord_name_ar: "",
+  landlord_po_box: "",
+  area_zone_ar: "",
+  street_building_name_ar: "",
   property_manager: "",
   no_of_floors: "1",
   no_of_units: "1",
@@ -328,6 +336,10 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
           titleDeedNo: form.title_deed_no.trim() || undefined,
           municipalityRefNo: form.municipality_ref_no.trim() || undefined,
           ownerLandlord: form.owner_landlord.trim(),
+          landlordNameAr: form.landlord_name_ar,
+          landlordPoBox: form.landlord_po_box,
+          areaZoneAr: form.area_zone_ar,
+          streetBuildingNameAr: form.street_building_name_ar,
           propertyManager: form.property_manager.trim(),
           noOfFloors: parseFloors(form.no_of_floors) || 1,
           noOfUnits: Number(form.no_of_units) || 1,
@@ -1078,6 +1090,28 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">Owner / Landlord Name (Arabic)</Label>
+                        <Input
+                          dir="rtl"
+                          value={form.landlord_name_ar}
+                          onChange={(e) => setForm((prev) => ({ ...prev, landlord_name_ar: e.target.value }))}
+                          placeholder="اسم المالك"
+                          className="bg-background"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">Landlord P.O. Box</Label>
+                        <Input
+                          value={form.landlord_po_box}
+                          onChange={(e) => setForm((prev) => ({ ...prev, landlord_po_box: e.target.value }))}
+                          placeholder="Printed on the lease contract"
+                          className="bg-background"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
                         <Label className="text-xs font-semibold">Owner / Landlord Name</Label>
                         <Input
                           value={form.owner_landlord}
@@ -1156,6 +1190,29 @@ export function PropertiesModule({ role }: PropertiesModuleProps) {
                           value={form.street_building_name}
                           onChange={(e) => setForm((prev) => ({ ...prev, street_building_name: e.target.value, address: e.target.value }))}
                           placeholder="e.g. Street 840 / Al Sadd Tower"
+                          className="bg-background"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">Area / Zone (Arabic)</Label>
+                        <Input
+                          dir="rtl"
+                          value={form.area_zone_ar}
+                          onChange={(e) => setForm((prev) => ({ ...prev, area_zone_ar: e.target.value }))}
+                          placeholder="المنطقة"
+                          className="bg-background"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">Street / Building Name (Arabic)</Label>
+                        <Input
+                          dir="rtl"
+                          value={form.street_building_name_ar}
+                          onChange={(e) => setForm((prev) => ({ ...prev, street_building_name_ar: e.target.value }))}
+                          placeholder="اسم الشارع"
                           className="bg-background"
                         />
                       </div>

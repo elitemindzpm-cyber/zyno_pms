@@ -45,6 +45,10 @@ export interface DocumentBranding {
   taxNumber: string;
   address: string;
   addressAr?: string;
+  /** Landlord P.O. Box, printed on the lease contract when set. */
+  poBox?: string;
+  /** Overrides for the lease contract's standard wording (see lease-wording.ts). Keys left out use the default. */
+  leaseWording?: Record<string, string>;
   phone: string;
   email: string;
   website: string;

@@ -55,6 +55,10 @@ export function buildPropertyPayload(input: {
     costCenterName?: string;
   };
   ownerLandlord?: string;
+  landlordNameAr?: string;
+  landlordPoBox?: string;
+  areaZoneAr?: string;
+  streetBuildingNameAr?: string;
   hostId?: string;
   documents?: any[];
 }): PropertySavePayload {
@@ -93,6 +97,12 @@ export function buildPropertyPayload(input: {
     ownership_type: input.ownershipType || undefined,
     area_zone: input.areaZone || undefined,
     street_building_name: input.streetBuildingName || undefined,
+    // Blank is kept as blank (not skipped) so a value can be cleared on edit.
+    area_zone_ar: input.areaZoneAr?.trim(),
+    street_building_name_ar: input.streetBuildingNameAr?.trim(),
+    landlord_name: input.ownerLandlord?.trim(),
+    landlord_name_ar: input.landlordNameAr?.trim(),
+    landlord_po_box: input.landlordPoBox?.trim(),
     plot_building_no: input.plotBuildingNo || undefined,
     title_deed_no: input.titleDeedNo || undefined,
     municipality_ref_no: input.municipalityRefNo || undefined,
