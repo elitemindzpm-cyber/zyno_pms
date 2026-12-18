@@ -5567,14 +5567,25 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   const [rvPrintOpen, setRvPrintOpen] = useState(false);
   const [rvPrintData, setRvPrintData] = useState<VoucherReceiptDetails | null>(null);
   function openReceiptVoucherPrint(v: any) {
-    const lease: any = (leases || []).find((l: any) => String(l.id) === String(v.leaseId) || String(l.reservationId) === String(v.leaseId));
+    // Store vouchers carry unit_ref / property_name (from the posting event) but no lease id, so fall
+    // back to matching the lease by unit (and property when the voucher knows it). The lease is the
+    // source of truth for the tenant name, dates and rent; a truncated parsed tenant name is not.
+    const sameUnit = (l: any) => String(l.unit || l.unit_ref || "").trim().toUpperCase() === String(v.unit_ref || v.unit_name || "").trim().toUpperCase();
+    const unitRef = String(v.unit_ref || v.unit_name || "").trim();
+    const lease: any = (leases || []).find((l: any) =>
+      String(v.leaseId || "") && (String(l.id) === String(v.leaseId) || String(l.reservationId) === String(v.leaseId))
+    ) || (unitRef
+      ? (leases || []).find((l: any) =>
+          sameUnit(l) && (!String(v.property_name || "").trim() || String(l.property || "").trim().toLowerCase() === String(v.property_name).trim().toLowerCase())
+        )
+      : undefined);
     const date = String(v.date || v.period || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
     const amount = Number(v.amount) || 0;
     const voucherNo = String(v.voucher_no || v.receiptNo || v.id);
     setRvPrintData({
       receiptNo: voucherNo,
       date,
-      tenantName: v.tenant_name || lease?.tenantName || "—",
+      tenantName: lease?.tenantName || v.tenant_name || "—",
       propertyName: v.property_name || lease?.property || "—",
       unitRef: v.unit_ref || v.unit_name || lease?.unit || "—",
       leaseNo: lease?.contractNumber || lease?.id,

@@ -191,34 +191,39 @@ export function extractVoucherDimensions(
   }
 
   if (desc && (!tenantName || !unitRef)) {
-    const slashMatch = desc.match(/[—–\-]\s*([^(|—–\-/]+?)\s*\/\s*([^(|—–\-/]+)/);
+    // "… — M/s QATAR KENTZ (OA22-03)" / "… — Ahmed (MG91-05)" — parenthetical carries the unit.
+    const parenMatch = desc.match(/[—–\-]\s*([^—–\-()]+?)\s*\(([^()]+)\)/);
+    if (parenMatch && parenMatch[1]?.trim() && !GENERIC_TENANT_HINTS.has(parenMatch[1].trim().toLowerCase())) {
+      const left = parenMatch[1].trim();
+      const right = parenMatch[2].trim();
+      if (/^\d+$/.test(left) && right.includes("-")) {
+        const parts = right.split("-");
+        if (!tenantName) tenantName = parts[0].trim();
+        const candUnit = parts.slice(1).join("-").trim();
+        if (!unitRef && candUnit && !PAYMENT_MODE_PARENS.test(candUnit)) unitRef = candUnit;
+      } else {
+        if (!tenantName) tenantName = left;
+        if (!unitRef && !PAYMENT_MODE_PARENS.test(right)) unitRef = right;
+      }
+    } else if (!tenantName) {
+      const dashMatch = desc.match(/[—–\-]\s*([^|—–\-[/\]]+)/);
+      if (dashMatch && dashMatch[1]?.trim()) {
+        const cand = dashMatch[1].trim();
+        if (!GENERIC_TENANT_HINTS.has(cand.toLowerCase()) && !PROPERTY_TITLE_BY_CODE[cand.toUpperCase()]) {
+          tenantName = cand;
+        }
+      }
+    }
+  }
+
+  // Last resort: a bare "tenant / unit" separator. The tenant side may itself carry an
+  // "M/s " prefix (e.g. "— M/s QATAR KENTZ / MG91-05"), so allow one literal "/" there.
+  if (desc && (!tenantName || !unitRef)) {
+    const slashMatch = desc.match(/[—–\-]\s*((?:M\/s\s*)?[^()|—–\-/]+?)\s*\/\s*([^()|—–\-/]+)/);
     if (slashMatch && slashMatch[1]?.trim() && !GENERIC_TENANT_HINTS.has(slashMatch[1].trim().toLowerCase())) {
       if (!tenantName) tenantName = slashMatch[1].trim();
       const candUnit = slashMatch[2]?.trim().replace(/\s+via.*$/i, "") || "";
       if (!unitRef && candUnit && !PAYMENT_MODE_PARENS.test(candUnit)) unitRef = candUnit;
-    } else {
-      const parenMatch = desc.match(/[—–\-]\s*([^(|—–\-]+?)\s*\(([^)]+)\)/);
-      if (parenMatch && parenMatch[1]?.trim() && !GENERIC_TENANT_HINTS.has(parenMatch[1].trim().toLowerCase())) {
-        const left = parenMatch[1].trim();
-        const right = parenMatch[2].trim();
-        if (/^\d+$/.test(left) && right.includes("-")) {
-          const parts = right.split("-");
-          if (!tenantName) tenantName = parts[0].trim();
-          const candUnit = parts.slice(1).join("-").trim();
-          if (!unitRef && candUnit && !PAYMENT_MODE_PARENS.test(candUnit)) unitRef = candUnit;
-        } else {
-          if (!tenantName) tenantName = left;
-          if (!unitRef && !PAYMENT_MODE_PARENS.test(right)) unitRef = right;
-        }
-      } else if (!tenantName) {
-        const dashMatch = desc.match(/[—–\-]\s*([^|—–\-[\]]+)/);
-        if (dashMatch && dashMatch[1]?.trim()) {
-          const cand = dashMatch[1].trim();
-          if (!GENERIC_TENANT_HINTS.has(cand.toLowerCase()) && !PROPERTY_TITLE_BY_CODE[cand.toUpperCase()]) {
-            tenantName = cand;
-          }
-        }
-      }
     }
   }
 
@@ -985,7 +990,16 @@ function mapDbVoucherRow(r: any): FinanceVoucher {
     }
   }
 
-  const rawDims = extractVoucherDimensions(r.description, r.property_name, r.unit_ref, r.tenant_name);
+  // Dimensions: fin_vouchers has no property/unit/tenant columns — the receipt save path writes them into
+  // metadata (and the live realtime row already carries them as top-level fields). Prefer those authoritative
+  // hints over re-parsing the description, which mangles "M/s" tenant names.
+  const md = (r.metadata && typeof r.metadata === "object" ? r.metadata : {}) as Record<string, any>;
+  const rawDims = extractVoucherDimensions(
+    r.description,
+    md.property_name || r.property_name,
+    md.unit_ref || r.unit_ref,
+    md.tenant_name || r.tenant_name
+  );
   const uUpper = rawDims.unit_ref.toUpperCase().trim();
   const refUpper = refStr.toUpperCase();
   const sdGuaranteeMatch =
@@ -1213,8 +1227,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         try {
           // Dimensions come from the posting event and, when it has none, from the voucher's own lines.
           const evIds = Array.from(new Set(vData.map((r: any) => r.accounting_event_id).filter(Boolean).map(String)));
+          // The receipt save path puts property_name / unit_ref / tenant_name into the event metadata
+          // (fin_vouchers itself has no such columns); prefer that over re-deriving from joins.
+          const evMetaOf = (e: any) => {
+            const m = e?.metadata;
+            if (!m) return {};
+            if (typeof m === "string") { try { return JSON.parse(m); } catch { return {}; } }
+            return typeof m === "object" ? m : {};
+          };
           const { data: evs } = evIds.length
-            ? await db.from("fin_accounting_events").select("id, property_id, unit_id, customer_id, tenant_id").in("id", evIds)
+            ? await db.from("fin_accounting_events").select("id, property_id, unit_id, customer_id, tenant_id, metadata").in("id", evIds)
             : { data: [] as any[] };
           const lineDim = (r: any, k: string) => {
             const l = (r.fin_voucher_lines || []).find((x: any) => x?.[k]);
@@ -1240,10 +1262,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const pM = mk(pr), uM = mk(un), cM = mk(cu);
           for (const r of vData as any[]) {
             const d = dimsOf(r);
+            const em = evMetaOf(eM.get(String(r.accounting_event_id)) || {});
             const p = pM.get(String(d.property_id)), u = uM.get(String(d.unit_id)), c = cM.get(String(d.customer_id));
-            r.property_name = r.property_name || p?.title || p?.property_code;
-            r.unit_ref = r.unit_ref || u?.unit_ref || u?.unit_code;
-            r.tenant_name = r.tenant_name || c?.display_name || c?.full_name || c?.name;
+            r.property_name = em.property_name || r.property_name || p?.title || p?.property_code;
+            r.unit_ref = em.unit_ref || r.unit_ref || u?.unit_ref || u?.unit_code;
+            r.tenant_name = em.tenant_name || r.tenant_name || c?.display_name || c?.full_name || c?.name;
           }
         } catch { /* best-effort labels */ }
       }
@@ -2090,13 +2113,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const r = payload.new;
           if (!r?.id || seenVoucherIds.current.has(r.id)) return;
           seenVoucherIds.current.add(r.id);
-          const mapped = mapDbVoucherRow(r);
-
-          setVouchers(prev => {
-            if (prev.some(v => v.id === r.id || v.voucher_no === r.voucher_number)) return prev;
-            return [mapped, ...prev];
+          // The receipt dims (property_name / unit_ref / tenant_name) live on the posting event's
+          // metadata — fin_vouchers has no such columns — so fetch them when the event id is known.
+          const evRef = r.accounting_event_id;
+          const loadRow = evRef
+            ? db.from("fin_accounting_events")
+                .select("property_id, unit_id, customer_id, tenant_id, metadata")
+                .eq("id", evRef)
+                .limit(1)
+                .then(({ data }: any) => {
+                  const ev = data?.[0];
+                  const m = ev?.metadata;
+                  const em = !m ? {} : typeof m === "string" ? (() => { try { return JSON.parse(m); } catch { return {}; } })() : typeof m === "object" ? m : {};
+                  return { ...r, property_name: em.property_name || r.property_name, unit_ref: em.unit_ref || r.unit_ref, tenant_name: em.tenant_name || r.tenant_name };
+                })
+                .catch(() => r)
+            : Promise.resolve(r);
+          void loadRow.then((row: any) => {
+            const mapped = mapDbVoucherRow(row);
+            setVouchers(prev => {
+              if (prev.some(v => v.id === r.id || v.voucher_no === r.voucher_number)) return prev;
+              return [mapped, ...prev];
+            });
+            toast.info(`Voucher ${r.voucher_number} posted to GL via Db.`);
           });
-          toast.info(`Voucher ${r.voucher_number} posted to GL via Db.`);
         }
       )
       .subscribe();
