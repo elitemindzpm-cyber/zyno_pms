@@ -1273,18 +1273,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       if (!vError && vData) {
         setVouchers(prev => {
-          const existingNos = new Set(prev.map(v => v.voucher_no));
-          const mapped: FinanceVoucher[] = vData
-            .filter((r: any) => {
-              const vNo = (r.voucher_number || "").toUpperCase();
-              const desc = (r.description || "").toLowerCase();
-              return !existingNos.has(r.voucher_number);
-            })
-            .map(mapDbVoucherRow);
+          const newMap = new Map<string, FinanceVoucher>(vData.map((r: any) => [r.voucher_number, mapDbVoucherRow(r)]));
+          vData.forEach((r: { id: string }) => seenVoucherIds.current.add(r.id));
 
-          return mapped.length ? [...mapped, ...prev] : prev;
+          return prev.map(v => {
+            const fresh = newMap.get(v.voucher_no);
+            return fresh ? fresh : v;
+          });
         });
-        vData.forEach((r: { id: string }) => seenVoucherIds.current.add(r.id));
       }
 
       // 2. Journals come from the backend (posted journal vouchers with their lines).
@@ -2132,7 +2128,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           void loadRow.then((row: any) => {
             const mapped = mapDbVoucherRow(row);
             setVouchers(prev => {
-              if (prev.some(v => v.id === r.id || v.voucher_no === r.voucher_number)) return prev;
+              const idx = prev.findIndex(v => v.id === r.id || v.voucher_no === r.voucher_number);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = mapped;
+                return next;
+              }
               return [mapped, ...prev];
             });
             toast.info(`Voucher ${r.voucher_number} posted to GL via Db.`);
