@@ -437,11 +437,96 @@ function bedroomsToArabic(n: string | number): string {
 }
 
 // Arabic name formatter
+// ── English → Arabic transliteration (names, streets, addresses) ─────────────────────────────
+// Used to pre-fill the Arabic side of the contract when no Arabic text is stored, so nobody has to type it.
+// Known words come from a dictionary; anything else is spelled phonetically. The result is editable in the review dialog.
+const AR_WORDS: Record<string, string> = {
+  mohamed: "محمد", mohammed: "محمد", muhammad: "محمد", mohammad: "محمد", mohd: "محمد", ahmed: "أحمد", ahmad: "أحمد",
+  ali: "علي", hassan: "حسن", hasan: "حسن", hussain: "حسين", hussein: "حسين", husain: "حسين", abdul: "عبد", abdel: "عبد",
+  abdulla: "عبدالله", abdullah: "عبدالله", abdulrahman: "عبدالرحمن", abdulaziz: "عبدالعزيز", rahman: "الرحمن", rahim: "الرحيم",
+  khalid: "خالد", khaled: "خالد", omar: "عمر", umar: "عمر", youssef: "يوسف", yousef: "يوسف", yusuf: "يوسف", ibrahim: "إبراهيم",
+  ismail: "إسماعيل", ismael: "إسماعيل", mahmoud: "محمود", mahmood: "محمود", mustafa: "مصطفى", mostafa: "مصطفى", hamad: "حمد",
+  hamid: "حميد", khalifa: "خليفة", saleh: "صالح", salih: "صالح", said: "سعيد", saeed: "سعيد", nasser: "ناصر", nasir: "ناصر",
+  sultan: "سلطان", faisal: "فيصل", tariq: "طارق", tarek: "طارق", karim: "كريم", kareem: "كريم", fatima: "فاطمة", aisha: "عائشة",
+  mariam: "مريم", maryam: "مريم", sarah: "سارة", sara: "سارة", george: "جورج", georges: "جورج", elias: "إلياس", john: "جون",
+  joseph: "يوسف", michael: "مايكل", david: "ديفيد", mark: "مارك", peter: "بيتر", paul: "بول", maria: "ماريا", anna: "آنا",
+  bin: "بن", ben: "بن", ibn: "ابن", bint: "بنت", abu: "أبو", umm: "أم", al: "ال", el: "ال", sheikh: "الشيخ", shaikh: "الشيخ",
+  mr: "السيد", ms: "السيدة", mrs: "السيدة", miss: "الآنسة", dr: "الدكتور", eng: "المهندس", mslash: "السادة",
+  company: "شركة", co: "شركة", trading: "للتجارة", contracting: "للمقاولات", est: "مؤسسة", establishment: "مؤسسة", group: "مجموعة",
+  holding: "القابضة", international: "الدولية", enterprise: "للمشاريع", enterprises: "للمشاريع", services: "للخدمات", real: "", estate: "العقارات",
+  embassy: "سفارة", consulate: "قنصلية", of: "", the: "", and: "و", llc: "ذ.م.م", wll: "ذ.م.م", "w.l.l": "ذ.م.م", "w.l.l.": "ذ.م.م",
+  qatar: "قطر", doha: "الدوحة", wakra: "الوكرة", wakrah: "الوكرة", khor: "الخور", lusail: "لوسيل", rayyan: "الريان", sadd: "السد",
+  mansoura: "المنصورة", mansour: "منصور", salwa: "سلوى", road: "طريق", street: "شارع", st: "شارع", village: "فيليج", tower: "برج",
+  pakistan: "باكستان", india: "الهند", philippines: "الفلبين", lebanon: "لبنان", egypt: "مصر", jordan: "الأردن", syria: "سوريا",
+  sudan: "السودان", yemen: "اليمن", turkey: "تركيا", nepal: "نيبال", bangladesh: "بنغلاديش", kenya: "كينيا", france: "فرنسا",
+  usa: "الولايات المتحدة", uk: "المملكة المتحدة", germany: "ألمانيا", italy: "إيطاليا", spain: "إسبانيا", china: "الصين",
+  kentz: "كينتز",
+};
+const AR_DIGRAPHS: Array<[string, string]> = [
+  ["sch", "سك"], ["tch", "تش"], ["sh", "ش"], ["kh", "خ"], ["gh", "غ"], ["th", "ث"], ["dh", "ذ"], ["ch", "تش"], ["ph", "ف"],
+  ["ck", "ك"], ["qu", "كو"], ["oo", "و"], ["ou", "و"], ["ee", "ي"], ["ea", "ي"], ["ai", "اي"], ["ay", "اي"], ["aa", "ا"],
+  ["ie", "ي"], ["ei", "ي"], ["ll", "ل"], ["ss", "س"], ["tt", "ت"], ["nn", "ن"], ["mm", "م"], ["rr", "ر"], ["dd", "د"], ["ff", "ف"], ["zz", "ز"], ["bb", "ب"],
+];
+const AR_LETTERS: Record<string, string> = {
+  b: "ب", c: "ك", d: "د", f: "ف", g: "ج", h: "ه", j: "ج", k: "ك", l: "ل", m: "م", n: "ن", p: "ب", q: "ق", r: "ر",
+  s: "س", t: "ت", v: "ف", w: "و", x: "كس", y: "ي", z: "ز",
+};
+function transliterateWord(word: string): string {
+  const w = word.toLowerCase();
+  let out = "";
+  let i = 0;
+  while (i < w.length) {
+    const rest = w.slice(i);
+    const di = AR_DIGRAPHS.find(([k]) => rest.startsWith(k));
+    if (di) { out += di[1]; i += di[0].length; continue; }
+    const ch = w[i];
+    const atStart = i === 0;
+    const atEnd = i === w.length - 1;
+    if ("aeiou".includes(ch)) {
+      if (atStart) out += ch === "a" || ch === "o" || ch === "u" ? "أ" : "إ";
+      else if (atEnd) out += ch === "a" ? "ا" : ch === "i" ? "ي" : ch === "o" ? "و" : ch === "u" ? "و" : "";
+      else out += ch === "a" ? "ا" : ch === "i" ? "ي" : ch === "o" || ch === "u" ? "و" : ""; // medial "e" is not written
+    } else if (ch === "c" && /[eiy]/.test(w[i + 1] || "")) out += "س";
+    else if (AR_LETTERS[ch]) out += AR_LETTERS[ch];
+    else if (/\d/.test(ch)) out += ch;
+    i += 1;
+  }
+  return out;
+}
+/** Transliterates English text (name, street, address) to Arabic. Digits and punctuation are kept. */
+export function englishToArabic(text: unknown): string {
+  const src = String(text ?? "").trim();
+  if (!src) return "";
+  if (/[\u0600-\u06FF]/.test(src)) return src; // already Arabic
+  const tokens = src.replace(/M\/s\.?/gi, " mslash ").split(/(\s+|[,\-–—/()]+)/).filter((t) => t !== "");
+  const out: string[] = [];
+  let glueNext = false;
+  for (const tok of tokens) {
+    if (/^\s+$/.test(tok)) continue;
+    if (/^[,\-–—/()]+$/.test(tok)) { if (/[-–—/]/.test(tok) && out.length) out.push("-"); continue; }
+    const key = tok.toLowerCase().replace(/\.+$/, "");
+    let ar = Object.prototype.hasOwnProperty.call(AR_WORDS, key) ? AR_WORDS[key] : transliterateWord(tok);
+    if (!ar) continue;
+    if (glueNext) { out[out.length - 1] = out[out.length - 1] + ar; glueNext = false; continue; }
+    if ((key === "al" || key === "el") ) { out.push(ar); glueNext = true; continue; }
+    out.push(ar);
+  }
+  return out.join(" ").replace(/\s+-\s+/g, " - ").replace(/\s{2,}/g, " ").trim();
+}
 function toArabicTenantName(raw: string): string {
-  if (!raw) return "سجاد على محمد";
-  let s = raw.trim();
-  s = s.replace(/^(Mr\.|Ms\.|Mrs\.|Dr\.|Eng\.|M\/s\.?)\s*/i, "");
-  return s;
+  if (!raw) return "";
+  const m = raw.trim().match(/^(Mr\.?|Ms\.?|Mrs\.?|Miss|Dr\.?|Eng\.?|M\/s\.?)\s*(.*)$/i);
+  const rest = m ? m[2] : raw.trim();
+  return englishToArabic(rest);
+}
+function arabicTitleFor(raw: string): string {
+  const m = String(raw || "").trim().match(/^(Mr|Ms|Mrs|Miss|Dr|Eng|M\/s)\b/i);
+  const t = (m?.[1] || "Mr").toLowerCase();
+  if (t === "m/s") return "السادة";
+  if (t === "ms" || t === "mrs" || t === "miss") return "السيدة";
+  if (t === "dr") return "الدكتور";
+  if (t === "eng") return "المهندس";
+  return "السيد";
 }
 
 
@@ -541,14 +626,14 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   const elecMeter = raw.electricityNumber || raw.electricity_meter_no || raw.kahramaa_electricity_no || raw.elecMeter || "—";
   const waterMeter = raw.waterNumber || raw.water_meter_no || raw.kahramaa_water_no || raw.waterMeter || "—";
   const zone = raw.zoneEn || raw.area_zone || raw.zone || propName;
-  const zoneAr = raw.zoneAr || raw.area_zone_ar || zone;
+  const zoneAr = raw.zoneAr || raw.area_zone_ar || (/^[\d\s-]*$/.test(String(zone)) ? zone : englishToArabic(zone));
   // The property master keeps one "Street / Building Name" value (e.g. "Street 840" or "Al Wakra Street 840").
   // Split it into the street name and the street number so the contract does not print "Street Street 840".
   const splitStreet = splitStreetValue(raw.streetNumber || raw.street_building_name || raw.street_no || "");
   // "Street" is printed by the template, so a name that already says "Street" must not repeat it.
   const stripStreetWord = (t: unknown) => String(t ?? "").replace(/^(?:\s*(?:street|st\.?)\s+)+/i, "").replace(/(?:\s+(?:street|st\.?))+\s*$/i, "").replace(/^\s*(?:street|st\.?)\s*$/i, "").trim();
   const streetName = stripStreetWord(raw.streetNameEn || raw.street_name || raw.streetName || splitStreet.name);
-  const streetNameAr = String(raw.streetNameAr || raw.street_name_ar || streetName).replace(/^\s*شارع\s+/, "").replace(/^\s*شارع\s*$/, "").trim();
+  const streetNameAr = String(raw.streetNameAr || raw.street_name_ar || englishToArabic(streetName)).replace(/^\s*شارع\s+/, "").replace(/^\s*شارع\s*$/, "").trim();
   const street = splitStreet.number || "—";
   const building = raw.buildingNumber || raw.building_no || raw.plot_building_no || raw.block_tower || "—";
 
@@ -620,17 +705,17 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Real Estate").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()),
     landlordSignNameAr: raw.landlordSignNameAr || raw.landlordNameAr || "السادة/ الأمين للعقارات",
     tenantSignNameEn: raw.tenantSignNameEn || titleCaseName(tenantName),
-    tenantSignNameAr: raw.tenantSignNameAr || raw.tenantNameAr || `السيد/ ${toArabicTenantName(tenantName)}`,
+    tenantSignNameAr: raw.tenantSignNameAr || raw.tenantNameAr || `${arabicTitleFor(tenantName)}/ ${toArabicTenantName(tenantName)}`,
     landlordPhone: raw.landlordPhone || "+974 4400 0000",
     landlordEmail: raw.landlordEmail || "leasing@property.qa",
 
     tenantNameEn: tenantName,
-    tenantNameAr: raw.tenantNameAr || `السيد/ ${toArabicTenantName(tenantName)}`,
+    tenantNameAr: raw.tenantNameAr || `${arabicTitleFor(tenantName)}/ ${toArabicTenantName(tenantName)}`,
     tenantQid: qid,
     tenantPoBox: raw.tenantPoBox || "—",
     // No invented address: print only what the customer record holds.
     tenantAddressEn: raw.tenantAddressEn || "",
-    tenantAddressAr: raw.tenantAddressAr || raw.tenantAddressEn || "",
+    tenantAddressAr: raw.tenantAddressAr || englishToArabic(raw.tenantAddressEn) || "",
     tenantMobile: mobile,
     tenantEmail: raw.tenantEmail || "—",
     occupancyConditionEn: raw.occupancyConditionEn || wording("occupancyConditionEn"),
@@ -872,7 +957,7 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: ltr;
       text-align: left;
       font-family: 'Inter', Arial, sans-serif;
-      font-size: 10pt;
+      font-size: calc(10pt * var(--fs, 1));
       line-height: 1.5;
       color: #0f172a;
       padding-right: 14px !important;
@@ -882,7 +967,7 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: rtl;
       text-align: right;
       font-family: 'Cairo', 'Amiri', 'Traditional Arabic', Tahoma, sans-serif;
-      font-size: 10.8pt;
+      font-size: calc(10.8pt * var(--fs, 1));
       line-height: 1.5;
       color: #0f172a;
       padding-left: 14px !important;
@@ -1418,6 +1503,36 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       <div><strong>4</strong> | Page</div>
     </div>
   </div>
+  <script>
+    // Each clause page is enlarged until it fills the A4 sheet, so no page ends with a large empty block.
+    // The last page (signatures) keeps its fixed compact size.
+    (function () {
+      function fitPages() {
+        var probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;height:297mm;width:1px';
+        document.body.appendChild(probe);
+        var limit = probe.offsetHeight;
+        document.body.removeChild(probe);
+        var sheets = document.querySelectorAll('.page-sheet');
+        Array.prototype.forEach.call(sheets, function (sheet) {
+          if (sheet.querySelector('.page4-tight')) return;
+          var best = 1;
+          // Measure the natural height of the content, not the stretched A4 sheet.
+          sheet.style.minHeight = '0';
+          for (var s = 1; s <= 1.45; s += 0.02) {
+            sheet.style.setProperty('--fs', String(s));
+            if (sheet.offsetHeight > limit - 6) break;
+            best = s;
+          }
+          sheet.style.setProperty('--fs', String(best));
+          sheet.style.minHeight = '';
+        });
+      }
+      window.addEventListener('load', function () {
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPages); else fitPages();
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

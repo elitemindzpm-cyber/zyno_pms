@@ -2927,6 +2927,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     restorationCharges: "0",
   });
 
+  // Correct the day a tenant actually moved out (for a lease vacated outside the normal check-out flow, or recorded
+  // with the wrong date). Rent is billed only up to that day: the unearned part of invoices already raised is reversed.
+  const [moveOutFix, setMoveOutFix] = useState<{ leaseId: string; date: string } | null>(null);
+  const [moveOutFixBusy, setMoveOutFixBusy] = useState(false);
+
   const [checkoutActiveTab, setCheckoutActiveTab] = useState<string>("condition");
   const [completeCheckoutOpen, setCompleteCheckoutOpen] = useState(false);
   const [selectedCheckout, setSelectedCheckout] = useState<CheckoutCase | null>(null);
@@ -3379,6 +3384,50 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
 
     return { cancelledCount, totalCancelledAmount };
+  }
+
+  async function applyMoveOutCorrection() {
+    if (!moveOutFix) return;
+    const lease = leases.find((l) => l.id === moveOutFix.leaseId);
+    const date = moveOutFix.date;
+    if (!lease) { toast.error("Lease not found."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast.error("Enter the move-out date."); return; }
+    if (date < String(lease.startDate || "").slice(0, 10)) { toast.error("The move-out date cannot be before the lease start date."); return; }
+    setMoveOutFixBusy(true);
+    try {
+      // Closes the lease (if it was still open) and saves the real move-out date, so billing and revenue stop there.
+      persistLeaseClosed(lease, date);
+      setLeases((items) => items.map((item) => (item.id === lease.id ? { ...item, status: "closed" as LeaseStatus, actualVacateDate: date, plannedVacateDate: date, earlyVacate: true } : item)));
+      setCheckouts((items) => {
+        const next = items.map((c) => (c.leaseId === lease.id ? { ...c, moveOutDate: date, inspectionDate: c.inspectionDate === c.moveOutDate ? date : c.inspectionDate } : c));
+        try { kvStore.setItem("pms_checkout_cases_v3", JSON.stringify(next)); } catch { /* local cache only */ }
+        return next;
+      });
+      // Free the unit if it is still held by this lease, then reverse the rent billed after the move-out date.
+      const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && String(l.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase() && l.status !== "closed" && l.status !== "checkout");
+      if (!reLetByOther) {
+        const sameProp = (it: any) => String(it.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase();
+        setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProp(item) ? { ...item, status: "Available" as Unit["status"] } : item)));
+        setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProp(item) ? { ...item, status: "Available" as Unit["status"] } : item)));
+        void updateUnitForLease({
+          status: "Available", lease_status: "VACANT", current_tenant: null, contract_no: null,
+          contract_start_date: null, contract_end_date: null, current_rent: null, updated_at: new Date().toISOString(),
+        }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property });
+      }
+      const result = await releaseFuturePdcExposure(lease, date);
+      window.dispatchEvent(new Event("pms_data_updated"));
+      window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
+      toast.success(
+        result.reversedRentAmount > 0
+          ? `Move-out set to ${date}. Reversed ${formatMoney(result.reversedRentAmount)} of rent billed after that date (${result.reversedInvoiceCount} invoice${result.reversedInvoiceCount === 1 ? "" : "s"}).`
+          : `Move-out set to ${date}. No rent had been billed after that date.`,
+      );
+      setMoveOutFix(null);
+    } catch (e: any) {
+      toast.error(e?.message || "The move-out date could not be corrected.");
+    } finally {
+      setMoveOutFixBusy(false);
+    }
   }
 
   async function releaseFuturePdcExposure(lease: Lease, vacateDate: string) {
@@ -7604,7 +7653,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           if (!matchLeaseProp || l.unit !== u.unit) return false;
                           if (l.status === "closed" || l.status === "checkout") return false;
                           // A lease that has been checked out (move-out recorded) no longer holds the unit.
-                          if ((checkouts || []).some((c) => c.leaseId === l.id) || (l as any).actualVacateDate || (l as any).plannedVacateDate) return false;
+                          if ((checkouts || []).some((c) => c.leaseId === l.id) || (settlements || []).some((st) => st.leaseId === l.id) || (l as any).actualVacateDate || (l as any).plannedVacateDate) return false;
                           if (l.endDate) {
                             const end = new Date(l.endDate);
                             return !isNaN(end.getTime()) && end > in60;
@@ -9599,6 +9648,28 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           </div>
         </DialogContent>
       </Dialog>
+      <Dialog open={!!moveOutFix} onOpenChange={(o) => { if (!o && !moveOutFixBusy) setMoveOutFix(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Correct Move-Out Date</DialogTitle>
+            <DialogDescription>
+              {(() => {
+                const l = moveOutFix ? leases.find((x) => x.id === moveOutFix.leaseId) : undefined;
+                return l ? `${l.tenantName} (${l.unit}). ` : "";
+              })()}
+              Rent is charged only up to this day. Rent already invoiced after it is reversed (a part month is prorated), the lease is closed and the unit is released for a new lease.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold">Date the tenant moved out</Label>
+            <Input type="date" value={moveOutFix?.date || ""} onChange={(e) => setMoveOutFix((f) => (f ? { ...f, date: e.target.value } : f))} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={moveOutFixBusy} onClick={() => setMoveOutFix(null)}>Cancel</Button>
+            <Button disabled={moveOutFixBusy || !moveOutFix?.date} onClick={() => void applyMoveOutCorrection()}>{moveOutFixBusy ? "Applying..." : "Apply"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={createLeaseOpen} onOpenChange={setCreateLeaseOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 border-border/80 shadow-2xl rounded-2xl bg-card">
           <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b flex items-center gap-3">
@@ -9620,7 +9691,9 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               const allUnits = realUnits.length > 0 ? realUnits : units;
               const norm = (v: any) => String(v ?? "").toLowerCase().trim();
               const isFree = (u: any) => ["available", "vacant"].includes(norm(u.status));
-              const isLeased = (u: any) => leases.some((l) => norm(l.unit) === norm(u.unit) && norm(l.property) === norm(u.property) && l.status !== "closed" && l.status !== "checkout");
+              const isLeased = (u: any) => leases.some((l) => norm(l.unit) === norm(u.unit) && norm(l.property) === norm(u.property) && l.status !== "closed" && l.status !== "checkout"
+                // A lease whose tenant has already moved out (move-out saved, check-out or deposit settlement started) no longer holds the unit.
+                && !((l as any).actualVacateDate || checkouts.some((c) => c.leaseId === l.id) || settlements.some((st) => st.leaseId === l.id)));
               const freeUnits = allUnits.filter((u: any) => isFree(u) && !isLeased(u));
               const propertyOptions = Array.from(new Set(freeUnits.map((u: any) => u.property).filter(Boolean))).sort().map((p: any) => ({ label: p, value: p }));
               const unitOptions = freeUnits
@@ -18812,6 +18885,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           Cancel PDCs
                         </Button>
                       )}
+                      {lease && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          title="Correct the date the tenant actually moved out; rent is billed only up to that day"
+                          onClick={() => setMoveOutFix({ leaseId: lease.id, date: String(checkout.moveOutDate || (lease as any).actualVacateDate || "").slice(0, 10) })}
+                        >
+                          Edit Move-Out
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -18896,9 +18980,22 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     formatMoney(deductions),
                     formatMoney(refund),
                     <StatusBadge key="status" value={settlement.approval} />,
-                    <Button key="action" size="sm" variant={settlement.approval === "paid" ? "secondary" : "default"} className="h-7 text-xs" disabled={settlement.approval === "paid"} onClick={() => openSettleRefundModal(settlement)}>
-                      {settlement.approval === "paid" ? "Settled & Refunded" : "Settle & Refund"}
-                    </Button>,
+                    <div key="action" className="flex items-center justify-end gap-1.5">
+                      {lease && lease.status !== "closed" && !checkouts.some((c) => c.leaseId === lease.id) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          title="This lease is still open although the tenant has left. Set the move-out date to close it and release the unit."
+                          onClick={() => setMoveOutFix({ leaseId: lease.id, date: String((lease as any).actualVacateDate || "").slice(0, 10) })}
+                        >
+                          Close Lease / Move-Out
+                        </Button>
+                      )}
+                      <Button size="sm" variant={settlement.approval === "paid" ? "secondary" : "default"} className="h-7 text-xs" disabled={settlement.approval === "paid"} onClick={() => openSettleRefundModal(settlement)}>
+                        {settlement.approval === "paid" ? "Settled & Refunded" : "Settle & Refund"}
+                      </Button>
+                    </div>,
                   ];
                 })}
               />

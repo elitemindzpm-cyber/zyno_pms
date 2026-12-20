@@ -358,8 +358,12 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
               </div>
               <p className="font-semibold text-foreground">{currentData.propertyName}</p>
               <p className="text-muted-foreground">Unit / Flat: <strong className="text-primary font-mono">{currentData.unitRef}</strong></p>
-              <p className="text-muted-foreground">Lease Period: <span className="font-medium text-foreground">{currentData.leaseStartDate}</span> to <span className="font-medium text-foreground">{currentData.leaseEndDate}</span></p>
-              <p className="text-muted-foreground">Monthly Rent: <strong className="text-foreground">QR {currentData.monthlyRent?.toLocaleString()}</strong></p>
+              {currentData.leaseStartDate && currentData.leaseEndDate && currentData.leaseStartDate !== currentData.leaseEndDate && (
+                <p className="text-muted-foreground">Lease Period: <span className="font-medium text-foreground">{currentData.leaseStartDate}</span> to <span className="font-medium text-foreground">{currentData.leaseEndDate}</span></p>
+              )}
+              {Number(currentData.monthlyRent) > 0 && (
+                <p className="text-muted-foreground">Monthly Rent: <strong className="text-foreground">QR {currentData.monthlyRent?.toLocaleString()}</strong></p>
+              )}
             </div>
           </div>
 

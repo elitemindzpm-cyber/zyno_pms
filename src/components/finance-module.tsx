@@ -4389,6 +4389,8 @@ function PayableInvoiceSubModule() {
           const t = String(a.account_type || "").toLowerCase();
           if (code.length <= 5) return false; // group headings are not postable
           if (t.startsWith("expen")) return true;
+          // Owners' / partners' current accounts (311xxxxx), e.g. a payable invoice for a partner's personal expense.
+          if (t === "capital" && /^311\d{5}$/.test(code)) return true;
           return t === "assets" && code.length === 8 && !/^(12000|12100|124|129)/.test(code);
         })
         .sort((a, b) => {
@@ -5567,19 +5569,28 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   const [rvPrintOpen, setRvPrintOpen] = useState(false);
   const [rvPrintData, setRvPrintData] = useState<VoucherReceiptDetails | null>(null);
   function openReceiptVoucherPrint(v: any) {
-    const lease: any = (leases || []).find((l: any) => String(l.id) === String(v.leaseId) || String(l.reservationId) === String(v.leaseId));
+    const vUnit = String(v.unit_ref || v.unit_name || "").trim().toUpperCase();
+    const isLive = (l: any) => !/terminat|cancel|vacat|expired|closed/i.test(String(l.status || ""));
+    // Vouchers saved from the register carry no lease id, so fall back to the lease on the same unit
+    // (the live one first) to get the real tenant, lease period and rent.
+    const lease: any =
+      (v.leaseId && (leases || []).find((l: any) => String(l.id) === String(v.leaseId) || String(l.reservationId) === String(v.leaseId))) ||
+      (vUnit
+        ? (leases || []).find((l: any) => String(l.unit || "").toUpperCase() === vUnit && isLive(l)) ||
+          (leases || []).find((l: any) => String(l.unit || "").toUpperCase() === vUnit)
+        : undefined);
     const date = String(v.date || v.period || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
     const amount = Number(v.amount) || 0;
     const voucherNo = String(v.voucher_no || v.receiptNo || v.id);
     setRvPrintData({
       receiptNo: voucherNo,
       date,
-      tenantName: v.tenant_name || lease?.tenantName || "—",
+      tenantName: lease?.tenantName || (String(v.tenant_name || "").trim().length > 1 ? v.tenant_name : "") || "—",
       propertyName: v.property_name || lease?.property || "—",
       unitRef: v.unit_ref || v.unit_name || lease?.unit || "—",
       leaseNo: lease?.contractNumber || lease?.id,
-      leaseStartDate: lease?.startDate || date,
-      leaseEndDate: lease?.endDate || date,
+      leaseStartDate: lease?.startDate || "",
+      leaseEndDate: lease?.endDate || "",
       monthlyRent: Number(lease?.monthlyRent) || 0,
       totalContractRent: 0,
       depositAmount: 0,
@@ -5973,6 +5984,13 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         ""
       );
       const effectivePropUuid = resolvePropertyUuid(effectiveProperty || form.property, propRows || []);
+      const leaseDims: Record<string, string> = selectedReceiptLease
+        ? {
+            ...((selectedReceiptLease as any).reservationId || selectedReceiptLease.id ? { lease_id: String((selectedReceiptLease as any).reservationId || selectedReceiptLease.id) } : {}),
+            ...((selectedReceiptLease as any).unitId ? { unit_id: String((selectedReceiptLease as any).unitId) } : {}),
+            ...((selectedReceiptLease as any).customerId ? { customer_id: String((selectedReceiptLease as any).customerId) } : {}),
+          }
+        : {};
       const voucherName = selectedReceiptLease
         ? `${form.name} — ${selectedReceiptLease.tenantName} (${selectedReceiptLease.unit})`
         : form.name;
@@ -5982,7 +6000,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         description: voucherName,
         reference_no: form.voucher_no,
         source_type: "FINANCE_VOUCHER",
-        lease_id: selectedReceiptLease?.id,
+        lease_id: (selectedReceiptLease as any)?.reservationId || selectedReceiptLease?.id,
+        unit_id: (selectedReceiptLease as any)?.unitId || undefined,
+        customer_id: (selectedReceiptLease as any)?.customerId || undefined,
         property_id: effectivePropUuid,
         metadata: {
           voucher_type: type === "Payment Voucher" ? "Payment" : type === "Receipt Voucher" ? "Receipt" : "Journal",
@@ -5998,6 +6018,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             debit: amt,
             credit: 0,
             property_id: effectivePropUuid,
+            // The tenant's lease, unit and customer ride on every line, so the receipt reaches the unit ledger,
+            // the customer's statement of account and the receivables ageing.
+            ...leaseDims,
             description: selectedReceiptLease
               ? `${form.debit} — ${selectedReceiptLease.tenantName}, ${selectedReceiptLease.unit}`
               : form.debit,
@@ -6008,6 +6031,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             debit: 0,
             credit: amt,
             property_id: effectivePropUuid,
+            ...leaseDims,
             description: selectedReceiptLease
               ? `${form.credit} — ${selectedReceiptLease.tenantName}, ${selectedReceiptLease.unit}`
               : form.credit,

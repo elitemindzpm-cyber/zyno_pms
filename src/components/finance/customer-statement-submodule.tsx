@@ -184,6 +184,9 @@ export function CustomerStatementSubModule({
   // How each lease's security deposit was paid, keyed by lease ID (from fin_deposits.payment_mode).
   const [depositModeByLease, setDepositModeByLease] = useState<Map<string, string>>(new Map());
   const [creditDebitNotes, setCreditDebitNotes] = useState<any[]>([]);
+  // Cheques that were taken as a security / utility deposit ("PDC-<cheque no>" in the deposit register, per lease).
+  // They never settle rent, so the statement must not list them as a cleared rent cheque.
+  const [depositChequeKeys, setDepositChequeKeys] = useState<Set<string>>(new Set());
   const [pdcSyncTick, setPdcSyncTick] = useState(0);
 
   useEffect(() => {
@@ -218,7 +221,7 @@ export function CustomerStatementSubModule({
             .select("voucher_number, voucher_date, description, total_amount")
             .or("voucher_number.ilike.VCH-PDC-REC-%,voucher_number.ilike.VCH-DEP-%,voucher_number.ilike.VCH-CLR-%")
             .limit(500),
-          db.from("fin_deposits").select("lease_id, payment_mode").limit(2000),
+          db.from("fin_deposits").select("lease_id, payment_mode, receipt_ref, deposit_type").limit(2000),
           apiRequest<{ data: any[] }>("/api/accounting/credit-debit-notes").catch(() => ({ data: [] })),
         ]);
 
@@ -231,6 +234,17 @@ export function CustomerStatementSubModule({
             (depRes.data || [])
               .filter((d: any) => d.lease_id && d.payment_mode)
               .map((d: any) => [String(d.lease_id), String(d.payment_mode)] as [string, string])
+          )
+        );
+
+        setDepositChequeKeys(
+          new Set(
+            (depRes.data || [])
+              .map((d: any) => {
+                const m = String(d.receipt_ref || "").match(/^PDC-(.+)$/i);
+                return d.lease_id && m ? `${String(d.lease_id)}|${m[1].trim()}` : "";
+              })
+              .filter(Boolean)
           )
         );
 
@@ -532,6 +546,69 @@ export function CustomerStatementSubModule({
     });
   }, [currentCustomer, liveDbPdcs, pdcs, customerLeases, customerUnitsList]);
 
+  // Receipts and journal entries read straight from the ledger: any Receipt / Journal Voucher line on a Tenant
+  // Receivables account (12413xxx) tagged to this customer, one of their leases, or (when untagged) one of their units.
+  // This catches vouchers the in-memory store could not tie to the tenant (name typed differently, no lease id ...).
+  const [ledgerVoucherRows, setLedgerVoucherRows] = useState<{ date: string; refNo: string; description: string; property: string; unit: string; debit: number; credit: number; voucherType: string }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const cid = currentCustomer?.id ? String(currentCustomer.id) : "";
+    if (!cid) { setLedgerVoucherRows([]); return; }
+    const leaseIds = new Set<string>();
+    customerLeases.forEach((l: any) => { [l.id, l.reservationId].forEach((x) => { if (x) leaseIds.add(String(x)); }); });
+    const unitSet = new Set(customerUnitsList.map((u) => u.trim().toUpperCase()).filter(Boolean));
+    (async () => {
+      try {
+        const { data: lines } = await db
+          .from("fin_voucher_lines")
+          .select("voucher_id, account_code, debit_amount, credit_amount, description, customer_id, lease_id, unit_id, property_id")
+          .ilike("account_code", "12413%")
+          .order("created_at", { ascending: false })
+          .limit(4000);
+        const mine = (lines || []).filter((ln: any) => {
+          if (ln.customer_id) return String(ln.customer_id) === cid;
+          if (ln.lease_id && leaseIds.has(String(ln.lease_id))) return true;
+          const text = String(ln.description || "").toUpperCase();
+          return Array.from(unitSet).some((u) => new RegExp(`(^|[^A-Z0-9])${u.replace(/[^A-Z0-9-]/g, "")}([^A-Z0-9]|$)`).test(text));
+        });
+        const ids = Array.from(new Set(mine.map((ln: any) => String(ln.voucher_id))));
+        if (!ids.length) { if (!cancelled) setLedgerVoucherRows([]); return; }
+        const { data: vchs } = await db
+          .from("fin_vouchers")
+          .select("id, voucher_number, voucher_date, voucher_type, description, status")
+          .in("id", ids);
+        const vById = new Map<string, any>((vchs || []).map((v: any) => [String(v.id), v]));
+        const out: { date: string; refNo: string; description: string; property: string; unit: string; debit: number; credit: number; voucherType: string }[] = [];
+        for (const ln of mine) {
+          const v = vById.get(String(ln.voucher_id));
+          if (!v) continue;
+          const vt = String(v.voucher_type || "");
+          if (vt !== "Journal Voucher" && vt !== "Receipt Voucher") continue;
+          if (/void|cancel|reject|revers/i.test(String(v.status || ""))) continue;
+          const no = String(v.voucher_number || "");
+          // Cheque custody / realization, deposit and system postings are shown by their own rows.
+          if (/^VCH-/i.test(no)) continue;
+          const text = String(ln.description || "").toUpperCase();
+          const unit = customerUnitsList.find((u) => text.includes(u.toUpperCase())) || "";
+          out.push({
+            date: String(v.voucher_date || "").slice(0, 10),
+            refNo: no,
+            description: String(v.description || ln.description || vt),
+            property: "",
+            unit,
+            debit: Number(ln.debit_amount) || 0,
+            credit: Number(ln.credit_amount) || 0,
+            voucherType: vt,
+          });
+        }
+        if (!cancelled) setLedgerVoucherRows(out);
+      } catch {
+        if (!cancelled) setLedgerVoucherRows([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [currentCustomer?.id, customerLeases, customerUnitsList, pdcSyncTick]);
+
   const upcomingPdcs = useMemo(() => {
     return customerPdcs.filter(p => {
       const s = (p.status || "").toLowerCase().trim();
@@ -640,6 +717,7 @@ export function CustomerStatementSubModule({
         const isDeposited = st === "deposited";
         const chq = p.chequeNo || p.chequeNumber || (p as any).cheque_number || "";
         const lease = customerLeases.find(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId);
+        if (depositChequeKeys.has(`${String(p.leaseId || lease?.id || "")}|${String(chq).trim()}`)) return;
         rows.push({
           date: (isDeposited ? (p.depositDate || (p as any).deposit_date) : undefined) || p.clearedDate || (p as any).cleared_date || p.date || p.dueDate || p.depositDate || "2026-10-01",
           docType: "PDC_CLEARED",
@@ -693,6 +771,27 @@ export function CustomerStatementSubModule({
         });
       }
     });
+
+    // 3a. Receipts / journal entries found on the customer's receivable ledger that the store did not tie to them.
+    {
+      const seenRefs = new Set(rows.filter(r => r.docType === "RECEIPT" || r.docType === "PDC_CLEARED").map(r => String(r.refNo).trim().toUpperCase()));
+      ledgerVoucherRows.forEach(lr => {
+        if (seenRefs.has(lr.refNo.trim().toUpperCase())) return;
+        const amount = lr.credit - lr.debit;
+        if (Math.abs(amount) < 0.005) return;
+        rows.push({
+          date: lr.date,
+          docType: amount > 0 ? "RECEIPT" : "DEBIT_NOTE",
+          refNo: lr.refNo,
+          description: lr.description,
+          property: lr.property || currentCustomer.property || "Portfolio",
+          unit: lr.unit || currentCustomer.unit || "Unit",
+          debit: amount < 0 ? -amount : 0,
+          credit: amount > 0 ? amount : 0,
+          status: amount > 0 ? "Settled" : "Pending",
+        });
+      });
+    }
 
     // 3b. Replaced PDCs (e.g. replaced by Bank Transfer or Cash settlement)
     customerPdcs.forEach(p => {
@@ -875,7 +974,7 @@ export function CustomerStatementSubModule({
         }
       }
     };
-  }, [currentCustomer, receivableInvoices, customerLeases, customerPdcs, vouchers, creditDebitNotes, fromDate, toDate, unitFilter, typeFilter]);
+  }, [currentCustomer, receivableInvoices, customerLeases, customerPdcs, vouchers, creditDebitNotes, ledgerVoucherRows, depositChequeKeys, fromDate, toDate, unitFilter, typeFilter]);
 
   // Ageing comes from the server (same /api/accounting/ageing the AR/AP ageing report uses), by days past due
   // date, so this statement and that report always agree. The browser-side bucketing above is only a fallback
@@ -887,7 +986,11 @@ export function CustomerStatementSubModule({
     if (!name) { setServerAging(null); return; }
     const load = () => ageingApi.get("ar").then((res) => {
       if (cancelled) return;
-      const mine = (res.data || []).filter((p: any) => String(p.partyName || "").trim().toLowerCase() === name);
+      // Invoices store the tenant name as typed ("M/s QATAR KENTZ"), the customer record as "M/s. QATAR KENTZ":
+      // compare names without title, dots and spacing so the buckets are never empty for the wrong reason.
+      const norm = (n: string) => n.toLowerCase().replace(/^(ms\.?|mr\.?|mrs\.?|dr\.?|m\/s\.?)\s*/i, "").replace(/[^a-z0-9]/g, "");
+      const target = norm(name);
+      const mine = (res.data || []).filter((p: any) => norm(String(p.partyName || "")) === target);
       const sum = (k: string) => Math.round(mine.reduce((a: number, p: any) => a + Number(p[k] || 0), 0) * 100) / 100;
       setServerAging({
         current: Math.round((sum("current") + sum("days1To30")) * 100) / 100,

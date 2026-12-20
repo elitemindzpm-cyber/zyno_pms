@@ -1430,9 +1430,15 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           if (!(end > vacateMs)) continue;
           if (start > vacateMs) amount = rent;
           else {
-            const totalDays = Math.max(1, Math.ceil((end - start) / 86400000));
-            const futureDays = Math.max(0, Math.ceil((end - vacateMs) / 86400000));
-            amount = rent * Math.min(1, futureDays / totalDays);
+            // Days are inclusive (1-30 Nov is 30 days). A month-long service period uses the 30-day commercial
+            // month the revenue engine uses, so a tenant leaving on the 14th owes 14/30 and 16/30 is reversed.
+            const periodDays = Math.max(1, Math.round((end - start) / 86400000) + 1);
+            const usedDays = Math.max(0, Math.min(periodDays, Math.round((vacateMs - start) / 86400000) + 1));
+            if (periodDays >= 28 && periodDays <= 31) {
+              amount = rent * (30 - Math.min(30, usedDays)) / 30;
+            } else {
+              amount = rent * (periodDays - usedDays) / periodDays;
+            }
           }
         } else {
           if (new Date(ev.posting_date).getTime() <= vacateMs) continue;
