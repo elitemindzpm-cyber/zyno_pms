@@ -776,7 +776,13 @@ export function CustomerStatementSubModule({
     {
       const seenRefs = new Set(rows.filter(r => r.docType === "RECEIPT" || r.docType === "PDC_CLEARED").map(r => String(r.refNo).trim().toUpperCase()));
       ledgerVoucherRows.forEach(lr => {
-        if (seenRefs.has(lr.refNo.trim().toUpperCase())) return;
+        const ref = lr.refNo.trim().toUpperCase();
+        if (seenRefs.has(ref)) return;
+        // Only manual receipts / journals. Invoices, credit and debit notes and cheque postings have their own rows
+        // (also posted as "Journal"), so taking them here would count them twice.
+        if (!/^(RV|JV|CSH|BNK|TRF|PV)[-_]/i.test(ref)) return;
+        if (allInvoices.some(i => String(i.invoice_no || "").trim().toUpperCase() === ref)) return;
+        if (creditDebitNotes.some(n => [n?.note_number, n?.voucher_number].some(x => String(x || "").trim().toUpperCase() === ref))) return;
         const amount = lr.credit - lr.debit;
         if (Math.abs(amount) < 0.005) return;
         rows.push({
