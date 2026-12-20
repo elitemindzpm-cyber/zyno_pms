@@ -9,3 +9,4 @@ do not run them again.
 | `1000023.ts` | 2026-12-14 | Posted the missing bank-deposit leg of cheque 1000023 (OS41-24, QAR 3,692) to CBQ 12000002 on 2026-11-01 (voucher 1000023-23). |
 | `csh-rec-1000069.ts` | 2026-12-14 | Moved the cash line of CSH-REC-1000069 (QAR 4,900) from "Cash - OS40-44" (121002713) to Cash In Hand (12100001). |
 | `csh-rec-1000069-collector.ts` | 2026-12-14 | Tagged CSH-REC-1000069 as collected by Admin (alameenadmin@yopmail.com). |
+| `receipt-voucher-dimensions.ts` | 2026-12-20 | Stamped unit, customer, lease and property on the ledger lines of 43 Receipt Vouchers (RV-2026-000019 to 000074) that had none, so they reach the customer statement and receivables ageing. |

@@ -153,7 +153,9 @@ export function extractVoucherDimensions(
   tenantHint?: string | null,
   propertyFallback = ""
 ): { property_name: string; unit_ref: string; tenant_name: string } {
-  const desc = (description || "").trim();
+  // "M/s." (Messrs) is part of a company name, not a "tenant / unit" separator: protect its slash.
+  const MESSRS = "M\u0000s";
+  const desc = (description || "").trim().replace(/\bM\/s\b/gi, MESSRS);
   let unitRef = (unitHint || "").trim();
   let tenantName = (tenantHint || "").trim();
 
@@ -241,8 +243,8 @@ export function extractVoucherDimensions(
   const propertyName = resolveCanonicalPropertyName(effectivePropHint, unitRef, propertyFallback);
   return {
     property_name: propertyName,
-    unit_ref: unitRef,
-    tenant_name: tenantName,
+    unit_ref: unitRef.split(MESSRS).join("M/s"),
+    tenant_name: tenantName.split(MESSRS).join("M/s"),
   };
 }
 
