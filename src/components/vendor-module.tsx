@@ -252,12 +252,20 @@ export function VendorModule({ role }: { role: "admin" | "prop-mgr" }) {
     };
   }, [loadAll]);
 
+  // Vendor codes run in sequence (VND-0021, VND-0022 ...), like the supplier ledger codes.
+  function nextVendorCode(list: FinVendor[]): string {
+    const taken = new Set(list.map((v) => String(v.code || "").toUpperCase()));
+    let n = list.reduce((m, v) => Math.max(m, Number((v as any).id) || 0), list.length) + 1;
+    while (taken.has(`VND-${String(n).padStart(4, "0")}`)) n++;
+    return `VND-${String(n).padStart(4, "0")}`;
+  }
+
   // ── Vendor CRUD ────────────────────────────────────────────────────────────
   function openNewVendor() {
     setEditVendor(null);
     setVendorStep(1);
     setVendorForm({
-      code: "VND-" + String(Date.now()).slice(-4), name: "", contact_person: "", email: "", phone: "", tax_number: "", address: "", city: "", country: "Qatar", vendor_type: "Supplier", payment_terms: "Net 30 Days", settlement_mode: "Bank Wire / Electronic Transfer (QNB)", currency: "QAR", status: "Active", notes: "",
+      code: nextVendorCode(vendors), name: "", contact_person: "", email: "", phone: "", tax_number: "", address: "", city: "", country: "Qatar", vendor_type: "Supplier", payment_terms: "Net 30 Days", settlement_mode: "Bank Wire / Electronic Transfer (QNB)", currency: "QAR", status: "Active", notes: "",
       tax_rate: "0", tax_registration_date: new Date().toISOString().slice(0, 10), cr_expiry_date: "",
       terms_doc_name: "", company_profile_name: "", tax_cert_name: "",
       contact_name: "", contact_role: "Account Manager", contact_phone: "", contact_email: "", contact_primary: true,

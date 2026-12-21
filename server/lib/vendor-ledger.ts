@@ -148,13 +148,15 @@ export async function ensureVendorLedgerTx(
   // Check existing supplier SL under 21000 matching vendor name (ignoring 21000 and placeholder 21000001)
   const candidates = await tx.fin_coa_accounts.findMany({
     where: {
-      account_code: { startsWith: `${VENDOR_AP_PARENT_GL_CODE}1` },
+      account_code: { startsWith: VENDOR_AP_PARENT_GL_CODE },
       is_active: true,
     },
     orderBy: { account_code: 'asc' },
   });
+  // Any supplier ledger under 21000 (older 21000001-21000011 codes as well as 21000101 onward) counts, so a supplier
+  // that already has a ledger is never given a second one.
   const existingFin = candidates.find(
-    (c: any) => String(c.account_name || '').trim().toLowerCase() === normalizedName,
+    (c: any) => String(c.account_code) !== VENDOR_AP_PARENT_GL_CODE && String(c.account_name || '').trim().toLowerCase() === normalizedName,
   );
   if (existingFin) {
     return {
@@ -169,7 +171,7 @@ export async function ensureVendorLedgerTx(
     orderBy: { code: 'asc' },
   });
   const existingSl = slCandidates.find(
-    (s: any) => /^210001\d+$/.test(String(s.code)) && String(s.name || '').trim().toLowerCase() === normalizedName,
+    (s: any) => /^21000\d+$/.test(String(s.code)) && String(s.name || '').trim().toLowerCase() === normalizedName,
   );
 
   const glRow = await tx.coa_gl.findUnique({ where: { code: VENDOR_AP_PARENT_GL_CODE } });

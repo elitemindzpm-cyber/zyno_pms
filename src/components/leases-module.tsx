@@ -498,7 +498,9 @@ export function LeasesModule({ role }: LeasesModuleProps) {
           const rIsActive = String(r.lease_status || "").toUpperCase() === "ACTIVE";
           if (!rIsActive) return false;
           if (r.renewal_of && (r.renewal_of === lNum || r.renewal_of === lId)) return true;
-          if (lUnit && rUnit === lUnit && toRawDate(r.commencement_date) >= toRawDate(l.expiry_date)) return true;
+          // A later lease on the same unit is a renewal only for the same tenant; a new tenant after a move-out is not.
+          const sameTenant = (a: any, b: any) => { const f = (x: any) => String(x || '').toLowerCase().replace(/\b(mr|mrs|ms|miss|m\/s|messrs|dr)\b/g, '').replace(/[^a-z0-9]/g, ''); const x = f(getTenantName(a)), y = f(getTenantName(b)); return !x || !y || x === y; };
+          if (lUnit && rUnit === lUnit && sameTenant(l, r) && toRawDate(r.commencement_date) >= toRawDate(l.expiry_date)) return true;
           return false;
         });
         if (hasActiveRenewal) {

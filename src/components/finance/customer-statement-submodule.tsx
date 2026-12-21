@@ -433,7 +433,7 @@ export function CustomerStatementSubModule({
           f._used = true;
           merged.push({
             id: `fin-${f.id}`,
-            leaseId: f._leaseId,
+            leaseId: f._leaseId || f.lease_id || undefined,
             chequeNo: chq,
             chequeNumber: chq,
             bank: f._bank || "",
@@ -583,7 +583,7 @@ export function CustomerStatementSubModule({
           const v = vById.get(String(ln.voucher_id));
           if (!v) continue;
           const vt = String(v.voucher_type || "");
-          if (vt !== "Journal Voucher" && vt !== "Receipt Voucher") continue;
+          if (!/^(journal|receipt)/i.test(vt)) continue;
           if (/void|cancel|reject|revers/i.test(String(v.status || ""))) continue;
           const no = String(v.voucher_number || "");
           // Cheque custody / realization, deposit and system postings are shown by their own rows.
@@ -717,7 +717,10 @@ export function CustomerStatementSubModule({
         const isDeposited = st === "deposited";
         const chq = p.chequeNo || p.chequeNumber || (p as any).cheque_number || "";
         const lease = customerLeases.find(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId);
-        if (depositChequeKeys.has(`${String(p.leaseId || lease?.id || "")}|${String(chq).trim()}`)) return;
+        const chqKey = String(chq).trim();
+        const leaseKeys = [p.leaseId, (p as any).lease_id, lease?.id, (lease as any)?.reservationId]
+          .filter(Boolean).map((x) => String(x));
+        if (leaseKeys.some((k) => depositChequeKeys.has(`${k}|${chqKey}`))) return;
         rows.push({
           date: (isDeposited ? (p.depositDate || (p as any).deposit_date) : undefined) || p.clearedDate || (p as any).cleared_date || p.date || p.dueDate || p.depositDate || "2026-10-01",
           docType: "PDC_CLEARED",
