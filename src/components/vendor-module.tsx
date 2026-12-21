@@ -255,7 +255,7 @@ export function VendorModule({ role }: { role: "admin" | "prop-mgr" }) {
   // Vendor codes run in sequence (VND-0021, VND-0022 ...), like the supplier ledger codes.
   function nextVendorCode(list: FinVendor[]): string {
     const taken = new Set(list.map((v) => String(v.code || "").toUpperCase()));
-    let n = list.reduce((m, v) => Math.max(m, Number((v as any).id) || 0), list.length) + 1;
+    let n = list.reduce((m, v) => Math.max(m, Number(/^VND-(\d+)$/i.exec(String(v.code || ""))?.[1]) || 0), 0) + 1;
     while (taken.has(`VND-${String(n).padStart(4, "0")}`)) n++;
     return `VND-${String(n).padStart(4, "0")}`;
   }
