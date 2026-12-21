@@ -4272,6 +4272,23 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       return;
     }
 
+    // One tenant per unit at a time: refuse a lease that overlaps another open lease on the same unit. A lease whose
+    // tenant moved out (move-out date saved) only counts up to that date.
+    {
+      const newStart = String(form.startDate || reservation.startDate || "").slice(0, 10);
+      const clash = leases.find((o) => {
+        if (String(o.unit) !== String(reservation.unit)) return false;
+        const st = String(o.status || "").toLowerCase();
+        if (["closed", "checkout", "checked_out", "terminated", "cancelled", "canceled", "renewed", "expired"].includes(st)) return false;
+        const oEnd = String((o as any).actualVacateDate || o.endDate || "").slice(0, 10);
+        return !!newStart && !!oEnd && oEnd >= newStart;
+      });
+      if (clash) {
+        toast.error(`Unit ${reservation.unit} is still leased to ${clash.tenantName} until ${String((clash as any).actualVacateDate || clash.endDate).slice(0, 10)}. Close that lease with the move-out date first (Check-Out > Close Lease / Move-Out).`);
+        return;
+      }
+    }
+
     // CBNet / Defaulter Blacklist Risk Check (Article 357 Penal Code compliance)
     const isTenantBlacklisted = (customer as any).customer_status === "Blacklisted" || (customer as any).customerStatus === "Blacklisted" || (customer as any).cbnet_status === "Blacklisted";
     if (isTenantBlacklisted) {
