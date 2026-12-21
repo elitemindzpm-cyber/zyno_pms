@@ -14,3 +14,4 @@ do not run them again.
 | `receipt-voucher-dimensions.ts` (second run) | 2026-12-21 | Stamped unit, customer, lease and property on RV-2026-000075 to 000085 (11 receipts posted before the fix was live). |
 | `close-oa25-13-old-lease.ts` | 2026-12-21 | Closed lease LS-2026-226 (QATAR KENTZ, OA25-13) with move-out date 30-09-2026. |
 | `renumber-vendor-codes.ts` | 2026-12-21 | Renumbered the 17 vendors VND-0001 to VND-0017 in creation order. |
+| `unit-status-from-leases.ts` | 2026-12-21 | Set OS41-09, NA71-21, PQ50-303 and OA25-13 to Occupied with their current lease and tenant (they were Available while leased). |
