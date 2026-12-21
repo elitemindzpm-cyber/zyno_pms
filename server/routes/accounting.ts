@@ -1998,6 +1998,21 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
           (id, invoice_no, tenant, property, unit, customer_id, lease_id, invoice_date, due_date, stream, account_code, amount, status, billing_period, notes, voucher_number)
           VALUES (${randomUUID()}, ${invoiceNo}, ${inv.tenant || null}, ${inv.property || null}, ${unit || null}, ${inv.customerId || inv.customer_id || null},
                   ${dims.lease_id || inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${String(inv.account_code)}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
+        // Month-end matching: cheques are posted to the tenant's receivable when they are received, before this
+        // invoice exists, so the tenant may already be in credit. Where that credit covers the invoice, settle it
+        // now (fully or in part) instead of leaving it Pending next to a ledger balance of zero.
+        const matchCustomer = dims.customer_id ?? (inv.customerId || inv.customer_id || null);
+        if (matchCustomer) {
+          const bal = await tx.$queryRaw<any[]>`SELECT COALESCE(SUM(l.debit_amount - l.credit_amount), 0) AS net
+            FROM fin_voucher_lines l JOIN fin_vouchers v ON v.id = l.voucher_id
+            WHERE l.customer_id = ${matchCustomer} AND l.account_code LIKE '12413%' AND v.status = 'Posted'`;
+          const netAfter = money2(Number(bal[0]?.net) || 0); // includes this invoice's debit
+          const covered = netAfter <= 0.005 ? amount : money2(amount - netAfter);
+          if (covered > 0.005) {
+            const status = covered >= amount - 0.005 ? 'Paid' : 'Partial';
+            await tx.$executeRaw`UPDATE fin_ar_invoices SET status = ${status}, paid_amount = ${Math.min(covered, amount)} WHERE invoice_no = ${invoiceNo}`;
+          }
+        }
         return { createdNo: invoiceNo };
       });
       if ('skipReason' in outcome) skipped.push({ invoice_no: invoiceNoReq, reason: outcome.skipReason });
