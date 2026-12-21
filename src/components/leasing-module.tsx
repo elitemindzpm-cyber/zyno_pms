@@ -3346,10 +3346,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             : item
         )
       );
-      setUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
-      setRealUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
+      const heldB = unitHeldByOtherLease(lease);
+      if (!heldB) setUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
+      if (!heldB) setRealUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
       // Exactly this lease's unit: "Flat02" exists in every property.
-      void updateUnitForLease({
+      if (!heldB) void updateUnitForLease({
         status: targetDisp,
         lease_status: "VACANT",
         current_tenant: null,
@@ -3386,6 +3387,19 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     return { cancelledCount, totalCancelledAmount };
   }
 
+  // True when another lease on the same unit (same property) is still open: a new tenant's lease created before the old
+  // tenant's check-out was finished. Releasing the unit then would mark an occupied unit Available.
+  function unitHeldByOtherLease(lease: Lease): boolean {
+    const prop = String(lease.property || "").trim().toLowerCase();
+    return leases.some((o) =>
+      o.id !== lease.id &&
+      o.unit === lease.unit &&
+      String(o.property || "").trim().toLowerCase() === prop &&
+      !["closed", "checkout", "checked_out", "terminated", "cancelled", "canceled", "renewed", "expired"].includes(String(o.status || "").toLowerCase()) &&
+      !(o as any).actualVacateDate,
+    );
+  }
+
   async function applyMoveOutCorrection() {
     if (!moveOutFix) return;
     const lease = leases.find((l) => l.id === moveOutFix.leaseId);
@@ -3404,7 +3418,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         return next;
       });
       // Free the unit if it is still held by this lease, then reverse the rent billed after the move-out date.
-      const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && String(l.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase() && l.status !== "closed" && l.status !== "checkout");
+      const reLetByOther = unitHeldByOtherLease(lease);
       if (!reLetByOther) {
         const sameProp = (it: any) => String(it.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase();
         setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProp(item) ? { ...item, status: "Available" as Unit["status"] } : item)));
@@ -7447,9 +7461,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setLeases((items) => items.map((item) => (
       item.id === lease.id ? { ...item, status: "closed" as LeaseStatus, actualVacateDate: vacatedOn } : item
     )));
-    setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
-    setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
-    void updateUnitForLease({
+    const heldC = unitHeldByOtherLease(lease);
+    if (!heldC) setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
+    if (!heldC) setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
+    if (!heldC) void updateUnitForLease({
       status: releasedStatus,
       lease_status: "VACANT",
       current_tenant: null,
@@ -7463,7 +7478,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
         else window.dispatchEvent(new Event("pms_data_updated"));
       });
-    toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
+    toast.success(heldC ? `Check-out recorded. Unit ${lease.unit} stays occupied: a newer lease is open on it. Deposit settlement remains open.` : `Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
 
     // Cancel any remaining unpresented PDCs at checkout completion
     if (completeCheckoutForm.cancelRemainingPdcs !== false) {
