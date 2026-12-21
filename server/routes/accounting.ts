@@ -1258,7 +1258,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
              COALESCE(l.description, v.description) AS description,
              l.debit_amount AS debit,
              l.credit_amount AS credit,
-             COALESCE(p.title, cc.name) AS property_name,
+             CASE WHEN EXISTS (SELECT 1 FROM employees emp WHERE emp.employee_id_code = cc.code) THEN 'Corporate Office / Head Office' ELSE COALESCE(p.title, cc.name) END AS property_name,
              cc.name AS cost_center_name,
              u.unit_ref AS unit_ref,
              COALESCE(cu.display_name, cu.full_name) AS tenant_name
@@ -1548,7 +1548,7 @@ router.get('/journals', async (req: Request, res: Response) => {
              v.reference_no AS reference, v.description AS narration, v.total_amount AS amount,
              l.id AS lid, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name,
              l.debit_amount AS debit, l.credit_amount AS credit,
-             COALESCE(p.title, cc.name) AS property_name
+             CASE WHEN EXISTS (SELECT 1 FROM employees emp WHERE emp.employee_id_code = cc.code) THEN 'Corporate Office / Head Office' ELSE COALESCE(p.title, cc.name) END AS property_name
         FROM fin_vouchers v
         JOIN fin_voucher_lines l ON l.voucher_id = v.id
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
@@ -2072,6 +2072,9 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
     if (!invoiceNo || !date || amount <= 0) return res.status(400).json({ error: 'invoice_no, a date and an amount above zero are required' });
     const lines: any[] = Array.isArray(b.lines) && b.lines.length ? b.lines : [{ account_code: b.account_code, amount }];
     const debitLines = lines.filter((l) => l.account_code && Number(l.amount) > 0).map((l) => ({ account_code: String(l.account_code), debit: money2(l.amount), credit: 0, description: l.description || null,
+      // The property picked on the line (a name or id). "Head Office" / "Corporate" resolve to no property, so the
+      // expense lands under Corporate Office / Head Office in the property P&L instead of an arbitrary building.
+      property_id: (l.property_id ?? l.property ?? b.property_id ?? null) ? String(l.property_id ?? l.property ?? b.property_id) : null,
       // Optional cost center (e.g. a company vehicle) per expense line, or one for the whole invoice.
       cost_center_id: (l.cost_center_id ?? b.cost_center_id) ? String(l.cost_center_id ?? b.cost_center_id) : null }));
     const total = money2(debitLines.reduce((a, l) => a + l.debit, 0));
