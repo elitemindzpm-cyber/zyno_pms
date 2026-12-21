@@ -590,6 +590,22 @@ export function CustomerStatementSubModule({
           if (/^VCH-/i.test(no)) continue;
           const text = String(ln.description || "").toUpperCase();
           const unit = customerUnitsList.find((u) => text.includes(u.toUpperCase())) || "";
+          // A line with no customer or lease is tied to this customer by its unit code only. A previous or later tenant
+          // of the same unit must not pick it up, so the voucher date has to fall inside one of this customer's leases
+          // on that unit (a month of grace after the end for late payments).
+          const tagged = Boolean(ln.customer_id) || Boolean(ln.lease_id && leaseIds.has(String(ln.lease_id)));
+          if (!tagged) {
+            const vDate = String(v.voucher_date || "").slice(0, 10);
+            const covered = customerLeases.some((l: any) => {
+              if (String(l.unit || "").trim().toUpperCase() !== unit.trim().toUpperCase()) return false;
+              const start = String(l.startDate || "").slice(0, 10);
+              const endRaw = String(l.actualVacateDate || l.endDate || "").slice(0, 10);
+              if (!start || !vDate) return true;
+              const endLimit = endRaw ? new Date(new Date(endRaw).getTime() + 31 * 86400000).toISOString().slice(0, 10) : "9999-12-31";
+              return vDate >= start && vDate <= endLimit;
+            });
+            if (unit && !covered) continue;
+          }
           out.push({
             date: String(v.voucher_date || "").slice(0, 10),
             refNo: no,
@@ -781,9 +797,30 @@ export function CustomerStatementSubModule({
       ledgerVoucherRows.forEach(lr => {
         const ref = lr.refNo.trim().toUpperCase();
         if (seenRefs.has(ref)) return;
-        // Only manual receipts / journals. Invoices, credit and debit notes and cheque postings have their own rows
-        // (also posted as "Journal"), so taking them here would count them twice.
-        if (!/^(RV|JV|CSH|BNK|TRF|PV)[-_]/i.test(ref)) return;
+        // Invoices, credit and debit notes and system postings have their own rows (also posted as "Journal"), so
+        // taking them here would count them twice.
+        if (/^(INV|APINV|CN|DN|VCH)[-_]/i.test(ref)) return;
+        // Manual receipts / journals (RV, JV, CSH ...) are taken as they are. Anything else is a cheque clearing
+        // ("1000059-25") or a bank transfer received in place of a cheque (a bank reference): credits only, and only
+        // when the cheque register has not already put the same payment on the statement.
+        const manualPrefix = /^(RV|JV|CSH|BNK|TRF|PV)[-_]/i.test(ref);
+        if (!manualPrefix) {
+          if (lr.credit - lr.debit <= 0.005) return;
+          const chqToken = (ref.split("-")[0] || "").trim();
+          const chqFromText = (/PDC (?:CLEARED|DEPOSITED)\s*[-–—]\s*([A-Z0-9]+)/i.exec(lr.description || "") || [])[1] || "";
+          const tokens = [chqToken, chqFromText].filter((t) => t && t.length >= 3);
+          const lrTime = new Date(lr.date).getTime();
+          const amt = lr.credit - lr.debit;
+          const alreadyShown = rows.some((r) => {
+            if (r.docType !== "RECEIPT" && r.docType !== "PDC_CLEARED") return false;
+            const hay = `${r.refNo} ${r.description}`.toUpperCase();
+            if (tokens.some((t) => hay.includes(t.toUpperCase()))) return true;
+            const sameUnit = !lr.unit || String(r.unit || "").trim().toUpperCase() === lr.unit.trim().toUpperCase();
+            const rTime = new Date(r.date).getTime();
+            return sameUnit && Math.abs(Number(r.credit) - amt) < 0.01 && Number.isFinite(rTime) && Math.abs(rTime - lrTime) <= 10 * 86400000;
+          });
+          if (alreadyShown) return;
+        }
         if (allInvoices.some(i => String(i.invoice_no || "").trim().toUpperCase() === ref)) return;
         if (creditDebitNotes.some(n => [n?.note_number, n?.voucher_number].some(x => String(x || "").trim().toUpperCase() === ref))) return;
         const amount = lr.credit - lr.debit;
@@ -808,9 +845,16 @@ export function CustomerStatementSubModule({
       if (st === "replaced" || (p as any).payment_method === "Bank Transfer") {
         const chq = p.chequeNo || p.chequeNumber || (p as any).cheque_number;
         const chqStr = String(chq || "").trim();
+        const pAmt = Number(p.amount) || 0;
+        const pTime = new Date(String(p.depositDate || p.clearedDate || p.date || p.dueDate || "")).getTime();
+        const pUnit = String(p.unit || (p as any).unit_ref || "").trim().toUpperCase();
         const alreadyHasVoucher = rows.some(r =>
           (r.docType === "RECEIPT" || r.docType === "PDC_CLEARED") &&
-          (r.refNo.includes(chqStr) || r.description.includes(chqStr))
+          (r.refNo.includes(chqStr) || r.description.includes(chqStr) ||
+            // the same payment already read from the ledger under its bank reference (no cheque number in the text)
+            (pAmt > 0 && Math.abs(Number(r.credit) - pAmt) < 0.01 && Number.isFinite(pTime) &&
+              Math.abs(new Date(r.date).getTime() - pTime) <= 10 * 86400000 &&
+              (!pUnit || String(r.unit || "").trim().toUpperCase() === pUnit)))
         );
         if (!alreadyHasVoucher) {
           const lease = customerLeases.find(l => l.id === p.leaseId || (l as any).reservationId === p.leaseId);

@@ -692,24 +692,54 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
     };
     const headerPropId = resolvePropId(input.property_id);
 
+    // A voucher that touches Tenant Receivables (12413xxx) but names no unit / customer / lease would never reach the
+    // customer's statement or the ageing. Cheque clearings and bank transfers received in place of a cheque arrive
+    // like that, with the unit only in the narration (e.g. "PDC Cleared - 1000059 - NA71-17"). The unit code and the
+    // voucher date identify the lease, so the dimensions are filled in here, for every posting path.
+    let dimUnitId = input.unit_id || null;
+    let dimCustomerId = input.customer_id || input.tenant_id || null;
+    let dimLeaseId = input.lease_id || null;
+    let dimPropId: string | null = null;
+    if (!dimUnitId && !dimLeaseId && !dimCustomerId && lines.some((l) => l.account_code.startsWith('12413'))) {
+      const text = [input.description, ...lines.map((l) => l.description)].filter(Boolean).join(' ');
+      const code = (text.match(/\b([A-Z]{2}\d{2}-[A-Z0-9]+)\b/i) || [])[1];
+      if (code) {
+        const us = await tx.$queryRawUnsafe(`SELECT id, property_id FROM units WHERE unit_ref = ?`, code.toUpperCase());
+        if (us.length === 1) {
+          const ls = await tx.$queryRawUnsafe(
+            `SELECT id, customer_id, property_id FROM leases
+              WHERE unit_id = ? AND deleted_at IS NULL AND commencement_date <= ? AND (expiry_date >= ? OR actual_vacate_date >= ?)
+              ORDER BY commencement_date DESC`, us[0].id, date, date, date);
+          dimUnitId = String(us[0].id);
+          if (ls.length) {
+            dimLeaseId = String(ls[0].id);
+            dimCustomerId = ls[0].customer_id ? String(ls[0].customer_id) : null;
+            dimPropId = String(ls[0].property_id || us[0].property_id || '') || null;
+          } else {
+            dimPropId = us[0].property_id ? String(us[0].property_id) : null;
+          }
+        }
+      }
+    }
+
     const eventId = randomUUID();
     const metadataJson = JSON.stringify({ voucher_type: type });
     await tx.$executeRaw`INSERT INTO fin_accounting_events
       (id, event_type, status, event_date, posting_date, source_type, source_id, reference_number, description, idempotency_key,
        property_id, unit_id, customer_id, tenant_id, lease_id, total_debit, total_credit, metadata, created_by)
       VALUES (${eventId}, 'MANUAL_JOURNAL', 'DRAFT', ${date}, ${date}, ${input.source_type || 'MANUAL_VOUCHER'}, ${input.source_id || null}, ${reference}, ${input.description || null},
-              ${idempotencyKey}, ${headerPropId}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
-              ${orgId()}, ${input.lease_id || null}, ${totalDebit}, ${totalCredit}, ${metadataJson}, ${input.created_by || null})`;
+              ${idempotencyKey}, ${headerPropId ?? dimPropId}, ${dimUnitId}, ${dimCustomerId},
+              ${orgId()}, ${dimLeaseId}, ${totalDebit}, ${totalCredit}, ${metadataJson}, ${input.created_by || null})`;
     let n = 0;
     for (const l of lines) {
       n += 1;
-      const linePropId = resolvePropId(l.property_id) ?? headerPropId;
+      const linePropId = resolvePropId(l.property_id) ?? headerPropId ?? dimPropId;
       const lineCostCenterId = l.cost_center_id ?? (input.cost_center_id ? String(input.cost_center_id).trim() : null);
       await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
         (id, event_id, line_number, account_code, account_name, debit, credit, description, property_id, cost_center_id, unit_id, customer_id, tenant_id, lease_id)
         VALUES (${randomUUID()}, ${eventId}, ${n}, ${l.account_code}, ${names.get(l.account_code) || null}, ${l.debit}, ${l.credit},
-                ${l.description}, ${linePropId}, ${lineCostCenterId}, ${input.unit_id || null}, ${input.customer_id || input.tenant_id || null},
-                ${orgId()}, ${input.lease_id || null})`;
+                ${l.description}, ${linePropId}, ${lineCostCenterId}, ${dimUnitId}, ${dimCustomerId},
+                ${orgId()}, ${dimLeaseId})`;
     }
 
     return postAccountingEvent(eventId, tx);
