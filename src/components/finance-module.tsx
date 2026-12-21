@@ -5789,6 +5789,12 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         toast.error(`Journal voucher is unbalanced! Total Debit (QAR ${totalDr.toLocaleString()}) must equal Total Credit (QAR ${totalCr.toLocaleString()}).`);
         return;
       }
+      // A line on Tenant Receivables must name the tenant lease (unit), or it never reaches the customer statement or ageing.
+      const untiedReceivable = journalLines.find((l) => accountCode(l.account).startsWith("12413") && !l.leaseRef);
+      if (untiedReceivable) {
+        toast.error("A Tenant Receivables line needs the tenant lease and unit. Select the lease on that line before posting.");
+        return;
+      }
 
       try {
         const { data: propRows } = await db.from("properties").select("id, title, property_code");
