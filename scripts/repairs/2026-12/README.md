@@ -15,3 +15,4 @@ do not run them again.
 | `close-oa25-13-old-lease.ts` | 2026-12-21 | Closed lease LS-2026-226 (QATAR KENTZ, OA25-13) with move-out date 30-09-2026. |
 | `renumber-vendor-codes.ts` | 2026-12-21 | Renumbered the 17 vendors VND-0001 to VND-0017 in creation order. |
 | `unit-status-from-leases.ts` | 2026-12-21 | Set OS41-09, NA71-21, PQ50-303 and OA25-13 to Occupied with their current lease and tenant (they were Available while leased). |
+| `pq50-502-cheque-credits.ts` | 2026-12-21 | Stamped the two PQ50-502 cheque credits (1000011-37, 1000012-42; 7,108 each) with lease LS-2026-329 (Charly Joseph Wehbe). |
