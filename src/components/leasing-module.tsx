@@ -1875,11 +1875,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           ? "renewal_confirmed"
           : isExpired
             ? "expired"
-            : idx % 3 === 0
-              ? "awaiting_response"
-              : idx % 3 === 1
-                ? "under_discussion"
-                : "renewal_confirmed";
+            : "awaiting_response";
 
         const existingIdx = updated.findIndex((r) => r.leaseId === lease.id);
         if (existingIdx >= 0) {
@@ -3389,6 +3385,18 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
   // True when another lease on the same unit (same property) is still open: a new tenant's lease created before the old
   // tenant's check-out was finished. Releasing the unit then would mark an occupied unit Available.
+  // Writes a vacated unit back to the database (status + cleared tenant/contract), so it is available after a reload.
+  function releaseUnitInDb(lease: Lease, status: Unit["status"]) {
+    void updateUnitForLease({
+      status, lease_status: "VACANT", current_tenant: null, contract_no: null,
+      contract_start_date: null, contract_end_date: null, current_rent: null, updated_at: new Date().toISOString(),
+    }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property })
+      .then((ok) => {
+        if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
+        else window.dispatchEvent(new Event("pms_data_updated"));
+      });
+  }
+
   function unitHeldByOtherLease(lease: Lease): boolean {
     const prop = String(lease.property || "").trim().toLowerCase();
     return leases.some((o) =>
@@ -5473,6 +5481,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     return true;
   }
 
+  // Saves the corrected contract details without printing, so they can be fixed or completed after the contract was printed.
+  async function saveContractReviewOnly() {
+    if (!contractReview) return;
+    await saveContractReviewEdits();
+    setContractReview(null);
+  }
+
   // Generates the printout from the lease data plus whatever was corrected in the review dialog.
   async function printContractFromReview() {
     if (!contractReview) return;
@@ -5481,13 +5496,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       toast.error(`Enter ${missing.map((f) => f.label).join(", ")} before generating the contract.`);
       return;
     }
-  // Saves the corrected contract details without printing, so they can be fixed or completed after the contract was printed.
-  async function saveContractReviewOnly() {
-    if (!contractReview) return;
-    await saveContractReviewEdits();
-    setContractReview(null);
-  }
-
     if (!(await saveContractReviewEdits())) return;
     const { raw, draft: v } = contractReview;
     const num = (s: string) => Number(String(s).replace(/,/g, "")) || 0;
@@ -5860,6 +5868,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     } else {
       alert("No leases are due for renewal within 60 days, or notices have already been generated.");
     }
+  }
+
+  // A lease is only "already renewed" when its status says so or a successor lease exists on the same unit.
+  // "Renewal Confirmed" alone (tenant agreed) must still allow the renewal contract to be created.
+  function leaseAlreadyRenewed(lease?: Lease | null): boolean {
+    if (!lease) return false;
+    if (String(lease.status || (lease as any).lease_status || "").toLowerCase() === "renewed") return true;
+    return (leases || []).some(o =>
+      o.id !== lease.id && o.unit === lease.unit && o.property === lease.property &&
+      ((o as any).renewalOf === lease.id || (o as any).renewal_of === lease.id));
   }
 
   function openRenewalModal(renewal: RenewalCase) {
@@ -6589,7 +6607,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         // If the unit has already been re-let, settling the old deposit must not free it again.
         const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.status !== "closed");
         if (!reLetByOther) {
-          setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"] } : item)));
+          const disp = (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"];
+          setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: disp } : item)));
+          // Also release the unit in the database; otherwise it stays Occupied after a reload and cannot be re-let.
+          releaseUnitInDb(lease, disp);
         }
       }
     }
@@ -6962,7 +6983,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         // If the unit has already been re-let, settling the old deposit must not free it again.
         const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.status !== "closed");
         if (!reLetByOther) {
-          setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"] } : item)));
+          const disp = (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"];
+          setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: disp } : item)));
+          // Also release the unit in the database; otherwise it stays Occupied after a reload and cannot be re-let.
+          releaseUnitInDb(lease, disp);
         }
       }
     }
@@ -10310,6 +10334,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           </div>
           <div className="px-6 py-3.5 bg-muted/40 border-t flex justify-end gap-2.5">
             <Button variant="outline" size="sm" onClick={() => setContractReview(null)}>Cancel</Button>
+            <Button variant="secondary" size="sm" onClick={saveContractReviewOnly}>Save Details</Button>
             <Button size="sm" onClick={printContractFromReview}>Save &amp; Generate Contract</Button>
           </div>
         </DialogContent>
@@ -10334,7 +10359,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               const cell = (label: string, value: string) => (
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
-            <Button variant="secondary" size="sm" onClick={saveContractReviewOnly}>Save Details</Button>
                   <p className="text-sm font-semibold truncate" title={value}>{value || "—"}</p>
                 </div>
               );
@@ -17504,6 +17528,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <Download className="mr-2 h-4 w-4" />
                             Download Agreement
                           </Button>
+                          <Button size="sm" variant="outline" onClick={() => downloadLeaseAgreement(lease)}>
+                            <FileSignature className="mr-2 h-4 w-4" />
+                            Edit Contract Details
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"
@@ -17528,10 +17556,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                                   collectionScope: "deposit_only",
                                   paymentMode: "PDC",
                                   chequeBank: "QNB",
-                          <Button size="sm" variant="outline" onClick={() => downloadLeaseAgreement(lease)}>
-                            <FileSignature className="mr-2 h-4 w-4" />
-                            Edit Contract Details
-                          </Button>
                                   payerName: lease?.tenantName || "Tenant",
                                   depositAmount: String(lease?.securityDeposit || lease?.monthlyRent || 0),
                                   depositMode: "Cash",
@@ -18528,7 +18552,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={renewal?.status === "renewal_confirmed" || renewal?.status === "non_renewal_confirmed"}
+                            disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
                             onClick={() => {
                               setSelectedDiscussRenewal(renewal);
                               setDiscussRenewalForm({
@@ -18546,7 +18570,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={renewal?.status === "renewal_confirmed" || renewal?.status === "non_renewal_confirmed"}
+                            disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
                             onClick={() => openRenewalModal(renewal)}
                           >
                             Renew
@@ -18555,7 +18579,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={renewal?.status === "renewal_confirmed" || renewal?.status === "non_renewal_confirmed"}
+                              disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
                               onClick={() => {
                                 setIsFixedTenantCheckout(true);
                                 setCheckoutWorkflowLease(lease);

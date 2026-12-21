@@ -419,6 +419,8 @@ export interface PayableInvoiceLine {
   account: string;
   account_code: string;
   property: string;
+  /** Resolved properties.id of the selected property (absent for Head Office / vehicles). */
+  property_id?: string;
   description?: string;
   amount: number;
   /** fin_cost_centers id (e.g. a company vehicle), optional. */
