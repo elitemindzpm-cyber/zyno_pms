@@ -15,3 +15,4 @@ do not run them again.
 | `close-oa25-13-old-lease.ts` | 2026-12-21 | Closed lease LS-2026-226 (QATAR KENTZ, OA25-13) with move-out date 30-09-2026. |
 | `renumber-vendor-codes.ts` | 2026-12-21 | Renumbered the 17 vendors VND-0001 to VND-0017 in creation order. |
 | `unit-status-from-leases.ts` | 2026-12-21 | Set OS41-09, NA71-21, PQ50-303 and OA25-13 to Occupied with their current lease and tenant (they were Available while leased). |
+| `apply-confirmed-move-outs.ts` | 2026-12-21 | Closed 10 leases with their end date as move-out date (OA24-03, BO61-47, MS80-26, BO61-39, PQ50-405, MN30-02, PQ50-504, MN31-301, MN31-403, PQ50-305; PQ50-205 left open) and set OS41-17, PQ50-306, OA24-05, OA25-04, PQ50-205, PQ50-305 to Available with tenant fields cleared. |
