@@ -5481,6 +5481,13 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       toast.error(`Enter ${missing.map((f) => f.label).join(", ")} before generating the contract.`);
       return;
     }
+  // Saves the corrected contract details without printing, so they can be fixed or completed after the contract was printed.
+  async function saveContractReviewOnly() {
+    if (!contractReview) return;
+    await saveContractReviewEdits();
+    setContractReview(null);
+  }
+
     if (!(await saveContractReviewEdits())) return;
     const { raw, draft: v } = contractReview;
     const num = (s: string) => Number(String(s).replace(/,/g, "")) || 0;
@@ -10263,7 +10270,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             <DialogTitle className="text-base font-bold">Review Lease Contract Details</DialogTitle>
             <DialogDescription className="text-xs">
               Check every detail that will be printed and correct anything that is wrong. Changes are saved to the lease, customer, unit and property
-              records when you generate the contract. Contract No., contract date, the tenant's English name and the landlord's address are print-only.
+              records when you save or generate the contract. You can reopen this form at any time from "Edit Contract Details" on the lease to correct or complete anything (Building No., address and so on). Contract No., contract date, the tenant's English name and the landlord's address are print-only.
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
@@ -10327,6 +10334,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               const cell = (label: string, value: string) => (
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+            <Button variant="secondary" size="sm" onClick={saveContractReviewOnly}>Save Details</Button>
                   <p className="text-sm font-semibold truncate" title={value}>{value || "—"}</p>
                 </div>
               );
@@ -17520,6 +17528,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                                   collectionScope: "deposit_only",
                                   paymentMode: "PDC",
                                   chequeBank: "QNB",
+                          <Button size="sm" variant="outline" onClick={() => downloadLeaseAgreement(lease)}>
+                            <FileSignature className="mr-2 h-4 w-4" />
+                            Edit Contract Details
+                          </Button>
                                   payerName: lease?.tenantName || "Tenant",
                                   depositAmount: String(lease?.securityDeposit || lease?.monthlyRent || 0),
                                   depositMode: "Cash",
