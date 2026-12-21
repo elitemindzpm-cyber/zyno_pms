@@ -12,3 +12,5 @@ do not run them again.
 | `receipt-voucher-dimensions.ts` | 2026-12-20 | Stamped unit, customer, lease and property on the ledger lines of 43 Receipt Vouchers (RV-2026-000019 to 000074) that had none, so they reach the customer statement and receivables ageing. |
 | `merge-qatar-cool-ledger.ts` | 2026-12-21 | Moved the one posting (PV-2026-000024, debit 26,895) from the duplicate supplier ledger 21000113 to 21000011 Qatar Cool, and deactivated 21000113. |
 | `receipt-voucher-dimensions.ts` (second run) | 2026-12-21 | Stamped unit, customer, lease and property on RV-2026-000075 to 000085 (11 receipts posted before the fix was live). |
+| `close-oa25-13-old-lease.ts` | 2026-12-21 | Closed lease LS-2026-226 (QATAR KENTZ, OA25-13) with move-out date 30-09-2026. |
+| `renumber-vendor-codes.ts` | 2026-12-21 | Renumbered the 17 vendors VND-0001 to VND-0017 in creation order. |
