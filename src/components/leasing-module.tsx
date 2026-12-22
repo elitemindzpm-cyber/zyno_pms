@@ -2,6 +2,7 @@ import { kvStore } from "@/lib/kv-store";
 import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
 import { HrmsMastersApi } from "@/lib/hrmsMastersService";
 import { leaseTermMonths } from "@/lib/lease-term";
+import { holdsUnit, leaseState, renewalStatus, toLeaseFacts } from "@/lib/lease-state";
 import { useRouterState, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
@@ -412,7 +413,9 @@ type RenewalCase = {
   id: string;
   leaseId: string;
   noticeDate: string;
-  status: "awaiting_response" | "under_discussion" | "renewal_confirmed" | "non_renewal_confirmed" | "renewal_declined" | "expired";
+  status: "awaiting_response" | "under_discussion" | "renewal_confirmed" | "non_renewal_confirmed" | "renewal_declined" | "expired" | "closed";
+  /** True when staff set the status by hand; otherwise it follows the lease data. */
+  manual?: boolean;
   proposedRent: number;
   proposedPeriod: string;
   revisedTerms: string;
@@ -1821,31 +1824,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   useEffect(() => {
     if (!leases || leases.length === 0) return;
 
-    // Helper to identify if a lease has already been renewed
-    const isLeaseRenewed = (l: Lease): boolean => {
-      const rawStatus = String(l.status || (l as any).lease_status || "").toLowerCase();
-      if (rawStatus === "renewed") return true;
-
-      // Renewal status is persisted directly on the lease row in DB.
-
-      // Check if another active lease exists for the same unit with overlapping/subsequent period
-      const hasSuccessor = (leases || []).some(other =>
-        other.id !== l.id &&
-        other.unit === l.unit &&
-        (other.status === "active" || other.status === "fully_signed" || (other as any).lease_status === "ACTIVE") &&
-        other.startDate && l.endDate &&
-        new Date(other.startDate).getTime() >= new Date(l.endDate).getTime() - 86400000 * 30
-      );
-      if (hasSuccessor) return true;
-
-      // Check explicit renewalOf pointer
-      const isPredecessor = (leases || []).some(other =>
-        (other as any).renewalOf === l.id || (other as any).renewal_of === l.id
-      );
-      if (isPredecessor) return true;
-
-      return false;
-    };
+    const facts = leases.map(toLeaseFacts);
 
     const expiringLeases = leases.filter((lease) => {
       if (!lease?.endDate) return false;
@@ -1863,31 +1842,36 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       let changed = filtered.length !== prev.length;
 
       expiringLeases.forEach((lease, idx) => {
-        const renewed = isLeaseRenewed(lease);
+        const state = leaseState(toLeaseFacts(lease), facts);
+        const renewed = state === "RENEWED";
+        const closed = state === "CLOSED";
         const endTime = new Date(lease.endDate).getTime();
         const todayTime = today instanceof Date ? today.getTime() : new Date().getTime();
         const days = Math.ceil((endTime - todayTime) / 86400000);
-        const isExpired = !renewed && days < 0;
+        const isExpired = !renewed && !closed && days < 0;
         const proposedRent = Math.round(lease.monthlyRent || 6000);
         const noticeDate = today instanceof Date ? today.toISOString().split("T")[0] : "2026-09-01";
         const lastConfDate = lease.endDate ? addDays(new Date(lease.endDate), -30) : "2026-11-30";
-        const status = renewed
-          ? "renewal_confirmed"
-          : isExpired
-            ? "expired"
-            : "awaiting_response";
-
         const existingIdx = updated.findIndex((r) => r.leaseId === lease.id);
-        if (existingIdx >= 0) {
-          // If already in list but marked expired when it's actually renewed, fix to renewal_confirmed
-          if (renewed && updated[existingIdx].status === "expired") {
-            updated[existingIdx] = {
-              ...updated[existingIdx],
-              status: "renewal_confirmed",
-              proposedRent,
-              revisedTerms: "Contract renewed at current rental terms (0% revision); active renewal contract in place",
-              outstandingObligations: "Contract successfully renewed (Active renewal contract in place)",
-            };
+        const existing = updated[existingIdx];
+        const status: RenewalCase["status"] = renewalStatus(state, days < 0, existing?.manual ? existing.status : undefined);
+        const revisedTerms = closed
+          ? "Lease closed; no renewal"
+          : renewed
+          ? "Contract renewed at current rental terms (0% revision); active renewal contract in place"
+          : "Same previous monthly rent retained (0% revision); notice period 60 days retained";
+        const outstandingObligations = closed
+          ? "Lease closed"
+          : renewed
+          ? "Contract successfully renewed (Active renewal contract in place)"
+          : isExpired
+            ? "Pending contract renewal / renewal overdue"
+            : "None - All PDCs cleared to date";
+
+        if (existing) {
+          // A case built from earlier data must follow the lease as it is now, in both directions.
+          if (existing.status !== status) {
+            updated[existingIdx] = { ...existing, status, revisedTerms, outstandingObligations };
             changed = true;
           }
         } else {
@@ -1898,17 +1882,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             status: status,
             proposedRent: proposedRent,
             proposedPeriod: "12 Months (1 Year Extension)",
-            revisedTerms: renewed
-              ? "Contract renewed at current rental terms (0% revision); active renewal contract in place"
-              : "Same previous monthly rent retained (0% revision); notice period 60 days retained",
+            revisedTerms,
             expiryDate: lease.endDate || "2026-12-31",
             requiredNoticePeriod: "60 Days",
             lastConfirmationDate: lastConfDate,
-            outstandingObligations: renewed
-              ? "Contract successfully renewed (Active renewal contract in place)"
-              : isExpired
-                ? "Pending contract renewal / renewal overdue"
-                : "None - All PDCs cleared to date",
+            outstandingObligations,
             recipients: `${lease.tenantName} (Primary), leasing@property.qa`,
             followUpOwner: "Leasing Department",
           });
@@ -3143,27 +3121,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   const openSettlements = (settlements || []).filter((item) => item?.approval !== "paid").length;
 
   const upcomingRenewals = useMemo(
-    () =>
-      (leases || []).filter((lease) => {
-        if (!lease?.endDate) return false;
+    () => {
+      const facts = (leases || []).map(toLeaseFacts);
+      const todayTime = today instanceof Date ? today.getTime() : new Date().getTime();
+      return (leases || []).filter((lease) => {
+        if (!lease?.endDate || lease.status === "closed") return false;
         const endTime = new Date(lease.endDate).getTime();
-        if (isNaN(endTime)) return false;
-        const todayTime = today instanceof Date ? today.getTime() : new Date().getTime();
-        const days = Math.ceil((endTime - todayTime) / 86400000);
-        if (days > 77 || lease.status === "closed") return false;
-
-        const rawStatus = String(lease.status || (lease as any).lease_status || "").toLowerCase();
-        if (rawStatus === "renewed") return false;
-
-        const hasSuccessor = (leases || []).some(other =>
-          other.id !== lease.id &&
-          other.unit === lease.unit &&
-          (other.status === "active" || other.status === "fully_signed" || (other as any).lease_status === "ACTIVE") &&
-          other.startDate && lease.endDate &&
-          new Date(other.startDate).getTime() >= new Date(lease.endDate).getTime() - 86400000 * 30
-        );
-        return !hasSuccessor;
-      }),
+        if (isNaN(endTime) || Math.ceil((endTime - todayTime) / 86400000) > 77) return false;
+        const state = leaseState(toLeaseFacts(lease), facts);
+        return state !== "RENEWED" && state !== "CLOSED";
+      });
+    },
     [leases],
   );
 
@@ -3510,19 +3478,33 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
   }
 
+  // True while a lease on this unit has not been closed out, so it cannot be offered to another tenant.
+  function unitTaken(unit: { unit: string; property: string }): boolean {
+    const facts = leases.map(toLeaseFacts);
+    const key = (v: unknown) => String(v || "").trim().toLowerCase();
+    return leases.some((l, i) =>
+      l.unit === unit.unit && key(l.property) === key(unit.property) &&
+      !(checkouts || []).some((c) => c.leaseId === l.id) && !(settlements || []).some((st) => st.leaseId === l.id) &&
+      holdsUnit(facts[i], facts));
+  }
+
   function createReservation() {
     const activeUnits = realUnits.length > 0 ? realUnits : units;
     const unit = activeUnits.find(
       (item) => item.unit === reservationForm.unit && (!reservationForm.property || item.property.toLowerCase().trim() === reservationForm.property.toLowerCase().trim() || item.property.toLowerCase().includes(reservationForm.property.toLowerCase()) || reservationForm.property.toLowerCase().includes(item.property.toLowerCase()))
     ) || activeUnits.find((item) => item.unit === reservationForm.unit);
+    if (!unit) return;
+    if (unitTaken(unit)) {
+      toast.error(`Unit ${unit.unit} still has an open lease. Close it (check-out) before assigning another tenant.`);
+      return;
+    }
     const now = today instanceof Date ? today : new Date();
     const in60 = new Date(now.getTime() + 60 * 86400000);
-    const isEligible = unit && (
+    const isEligible =
       unit.status === "Available" ||
       (unit.status as string) === "Vacant" ||
-      (unit.contractEndDate && new Date(unit.contractEndDate) <= in60)
-    );
-    if (!unit || !isEligible) return;
+      (unit.contractEndDate && new Date(unit.contractEndDate) <= in60);
+    if (!isEligible) return;
 
     const tokAmt = reservationForm.isHold ? (Number(reservationForm.tokenAmount) || 0) : 0;
     const tokBank = companyBanks.find((b) => b.glCode === reservationForm.tokenBankGl);
@@ -5807,6 +5789,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       ? {
         ...item,
         status: "under_discussion",
+        manual: true,
         proposedRent: discussRenewalForm.discussedRent ? Number(discussRenewalForm.discussedRent) : item.proposedRent,
         proposedPeriod: discussRenewalForm.proposedPeriod || item.proposedPeriod,
         outstandingObligations: discussRenewalForm.notes ? item.outstandingObligations + ` | Notes: ${discussRenewalForm.notes}` : item.outstandingObligations,
@@ -5870,14 +5853,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     }
   }
 
-  // A lease is only "already renewed" when its status says so or a successor lease exists on the same unit.
-  // "Renewal Confirmed" alone (tenant agreed) must still allow the renewal contract to be created.
-  function leaseAlreadyRenewed(lease?: Lease | null): boolean {
-    if (!lease) return false;
-    if (String(lease.status || (lease as any).lease_status || "").toLowerCase() === "renewed") return true;
-    return (leases || []).some(o =>
-      o.id !== lease.id && o.unit === lease.unit && o.property === lease.property &&
-      ((o as any).renewalOf === lease.id || (o as any).renewal_of === lease.id));
+  // Renew / Discuss / Non-Renew are off once a lease is closed or already renewed. "Renewal Confirmed" alone
+  // (tenant agreed) must still allow the renewal contract to be created.
+  function renewalBlocked(lease?: Lease | null): boolean {
+    if (!lease) return true;
+    const state = leaseState(toLeaseFacts(lease), leases.map(toLeaseFacts));
+    return state === "CLOSED" || state === "RENEWED";
   }
 
   function openRenewalModal(renewal: RenewalCase) {
@@ -6199,7 +6180,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     // Update renewal case status
     setRenewals((items) =>
-      items.map((item) => (item.id === data.renewalId ? { ...item, status: "renewal_confirmed", proposedRent: agreedRent } : item))
+      items.map((item) => (item.id === data.renewalId ? { ...item, status: "renewal_confirmed", manual: true, proposedRent: agreedRent } : item))
     );
 
     // Audit trail
@@ -6227,7 +6208,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   }) {
     const oldLease = leases.find((item) => item.id === data.leaseId);
     setRenewals((items) =>
-      items.map((item) => (item.id === data.renewalId ? { ...item, status: "renewal_declined" } : item))
+      items.map((item) => (item.id === data.renewalId ? { ...item, status: "renewal_declined", manual: true } : item))
     );
     recordAudit({
       stage: "Lease Renewal Process",
@@ -6245,7 +6226,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     if (!oldLease) return;
 
     if (renewalResponseForm.response === "non_renewal") {
-      setRenewals((items) => items.map((item) => (item.id === renewal.id ? { ...item, status: "renewal_declined" } : item)));
+      setRenewals((items) => items.map((item) => (item.id === renewal.id ? { ...item, status: "renewal_declined", manual: true } : item)));
       recordAudit({
         stage: "Lease Renewal Process",
         owner: "Leasing Department",
@@ -6542,7 +6523,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
     }
 
-    setRenewals((items) => items.map((item) => (item.id === renewal.id ? { ...item, status: "renewal_confirmed", proposedRent: agreedRent } : item)));
+    setRenewals((items) => items.map((item) => (item.id === renewal.id ? { ...item, status: "renewal_confirmed", manual: true, proposedRent: agreedRent } : item)));
 
     const provisionsSummary: string[] = [];
     if (renewalResponseForm.createNewLease) provisionsSummary.push(`New Agreement: ${contractNo}`);
@@ -7357,7 +7338,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     )));
 
     // 2. Update renewal case status to non_renewal_confirmed
-    setRenewals((items) => items.map((item) => (item.leaseId === lease.id ? { ...item, status: "non_renewal_confirmed" as RenewalCase["status"] } : item)));
+    setRenewals((items) => items.map((item) => (item.leaseId === lease.id ? { ...item, status: "non_renewal_confirmed" as RenewalCase["status"], manual: true } : item)));
 
     // 3. Add or update checkout case
     setCheckouts((items) => {
@@ -7710,20 +7691,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
                         if (!isVacant && !isExpiringIn60) return false;
 
-                        // Exclude if actively leased without expiring in 60 days
-                        const isLeasedLongTerm = leases.some((l) => {
-                          const matchLeaseProp = l.property?.toLowerCase().trim() === propB || propA === l.property?.toLowerCase().trim();
-                          if (!matchLeaseProp || l.unit !== u.unit) return false;
-                          if (l.status === "closed" || l.status === "checkout") return false;
-                          // A lease that has been checked out (move-out recorded) no longer holds the unit.
-                          if ((checkouts || []).some((c) => c.leaseId === l.id) || (settlements || []).some((st) => st.leaseId === l.id) || (l as any).actualVacateDate || (l as any).plannedVacateDate) return false;
-                          if (l.endDate) {
-                            const end = new Date(l.endDate);
-                            return !isNaN(end.getTime()) && end > in60;
-                          }
-                          return true;
-                        });
-                        if (isLeasedLongTerm) return false;
+                        // A running, expiring or expired lease keeps the unit until it is closed (moved out).
+                        if (unitTaken(u)) return false;
 
                         return true;
                       })
@@ -18552,7 +18521,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
+                            disabled={renewalBlocked(lease) || renewal?.status === "non_renewal_confirmed"}
                             onClick={() => {
                               setSelectedDiscussRenewal(renewal);
                               setDiscussRenewalForm({
@@ -18570,7 +18539,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
+                            disabled={renewalBlocked(lease) || renewal?.status === "non_renewal_confirmed"}
                             onClick={() => openRenewalModal(renewal)}
                           >
                             Renew
@@ -18579,7 +18548,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={leaseAlreadyRenewed(lease) || renewal?.status === "non_renewal_confirmed"}
+                              disabled={renewalBlocked(lease) || renewal?.status === "non_renewal_confirmed"}
                               onClick={() => {
                                 setIsFixedTenantCheckout(true);
                                 setCheckoutWorkflowLease(lease);
