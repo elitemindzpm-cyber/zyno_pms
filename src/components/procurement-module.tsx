@@ -898,6 +898,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   // Forms
   const [prForm, setPrForm] = useState<{
+    /** Document date (YYYY-MM-DD); today when empty. */
+    docDate?: string;
     priority: string;
     remarks: string;
     lines: ProcLineItem[];
@@ -908,6 +910,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   });
 
   const [poForm, setPoForm] = useState<{
+    /** Document date (YYYY-MM-DD); today when empty. */
+    docDate?: string;
     vendorId: string;
     sourcePrId: string;
     sourcePrDoc: string;
@@ -1212,7 +1216,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
       const { data, error } = await db.from("proc_purchase_requests").insert({
         doc_number: docNum,
-        request_date: new Date().toISOString().slice(0, 10),
+        request_date: prForm.docDate || new Date().toISOString().slice(0, 10),
         status: "DRAFT",
         posting_status: "UNPOSTED",
         priority: prForm.priority,
@@ -1289,7 +1293,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
       const { data: poData, error: poErr } = await db.from("proc_purchase_orders").insert({
         doc_number: docNum,
-        po_date: new Date().toISOString().slice(0, 10),
+        po_date: poForm.docDate || new Date().toISOString().slice(0, 10),
         vendor_id: Number(poForm.vendorId) || 1,
         status: "DRAFT",
         posting_status: "UNPOSTED",
@@ -4151,7 +4155,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {/* Header info */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border bg-muted/20">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-xl border bg-muted/20">
+              <Field label="Requisition Date">
+                <Input
+                  type="date"
+                  className="h-9 text-xs"
+                  value={prForm.docDate || new Date().toISOString().slice(0, 10)}
+                  onChange={e => setPrForm({ ...prForm, docDate: e.target.value })}
+                />
+              </Field>
               <Field label="Requisition Priority *">
                 <Select value={prForm.priority} onValueChange={v => setPrForm({ ...prForm, priority: v })}>
                   <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
@@ -4163,7 +4175,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   </SelectContent>
                 </Select>
               </Field>
-              <div className="md:col-span-2">
+              <div className="md:col-span-3">
                 <Field label="Requisition Purpose / Justification">
                   <Input
                     className="h-9 text-xs"
@@ -4292,20 +4304,21 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         {/* Target Property */}
                         <div className="md:col-span-3 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Property Scope <span className="text-rose-500">*</span>
+                            Property Scope <span className="text-muted-foreground font-normal">(optional — leave blank for stock)</span>
                           </label>
                           <Select
                             value={line.propertyId}
                             onValueChange={(val) => {
                               const newLines = [...prForm.lines];
-                              newLines[idx] = { ...newLines[idx], propertyId: val, unitId: "" };
+                              newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
                               setPrForm({ ...prForm, lines: newLines });
                             }}
                           >
-                            <SelectTrigger className={`h-9 text-xs ${!line.propertyId ? "border-amber-400" : ""}`}>
-                              <SelectValue placeholder="Select Property *" />
+                            <SelectTrigger className="h-9 text-xs">
+                              <SelectValue placeholder="No property (stock / general)" />
                             </SelectTrigger>
                             <SelectContent>
+                              <SelectItem value="none">No property (stock / general)</SelectItem>
                               {properties.map(p => (
                                 <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
                               ))}
@@ -4442,7 +4455,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" onClick={() => setShowNewPR(false)}>Cancel</Button>
             <Button
               onClick={handleCreatePR}
-              disabled={saving || prForm.lines.every(l => !l.itemName || !l.propertyId)}
+              disabled={saving || prForm.lines.every(l => !l.itemName)}
               className="gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
             >
               <CheckCircle2 className="h-4 w-4" /> Create Purchase Requisition
@@ -4511,6 +4524,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field label="PO Date">
+                <Input
+                  type="date"
+                  className="h-9 text-xs"
+                  value={poForm.docDate || new Date().toISOString().slice(0, 10)}
+                  onChange={e => setPoForm({ ...poForm, docDate: e.target.value })}
+                />
               </Field>
               <Field label="Payment Terms *">
                 <Select value={poForm.paymentTerms} onValueChange={v => setPoForm({ ...poForm, paymentTerms: v })}>
@@ -4677,20 +4698,21 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         {/* Target Property */}
                         <div className="md:col-span-3 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Property Scope <span className="text-rose-500">*</span>
+                            Property Scope <span className="text-muted-foreground font-normal">(optional — leave blank for stock)</span>
                           </label>
                           <Select
                             value={line.propertyId}
                             onValueChange={(val) => {
                               const newLines = [...poForm.lines];
-                              newLines[idx] = { ...newLines[idx], propertyId: val, unitId: "" };
+                              newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
                               setPoForm({ ...poForm, lines: newLines });
                             }}
                           >
-                            <SelectTrigger className={`h-9 text-xs ${!line.propertyId ? "border-amber-400" : ""}`}>
-                              <SelectValue placeholder="Select Property *" />
+                            <SelectTrigger className="h-9 text-xs">
+                              <SelectValue placeholder="No property (stock / general)" />
                             </SelectTrigger>
                             <SelectContent>
+                              <SelectItem value="none">No property (stock / general)</SelectItem>
                               {properties.map(p => (
                                 <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
                               ))}
@@ -4840,7 +4862,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" onClick={() => setShowNewPO(false)}>Cancel</Button>
             <Button
               onClick={handleCreatePO}
-              disabled={saving || !poForm.vendorId || poForm.lines.every(l => (!l.itemName && !l.description) || !l.propertyId)}
+              disabled={saving || !poForm.vendorId || poForm.lines.every(l => (!l.itemName && !l.description))}
               className="gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
             >
               <ShoppingCart className="h-4 w-4" /> Issue Purchase Order

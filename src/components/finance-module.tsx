@@ -4549,7 +4549,7 @@ function PayableInvoiceSubModule() {
     {
       id: "1",
       account: "51004001 - Repair and Maintenance Cost",
-      property: propertiesList[0] || "Al Ameen Real Estate Head Office",
+      property: "Al Ameen Real Estate Head Office",
       description: "Site maintenance & repair work",
       amount: "4275",
     },
@@ -4589,10 +4589,18 @@ function PayableInvoiceSubModule() {
       return;
     }
 
-    const formattedLines = validLines.map(l => ({
+    // Resolve each line's selected property to its id so the ledger entry is booked to that property.
+    const { data: apPropRows } = await db.from("properties").select("id, title, property_code");
+    const formattedLines = validLines.map(l => {
+      const label = l.property || "Al Ameen Real Estate Head Office";
+      const canonical = resolveCanonicalPropertyName(label, undefined, label);
+      const propUuid = /head office|corporate|^vehicle no:/i.test(label) ? undefined : resolvePropertyUuid(canonical || label, apPropRows || []);
+      return { propUuid, l };
+    }).map(({ propUuid, l }) => ({
       id: l.id,
       account: l.account,
       account_code: l.account.split(" - ")[0].trim(),
+      ...(propUuid ? { property_id: propUuid } : {}),
       property: l.property || "Al Ameen Real Estate Head Office",
       description: l.description || `Invoice from ${form.vendor}`,
       amount: parseFloat(l.amount) || 0,
@@ -5044,7 +5052,7 @@ function PayableInvoiceSubModule() {
                       {
                         id: String(Date.now() + Math.random()),
                         account: EXPENSE_GL_ACCOUNTS[0],
-                        property: propertiesList[0] || "Al Ameen Real Estate Head Office",
+                        property: "Al Ameen Real Estate Head Office",
                         description: "",
                         amount: "0",
                       },

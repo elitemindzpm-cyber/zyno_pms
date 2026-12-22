@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { 
   FileText, 
   Printer, 
@@ -99,22 +98,32 @@ export function ProformaInvoiceDialog({
     v => String(v.id) === String(invoice.vendor_id) || v.name === invoice.vendor || v.name === invoice.vendor_name
   );
   const vendorDisplayName = invoice.vendor_name || invoice.vendor || vendorObj?.name || (invoice.vendor_id ? `Vendor #${invoice.vendor_id}` : "Vendor / Supplier");
-  const vendorCode = vendorObj?.code || invoice.vendor_code || "VND-SUPP";
-  const vendorTax = vendorObj?.tax_number || invoice.vendor_tax_number || "CR-QAT-98421";
-  const vendorPhone = vendorObj?.phone || invoice.vendor_phone || "+974 4400 0000";
-  const vendorEmail = vendorObj?.email || invoice.vendor_email || "accounts@supplier.qa";
+  const vendorCode = vendorObj?.code || invoice.vendor_code || "—";
+  const vendorTax = vendorObj?.tax_number || invoice.vendor_tax_number || "—";
+  const vendorPhone = vendorObj?.phone || invoice.vendor_phone || "—";
+  const vendorEmail = vendorObj?.email || invoice.vendor_email || "—";
   const paymentTerms = invoice.payment_terms || vendorObj?.payment_terms || "Net 30 Days";
-  const settlementMode = invoice.settlement_mode || invoice.payment_method || vendorObj?.settlement_mode || "Bank Wire / Electronic Transfer (QNB)";
+  const settlementMode = invoice.settlement_mode || invoice.payment_method || vendorObj?.settlement_mode || "—";
 
   // Line items (fallback to default breakdown if none specified)
-  const lineItems = invoice.line_items && invoice.line_items.length > 0 ? invoice.line_items : [
+  const mappedLines = Array.isArray(invoice.lines) && invoice.lines.length > 0
+    ? invoice.lines.map((l: any) => ({
+        description: l.description || l.account || "Expense",
+        quantity: 1,
+        unit_rate: Number(l.amount || 0),
+        line_total: Number(l.amount || 0),
+        property: l.property || undefined,
+        unit: l.unit || undefined,
+      }))
+    : null;
+  const lineItems = invoice.line_items && invoice.line_items.length > 0 ? invoice.line_items : mappedLines ? mappedLines : [
     {
       description: invoice.remarks || (invoice.po_number ? `Procurement Deliverables under ${invoice.po_number}` : `Standard Commercial Vendor Services`),
       quantity: 1,
       unit_rate: baseAmount,
       line_total: baseAmount,
-      property: invoice.property || invoice.property_name || "General Facility",
-      unit: invoice.unit_ref || "Common Area",
+      property: invoice.property || invoice.property_name || "Corporate Office / Head Office",
+      unit: invoice.unit_ref || undefined,
     }
   ];
 
@@ -173,7 +182,7 @@ export function ProformaInvoiceDialog({
         </div>
 
         {/* Scrollable Proforma Invoice Body */}
-        <ScrollArea className="flex-1 p-6 max-h-[calc(92vh-140px)]">
+        <div className="flex-1 min-h-0 overflow-y-auto p-6">
           <div className="space-y-5 text-xs">
             
             {/* Parties Info Strip (Company & Vendor) */}
@@ -194,7 +203,7 @@ export function ProformaInvoiceDialog({
                   <User className="h-3.5 w-3.5 text-primary" />
                   {vendorDisplayName}
                 </p>
-                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
+                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-1 break-words">
                   <span>Vendor Code: <strong className="text-foreground font-mono">{vendorCode}</strong></span>
                   <span>CR / Tax No: <strong className="text-foreground font-mono">{vendorTax}</strong></span>
                   <span>Phone: <span className="text-foreground">{vendorPhone}</span></span>
@@ -246,7 +255,7 @@ export function ProformaInvoiceDialog({
                   {lineItems.length} line item{lineItems.length > 1 ? "s" : ""}
                 </span>
               </div>
-              <div className="border rounded-xl overflow-hidden bg-background">
+              <div className="border rounded-xl overflow-x-auto bg-background">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/60 font-bold border-b text-muted-foreground text-[11px]">
                     <tr>
@@ -269,7 +278,7 @@ export function ProformaInvoiceDialog({
                         <td className="p-3">
                           <div className="flex items-center gap-1.5">
                             <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                            <span className="font-medium text-foreground">{item.property || "Main Facility"}</span>
+                            <span className="font-medium text-foreground">{item.property || "Corporate Office / Head Office"}</span>
                             {item.unit && (
                               <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-mono text-cyan-700 bg-cyan-50 border border-cyan-200">
                                 {item.unit}
@@ -390,7 +399,7 @@ export function ProformaInvoiceDialog({
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
 
         {/* Footer Actions */}
         <DialogFooter className="p-4 bg-muted/30 border-t flex sm:justify-between items-center shrink-0">

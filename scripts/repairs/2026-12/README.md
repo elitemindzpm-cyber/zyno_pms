@@ -16,4 +16,6 @@ do not run them again.
 | `renumber-vendor-codes.ts` | 2026-12-21 | Renumbered the 17 vendors VND-0001 to VND-0017 in creation order. |
 | `unit-status-from-leases.ts` | 2026-12-21 | Set OS41-09, NA71-21, PQ50-303 and OA25-13 to Occupied with their current lease and tenant (they were Available while leased). |
 | `apply-confirmed-move-outs.ts` | 2026-12-21 | Closed 10 leases with their end date as move-out date (OA24-03, BO61-47, MS80-26, BO61-39, PQ50-405, MN30-02, PQ50-504, MN31-301, MN31-403, PQ50-305; PQ50-205 left open) and set OS41-17, PQ50-306, OA24-05, OA25-04, PQ50-205, PQ50-305 to Available with tenant fields cleared. |
+| `release-vacated-units.ts` | 2026-12-21 | Set BO61-39, MN31-301 and MN31-403 to Available (leases closed with a move-out date, unit still Occupied). |
+| `receivable-journal-dimensions.ts` | 2026-12-21 | Stamped customer and lease (from unit + voucher date) on the Tenant Receivables lines of 554 cheque-clearing / bank-transfer Journal vouchers that had a unit but no customer or lease. Left 63-8 (no lease on that date), 1000035-22 and 150504-3 (two overlapping leases). |
 | `pq50-502-cheque-credits.ts` | 2026-12-21 | Stamped the two PQ50-502 cheque credits (1000011-37, 1000012-42; 7,108 each) with lease LS-2026-329 (Charly Joseph Wehbe). |
