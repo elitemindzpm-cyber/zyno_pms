@@ -11772,7 +11772,7 @@ function CashBookSubModule() {
 
 function PettyCashBookSubModule() {
   // Petty cash is the ledger on the Petty Cash account (12100002), read from and posted through the backend.
-  type PettyRow = { id: string; date: string; voucher: string; expense: string; paid_to: string; amount: number; kind: "expense" | "topup"; balance: number };
+  type PettyRow = { id: string; date: string; voucher: string; expense: string; paid_to: string; amount: number; kind: "expense" | "topup"; balance: number; property?: string | null; cost_center?: string | null };
   const [rows, setRows] = useState<PettyRow[]>([]);
   const [totals, setTotals] = useState({ spent: 0, funded: 0, balance: 0 });
   const [isSyncing, setIsSyncing] = useState(false);
@@ -11781,7 +11781,15 @@ function PettyCashBookSubModule() {
   const [fundOpen, setFundOpen] = useState(false);
   const [expenseAccounts, setExpenseAccounts] = useState<Array<{ account_code: string; account_name: string }>>([]);
   const today = new Date().toISOString().split("T")[0];
-  const [form, setForm] = useState({ date: today, expense: "", paid_to: "", amount: "", account_code: "" });
+  const blankPetty = { date: today, expense: "", paid_to: "", amount: "", account_code: "", property_id: "", cost_center_id: "" };
+  const [form, setForm] = useState(blankPetty);
+  const [pettyProperties, setPettyProperties] = useState<Array<{ id: string; title: string }>>([]);
+  const [pettyCostCenters, setPettyCostCenters] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    db.from("properties").select("id, title").then(({ data }: any) => setPettyProperties((data || []).filter((p: any) => p.title)
+      .map((p: any) => ({ id: String(p.id), title: String(p.title) })).sort((a: any, b: any) => a.title.localeCompare(b.title, undefined, { numeric: true }))));
+    FinCostCentersApi.fetchAll().then((list: any[]) => setPettyCostCenters((list || []).map((c) => ({ id: String(c.id), name: String(c.name) })))).catch(() => setPettyCostCenters([]));
+  }, []);
   const [fundForm, setFundForm] = useState({ date: today, amount: "" });
 
   const loadPetty = useCallback(async () => {
@@ -11834,17 +11842,20 @@ function PettyCashBookSubModule() {
       toast.error("Enter the expense, choose its expense account and an amount above zero.");
       return;
     }
+    if (!form.property_id) { toast.error("Select the property this expense belongs to, or Head Office."); return; }
+    const propertyId = form.property_id === "head-office" ? null : form.property_id;
+    const costCenterId = form.cost_center_id || null;
     const text = `${form.expense.trim()} | Paid to: ${form.paid_to.trim() || "-"}`;
     const ok = await post({
       voucher_date: form.date,
       voucher_type: "Payment",
       description: text,
       lines: [
-        { account_code: form.account_code, debit: amount, credit: 0, description: text },
+        { account_code: form.account_code, debit: amount, credit: 0, description: text, property_id: propertyId, cost_center_id: costCenterId },
         { account_code: "12100002", debit: 0, credit: amount, description: text },
       ],
     }, "Petty cash expense posted.");
-    if (ok) { setOpen(false); setForm({ date: today, expense: "", paid_to: "", amount: "", account_code: "" }); }
+    if (ok) { setOpen(false); setForm(blankPetty); }
   }
 
   async function handleFund() {
@@ -11901,6 +11912,7 @@ function PettyCashBookSubModule() {
               <TableHead className="font-bold">Date</TableHead>
               <TableHead className="font-bold">Voucher #</TableHead>
               <TableHead className="font-bold">Expense Description</TableHead>
+              <TableHead className="font-bold">Property / Cost Center</TableHead>
               <TableHead className="font-bold">Paid To</TableHead>
               <TableHead className="text-right font-bold">Amount (QAR)</TableHead>
               <TableHead className="text-right font-bold">Float Balance</TableHead>
@@ -11908,13 +11920,14 @@ function PettyCashBookSubModule() {
           </TableHeader>
           <TableBody className="text-xs">
             {rows.length === 0 && (
-              <TableRow><TableCell colSpan={6} className="text-center py-6 text-muted-foreground">No petty cash movements recorded yet.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={7} className="text-center py-6 text-muted-foreground">No petty cash movements recorded yet.</TableCell></TableRow>
             )}
             {rows.map((row) => (
               <TableRow key={row.id} className="hover:bg-muted/30">
                 <TableCell className="font-mono">{showDate(row.date)}</TableCell>
                 <TableCell className="font-mono text-primary">{row.voucher}</TableCell>
                 <TableCell className="font-medium">{row.expense}</TableCell>
+                <TableCell>{row.kind === "expense" ? [row.property || "Head Office", row.cost_center].filter(Boolean).join(" · ") : ""}</TableCell>
                 <TableCell>{row.paid_to}</TableCell>
                 <TableCell className={`text-right font-mono font-bold ${row.kind === "expense" ? "text-rose-600" : "text-emerald-600"}`}>{row.kind === "expense" ? "-" : "+"}{row.amount.toLocaleString()}</TableCell>
                 <TableCell className="text-right font-mono">{row.balance.toLocaleString()}</TableCell>
@@ -11942,6 +11955,26 @@ function PettyCashBookSubModule() {
                     {expenseAccounts.map((x) => <SelectItem key={x.account_code} value={x.account_code}>{x.account_code} — {x.account_name}</SelectItem>)}
                   </SelectContent>
                 </Select>
+              </div>
+              <div>
+                <Label>Property *</Label>
+                <SearchableSelect
+                  value={form.property_id}
+                  onValueChange={(v) => setForm((f) => ({ ...f, property_id: v || "" }))}
+                  options={[{ label: "Al Ameen Real Estate Head Office", value: "head-office" }, ...pettyProperties.map((p) => ({ label: p.title, value: p.id }))]}
+                  placeholder="Select property..."
+                  emptyText="No matching property"
+                />
+              </div>
+              <div>
+                <Label>Cost Center</Label>
+                <SearchableSelect
+                  value={form.cost_center_id || "none"}
+                  onValueChange={(v) => setForm((f) => ({ ...f, cost_center_id: !v || v === "none" ? "" : v }))}
+                  options={[{ label: "No cost center", value: "none" }, ...pettyCostCenters.map((c) => ({ label: c.name, value: c.id }))]}
+                  placeholder="Cost center / vehicle / employee..."
+                  emptyText="No matching cost center"
+                />
               </div>
             </div>
 

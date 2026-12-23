@@ -16,6 +16,7 @@ import {
   PieChart, ShieldCheck, ArrowUpRight, ArrowDownRight, Eye
 } from "lucide-react";
 import { toast } from "sonner";
+import { buildPnlMatrix, type PnlMatrixRow } from "@/lib/finance/pnl-matrix";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 import { useAppData } from "@/lib/app-data-context";
 import { getDocumentBranding } from "@/lib/document-branding";
@@ -1240,6 +1241,8 @@ export function PropertyWiseDetailedPnlSubModule() {
     [filteredMetricsList, selectedPropertyFilter],
   );
 
+  const matrix = useMemo(() => buildPnlMatrix(detailedList), [detailedList]);
+
   const selectedPeriodLabel = useMemo(
     () => periodOptions.find((p) => p.value === selectedPeriod)?.label || selectedPeriod,
     [periodOptions, selectedPeriod],
@@ -1255,25 +1258,15 @@ export function PropertyWiseDetailedPnlSubModule() {
       [],
     ];
 
-    for (const m of detailedList) {
-      const incomeLedgers = m.ledgers.filter((l) => l.section === "Revenue").sort((a, b) => a.code.localeCompare(b.code));
-      const expenseLedgers = m.ledgers.filter((l) => l.section === "Expenses").sort((a, b) => a.code.localeCompare(b.code));
-      rows.push([`PROPERTY: ${m.property}`]);
-      rows.push(["Ledger Code", "Ledger Name", "Section", "Amount (QAR)"]);
-      for (const l of incomeLedgers) rows.push([l.code, l.name, "Income", l.amount.toFixed(2)]);
-      rows.push(["", "Total Operating Revenue (A)", "Income", m.totalRevenue.toFixed(2)]);
-      for (const l of expenseLedgers) rows.push([l.code, l.name, "Expenses", l.amount.toFixed(2)]);
-      rows.push(["", "Total Operating Expenses (B)", "Expenses", m.totalExpenses.toFixed(2)]);
-      rows.push(["", m.netProfit >= 0 ? "Net Operating Profit (A - B)" : "Net Operating Loss (A - B)", "Net Result", m.netProfit.toFixed(2)]);
-      rows.push([]);
-    }
-
-    rows.push(
-      ["PORTFOLIO GRAND TOTAL", `Properties: ${detailedList.length}`, "", ""],
-      ["", "Total Operating Revenue (A)", "Income", portfolioSummary.totalRevenue.toFixed(2)],
-      ["", "Total Operating Expenses (B)", "Expenses", portfolioSummary.totalExpenses.toFixed(2)],
-      ["", portfolioSummary.netProfit >= 0 ? "Net Operating Profit (A - B)" : "Net Operating Loss (A - B)", "Net Result", portfolioSummary.netProfit.toFixed(2)],
-    );
+    const money = (n: number) => n.toFixed(2);
+    rows.push(["Ledger Code", "Ledger Name", ...detailedList.map((m) => m.property), "Total"]);
+    const push = (rowsOf: PnlMatrixRow[]) => rowsOf.forEach((r) => rows.push([r.code, r.name, ...r.amounts.map(money), money(r.total)]));
+    rows.push(["INCOME"]);
+    push(matrix.income);
+    push([matrix.totalIncome]);
+    rows.push(["EXPENSES"]);
+    push(matrix.expenses);
+    push([matrix.totalExpenses, matrix.net]);
 
     const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1288,100 +1281,48 @@ export function PropertyWiseDetailedPnlSubModule() {
     toast.success("Property-Wise Detailed P&L exported to Excel/CSV");
   };
 
-  const renderPropertyStatement = (m: PropertyPnlMetrics, compact = false) => {
-    const incomeLedgers = m.ledgers.filter((l) => l.section === "Revenue").sort((a, b) => a.code.localeCompare(b.code));
-    const expenseLedgers = m.ledgers.filter((l) => l.section === "Expenses").sort((a, b) => a.code.localeCompare(b.code));
-    const isProfit = m.netProfit >= 0;
-
+  // One row per ledger, one column per property.
+  const renderMatrix = (print = false) => {
+    const cell = print ? "px-1 py-0.5" : "px-3 py-1.5";
+    const amt = (n: number) => (Math.abs(n) < 0.005 ? "-" : n < 0 ? `(${fmtAmt(-n)})` : fmtAmt(n));
+    const stick = print ? "" : "sticky left-0 z-10 bg-card";
+    const line = (r: PnlMatrixRow, tone = "", netRow = false) => (
+      <tr key={r.code || r.name} className={`border-b ${tone}`}>
+        <td className={`${cell} ${stick} text-left ${print ? "" : "min-w-[260px]"}`}>
+          {r.code && <span className="font-mono text-muted-foreground mr-2">{r.code}</span>}{r.name}
+        </td>
+        {[...r.amounts, r.total].map((n, i) => (
+          <td key={i} className={`${cell} text-right font-mono whitespace-nowrap ${i === r.amounts.length ? "font-bold border-l" : ""} ${netRow ? (n < 0 ? "text-rose-600" : "text-emerald-700") : ""}`}>{amt(n)}</td>
+        ))}
+      </tr>
+    );
+    const heading = (title: string, tone: string) => (
+      <tr className={`font-bold uppercase tracking-wider ${tone}`}>
+        <td className={`${cell} ${stick} text-left`}>{title}</td>
+        <td colSpan={detailedList.length + 1} />
+      </tr>
+    );
     return (
-      <Card key={m.property} className="p-0 overflow-hidden text-xs shadow-sm bg-card border" style={{ breakInside: "avoid" }}>
-        <div className="bg-muted/60 px-5 py-3 border-b flex flex-wrap justify-between items-center gap-2">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-primary shrink-0" />
-            <span className="font-bold text-sm text-foreground">{m.property}</span>
-            {m.totalUnits > 0 && (
-              <Badge variant="outline" className="text-[10px] font-mono">
-                {m.occupiedUnits}/{m.totalUnits} Units ({m.occupancyRate}%)
-              </Badge>
-            )}
-          </div>
-          <Badge
-            variant="outline"
-            className={`font-mono text-xs ${isProfit ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30" : "bg-rose-500/10 text-rose-700 border-rose-500/30"}`}
-          >
-            {isProfit ? "Net Profit" : "Net Loss"}: {m.netProfit < 0 ? "-" : ""}QAR {fmtAmt(Math.abs(m.netProfit))}
-          </Badge>
-        </div>
-
-        <div className="bg-muted/30 px-5 py-2 border-b flex justify-between items-center">
-          <span className="font-bold uppercase tracking-wider text-[11px] text-muted-foreground">Particulars / Ledger Head (Vertical Statement)</span>
-          <span className="font-bold uppercase tracking-wider text-[11px] text-muted-foreground font-mono">Amount (QAR)</span>
-        </div>
-
-        <div className={compact ? "p-4 space-y-4" : "p-5 space-y-5"}>
-          {/* I. OPERATING REVENUE */}
-          <div className="space-y-2">
-            <div className="font-bold text-xs uppercase tracking-wider text-emerald-700 bg-emerald-500/10 px-3 py-1.5 rounded border border-emerald-500/20">
-              I. Gross Rental &amp; Property Operating Revenue
-            </div>
-            <div className="divide-y border rounded-lg bg-background">
-              {incomeLedgers.length === 0 ? (
-                <div className="px-4 py-2 italic text-muted-foreground">No income postings in this period</div>
-              ) : (
-                incomeLedgers.map((l) => (
-                  <div key={`${m.property}-rev-${l.code}`} className="flex justify-between items-center px-4 py-2">
-                    <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
-                    <span className="font-mono font-medium">
-                      {l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}
-                    </span>
-                  </div>
-                ))
-              )}
-              <div className="flex justify-between items-center px-4 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/20 font-bold text-sm">
-                <span>Total Operating Revenue (A)</span>
-                <span className="text-emerald-600 font-mono text-base">
-                  {m.totalRevenue < 0 ? `(QAR ${fmtAmt(-m.totalRevenue)})` : `QAR ${fmtAmt(m.totalRevenue)}`}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* II. OPERATING EXPENSES */}
-          <div className="space-y-2">
-            <div className="font-bold text-xs uppercase tracking-wider text-rose-700 bg-rose-500/10 px-3 py-1.5 rounded border border-rose-500/20">
-              II. Less: Operating, Maintenance &amp; Administrative Expenses
-            </div>
-            <div className="divide-y border rounded-lg bg-background">
-              {expenseLedgers.length === 0 ? (
-                <div className="px-4 py-2 italic text-muted-foreground">No expense postings in this period</div>
-              ) : (
-                expenseLedgers.map((l) => (
-                  <div key={`${m.property}-exp-${l.code}`} className="flex justify-between items-center px-4 py-2">
-                    <span><span className="font-mono text-muted-foreground mr-3">{l.code}</span>{l.name}</span>
-                    <span className="font-mono font-medium">
-                      {l.amount < 0 ? `(QAR ${fmtAmt(-l.amount)})` : `QAR ${fmtAmt(l.amount)}`}
-                    </span>
-                  </div>
-                ))
-              )}
-              <div className="flex justify-between items-center px-4 py-2.5 bg-rose-50/60 dark:bg-rose-950/20 font-bold text-sm text-rose-600">
-                <span>Total Operating Expenses (B)</span>
-                <span className="font-mono text-base">
-                  (QAR {fmtAmt(m.totalExpenses)})
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* III. NET PROFIT / LOSS */}
-          <div className={`flex justify-between items-center font-bold text-sm px-4 py-3 rounded-lg border-2 ${isProfit ? "bg-emerald-500/10 border-emerald-500/30" : "bg-rose-500/10 border-rose-500/30"}`}>
-            <span className="text-foreground">III. Net Operating {isProfit ? "Profit" : "Loss"} (A − B)</span>
-            <span className={`font-mono text-base ${isProfit ? "text-emerald-600" : "text-rose-600"}`}>
-              {m.netProfit < 0 ? "-" : ""}QAR {fmtAmt(Math.abs(m.netProfit))}
-            </span>
-          </div>
-        </div>
-      </Card>
+      <div className={print ? "" : "overflow-x-auto rounded-lg border bg-card"}>
+        <table className={`w-full border-collapse ${print ? "text-[7px]" : "text-xs"}`}>
+          <thead>
+            <tr className="border-b bg-muted font-bold">
+              <th className={`${cell} text-left ${print ? "" : "sticky left-0 z-10 bg-muted"}`}>Ledger (QAR)</th>
+              {detailedList.map((m) => <th key={m.property} className={`${cell} text-right ${print ? "" : "min-w-[120px]"}`}>{m.property}</th>)}
+              <th className={`${cell} text-right border-l`}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {heading("Income", "text-emerald-700")}
+            {matrix.income.map((r) => line(r))}
+            {line(matrix.totalIncome, "font-bold bg-emerald-500/10")}
+            {heading("Expenses", "text-rose-700")}
+            {matrix.expenses.map((r) => line(r))}
+            {line(matrix.totalExpenses, "font-bold bg-rose-500/10")}
+            {line(matrix.net, "font-bold border-t-2", true)}
+          </tbody>
+        </table>
+      </div>
     );
   };
 
@@ -1392,7 +1333,7 @@ export function PropertyWiseDetailedPnlSubModule() {
         <div>
           <h3 className="text-sm font-semibold">Property Wise Profit &amp; Loss (Detailed — Ledger-wise)</h3>
           <p className="text-xs text-muted-foreground">
-            Showing all properties one by one with every income and expense ledger head for: {selectedPeriodLabel}
+            Every income and expense ledger, with the properties side by side, for: {selectedPeriodLabel}
           </p>
         </div>
 
@@ -1448,7 +1389,7 @@ export function PropertyWiseDetailedPnlSubModule() {
                 <SelectValue placeholder="All Properties" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Properties (One by One)</SelectItem>
+                <SelectItem value="all">All Properties</SelectItem>
                 {propertiesList.map((p) => (
                   <SelectItem key={p} value={p}>{p}</SelectItem>
                 ))}
@@ -1480,22 +1421,20 @@ export function PropertyWiseDetailedPnlSubModule() {
         </div>
       </div>
 
-      {/* Property-by-Property Vertical Statements */}
+      {/* Ledgers down, properties across */}
       {detailedList.length === 0 ? (
         <Card className="p-8 text-center text-xs text-muted-foreground">
           No income or expense postings found for the selected property / period.
         </Card>
       ) : (
-        <div className="space-y-5">
-          {detailedList.map((m) => renderPropertyStatement(m))}
-        </div>
+        renderMatrix()
       )}
 
       {/* Printable Template */}
       <style dangerouslySetInnerHTML={{
         __html: `
         @media print {
-          @page { size: A4 portrait; margin: 10mm; }
+          @page { size: A3 landscape; margin: 8mm; }
           html, body { overflow: visible !important; height: auto !important; background: #ffffff !important; }
           body * { visibility: hidden; }
           #printable-property-pnl-detailed, #printable-property-pnl-detailed * {
@@ -1531,9 +1470,7 @@ export function PropertyWiseDetailedPnlSubModule() {
             <p><strong>Properties:</strong> {detailedList.length}</p>
           </div>
         </div>
-        <div className="space-y-4">
-          {detailedList.map((m) => renderPropertyStatement(m, true))}
-        </div>
+        {renderMatrix(true)}
       </div>
     </div>
   );
