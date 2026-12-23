@@ -1,4 +1,5 @@
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { leaseState } from '@/lib/lease-state';
 import { getDocumentBranding } from "@/lib/document-branding";
 import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
 import { Link } from "@tanstack/react-router";
@@ -487,37 +488,25 @@ export function LeasesModule({ role }: LeasesModuleProps) {
 
       const finalLeases = allLeases;
 
-      // Ensure any superseded contract with an active renewal is strictly marked RENEWED
-      finalLeases.forEach((l) => {
-        const lNum = l.lease_number || l.id;
-        const lId = l.id;
-        const lUnit = getUnitName(l)?.toUpperCase()?.trim();
-        const hasActiveRenewal = finalLeases.some((r) => {
-          if (r.id === lId || r.lease_number === lNum) return false;
-          const rUnit = getUnitName(r)?.toUpperCase()?.trim();
-          const rIsActive = String(r.lease_status || "").toUpperCase() === "ACTIVE";
-          if (!rIsActive) return false;
-          if (r.renewal_of && (r.renewal_of === lNum || r.renewal_of === lId)) return true;
-          // A later lease on the same unit is a renewal only for the same tenant; a new tenant after a move-out is not.
-          const sameTenant = (a: any, b: any) => { const f = (x: any) => String(x || '').toLowerCase().replace(/\b(mr|mrs|ms|miss|m\/s|messrs|dr)\b/g, '').replace(/[^a-z0-9]/g, ''); const x = f(getTenantName(a)), y = f(getTenantName(b)); return !x || !y || x === y; };
-          if (lUnit && rUnit === lUnit && sameTenant(l, r) && toRawDate(r.commencement_date) >= toRawDate(l.expiry_date)) return true;
-          return false;
-        });
-        if (hasActiveRenewal) {
-          l.lease_status = "RENEWED";
-        }
-      });
-
-      // The database keeps a lease "ACTIVE" after its end date; show it by its dates instead:
-      // past the end date -> EXPIRED, ending within 90 days -> EXPIRING. Renewed leases stay RENEWED.
-      const in90 = new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0];
-      finalLeases.forEach((l) => {
-        const st = String(l.lease_status || '').toUpperCase();
-        if (st !== 'ACTIVE' && st !== 'EXPIRING') return;
-        const end = toRawDate(l.expiry_date);
-        if (!end) return;
-        if (end < todayStr) l.lease_status = 'EXPIRED';
-        else if (end <= in90) l.lease_status = 'EXPIRING';
+      // The database keeps a lease "ACTIVE" after its end date; work out Closed / Renewed / Expired / Expiring.
+      const facts = finalLeases.map((l) => ({
+        id: String(l.id),
+        ref: l.lease_number,
+        unit: getUnitName(l),
+        property: getPropertyName(l),
+        tenant: getTenantName(l),
+        customerId: l.customer_id,
+        start: toRawDate(l.commencement_date),
+        end: toRawDate(l.expiry_date),
+        status: String(l.lease_status || ''),
+        vacated: l.actual_vacate_date ? String(l.actual_vacate_date) : '',
+        renews: l.previous_lease_id || l.renewal_of,
+      }));
+      finalLeases.forEach((l, i) => {
+        const state = leaseState(facts[i], facts);
+        // Drafts and cancelled contracts keep their own label.
+        if (['DRAFT', 'CANCELLED', 'CANCELED'].includes(facts[i].status.toUpperCase()) && state !== 'CLOSED') return;
+        if (state !== 'ACTIVE' || ['ACTIVE', 'EXPIRING'].includes(facts[i].status.toUpperCase())) l.lease_status = state;
       });
 
       setLeases(finalLeases);
@@ -554,7 +543,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
     return names;
   }, [leases]);
 
-  const statusOptions = ['ACTIVE', 'RENEWED', 'EXPIRING', 'EXPIRED', 'DRAFT'];
+  const statusOptions = ['ACTIVE', 'RENEWED', 'EXPIRING', 'EXPIRED', 'CLOSED', 'DRAFT'];
 
   // ── Filtered leases ───────────────────────────────────────────────────────
   const filteredLeases = useMemo(() => {
@@ -947,6 +936,7 @@ export function LeasesModule({ role }: LeasesModuleProps) {
                           <Button
                             variant="outline" size="sm" className="h-7 text-xs gap-1 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                             onClick={() => openRenewModal(lease)}
+                            disabled={['CLOSED', 'RENEWED'].includes(String(lease.lease_status || '').toUpperCase())}
                             title="Renew contract for another term"
                           >
                             <RefreshCw className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Renew
