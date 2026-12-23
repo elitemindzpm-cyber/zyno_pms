@@ -5,7 +5,7 @@ import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { db } from "@/lib/db";
@@ -531,11 +531,24 @@ export function LeasesModule({ role }: LeasesModuleProps) {
   }
 
   // ── Derived counts (based on ALL leases, not filtered) ────────────────────
-  const activeCount = leases.filter(l => l.lease_status?.toUpperCase() === 'ACTIVE').length;
-  const renewedCount = leases.filter(l => l.lease_status?.toUpperCase() === 'RENEWED').length;
-  const draftCount = leases.filter(l => l.lease_status?.toUpperCase() === 'DRAFT').length;
-  const expiringCount = leases.filter(l => l.lease_status?.toUpperCase() === 'EXPIRING').length;
-  const expiredCount = leases.filter(l => l.lease_status?.toUpperCase() === 'EXPIRED').length;
+  // Every lease falls under exactly one card, so the cards always add up to Total Leases.
+  const statusCounts: Record<string, number> = {};
+  leases.forEach(l => {
+    const s = (l.lease_status || 'DRAFT').toUpperCase();
+    statusCounts[s] = (statusCounts[s] || 0) + 1;
+  });
+  const knownStatuses = ['ACTIVE', 'EXPIRING', 'EXPIRED', 'RENEWED', 'CLOSED', 'DRAFT'];
+  const summaryCards = [
+    { label: 'Active', status: 'ACTIVE', color: 'text-emerald-600' },
+    { label: 'Expiring < 90D', status: 'EXPIRING', color: 'text-amber-600' },
+    { label: 'Expired', status: 'EXPIRED', color: 'text-rose-600' },
+    { label: 'Renewed', status: 'RENEWED', color: 'text-blue-600' },
+    { label: 'Closed', status: 'CLOSED', color: 'text-slate-600' },
+    { label: 'Drafts', status: 'DRAFT', color: '' },
+    // Anything else (a cancelled lease, for example) gets its own card only when there is one.
+    ...Object.keys(statusCounts).filter(s => !knownStatuses.includes(s)).map(s => ({ label: s.replace(/_/g, ' '), status: s, color: '' })),
+    { label: 'Total Leases', status: '', color: '' },
+  ];
 
   // ── Unique property options for dropdown ──────────────────────────────────
   const propertyOptions = useMemo(() => {
@@ -635,47 +648,22 @@ export function LeasesModule({ role }: LeasesModuleProps) {
   return (
     <div className="space-y-6">
       {/* ── Summary cards ───────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-emerald-600">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : activeCount}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Expiring {'<'} 90D</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-amber-600">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : expiringCount}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Expired</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-rose-600">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : expiredCount}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Drafts</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : draftCount}</div>
-          </CardContent>
-        </Card>
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Leases</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : leases.length}</div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
+        {summaryCards.map(card => (
+          <button
+            key={card.label}
+            type="button"
+            title={card.status ? `Show ${card.label} leases only` : 'Show all leases'}
+            aria-pressed={filters.status === card.status}
+            onClick={() => setFilter('status', card.status)}
+            className={`rounded-xl border bg-card px-5 py-5 text-left shadow-sm transition-colors hover:border-primary/50 ${filters.status === card.status ? 'border-primary' : 'border-border'}`}
+          >
+            <span className="block text-xs font-medium text-muted-foreground uppercase tracking-wider">{card.label}</span>
+            <span className={`mt-3 block text-2xl font-bold ${card.color}`}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : card.status ? statusCounts[card.status] || 0 : leases.length}
+            </span>
+          </button>
+        ))}
       </div>
 
       {/* ── Main table card ──────────────────────────────────────────────── */}
