@@ -265,3 +265,11 @@ export async function ensureVendorLedgerTx(
     vendorId: vendor?.id ?? null,
   };
 }
+
+/** Splits what a payment screen sent into the voucher number (PV series only) and the bank's own reference. */
+export function paymentReferences(referenceNo: unknown, bankReference: unknown): { referenceNo: string | null; bankReference: string | null } {
+  const ref = String(referenceNo ?? '').trim();
+  const bank = String(bankReference ?? '').trim().slice(0, 100);
+  const isPv = /^PV-\d{4}-\d{6}$/i.test(ref);
+  return { referenceNo: isPv ? ref.toUpperCase() : null, bankReference: bank || (!isPv && ref ? ref.slice(0, 100) : null) };
+}

@@ -1,3 +1,4 @@
+import { runSave } from "@/lib/api-client";
 import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { useState, useMemo, useEffect } from "react";
@@ -746,7 +747,7 @@ export function SecurityDepositReconciliationSubModule() {
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={handleConfirmMoveOutSettlement} disabled={settling}>
+            <Button size="sm" onClick={() => void runSave(handleConfirmMoveOutSettlement)} disabled={settling}>
               {settling ? "Posting GL & Refund..." : "Confirm Settlement & Post Refund Voucher"}
             </Button>
           </DialogFooter>

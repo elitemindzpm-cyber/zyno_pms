@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   resolveBankTrialBalanceMatch,
   isManualJournalVoucher,
+  isPaymentRegisterVoucher,
+  isReceiptRegisterVoucher,
   resolvePropertyUuid,
   computePdcTotals,
 } from '../../src/lib/finance/finance-reconciliation';
@@ -134,4 +136,21 @@ test('the journal list leaves out documents that have their own register', () =>
   assert.equal(jv('778', 'Invoice 778 from ABC Trading'), false);
   assert.equal(jv('GRN-2026-0001', 'GRN GRN-2026-0001', 'PROC_GRN'), false);
   assert.equal(jv('CSH-REC-1', 'Cash received from tenant'), false);
+});
+
+test('each voucher is listed in its own register only', () => {
+  const tabs = (voucher_no: string, type: string, source_type: string, name = 'x', credit = '') => {
+    const v = { voucher_no, voucher_type: `${type} Voucher`, source_type, name, credit };
+    return [isManualJournalVoucher(v) && 'J', isPaymentRegisterVoucher(v) && 'P', isReceiptRegisterVoucher(v) && 'R'].filter(Boolean).join('');
+  };
+  // Reversals sit with the journals, under the new number and the old one.
+  assert.equal(tabs('JV-2026-000166', 'Journal', 'EARLY_VACATE_REVERSAL', 'Rent Invoice Reversal - INV-1', 'Tenant Rent Receivable'), 'J');
+  assert.equal(tabs('REV-INV-2026-1', 'Journal', 'EARLY_VACATE_REVERSAL', 'Rent Invoice Reversal - INV-1'), 'J');
+  assert.equal(tabs('JV-2026-000144', 'Journal', 'FINANCE_VOUCHER', 'Cash Receipt', 'Other Income'), 'J');
+  assert.equal(tabs('JV-2026-000036', 'Journal', 'ACCRUAL_SCHEDULE', 'Monthly Rent'), '');
+  assert.equal(tabs('JV-2026-000156', 'Journal', 'PDC_CANCEL', 'PDC Cancellation'), '');
+  assert.equal(tabs('CN-2026-1', 'Journal', 'MANUAL_VOUCHER', 'Credit Note CN-2026-1', 'Tenant Receivables'), '');
+  assert.equal(tabs('PV-2026-000047', 'Payment', 'VENDOR_PAYMENT', 'Vendor Settlement'), 'P');
+  assert.equal(tabs('RV-2026-000018', 'Receipt', 'FINANCE_VOUCHER', 'Rent', 'Tenant Receivables'), 'R');
+  assert.equal(tabs('CSH-REC-18', 'Journal', 'VOUCHER', 'Cash received at counter'), 'R');
 });

@@ -46,9 +46,12 @@ import { saveCompanyBankAccount } from "@/lib/finance/bankAccounts";
 import {
   resolveBankTrialBalanceMatch,
   isManualJournalVoucher,
+  isPaymentRegisterVoucher,
+  isReceiptRegisterVoucher,
+  type VoucherFilterCandidate,
   resolvePropertyUuid,
 } from "@/lib/finance/finance-reconciliation";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { ReceiptModal as VoucherReceiptModal, type TenantReceiptDetails as VoucherReceiptDetails } from "@/components/receipt-modal";
 import { EntryVoucherDialog, EntryStateBadge, useEntryStates, setEntryState, printEntry } from "@/components/finance/entry-voucher-dialog";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
@@ -88,6 +91,7 @@ import { LeaseExpiryVacancyReportSubModule } from "@/components/finance/lease-ex
 import { UtilityRechargeRecoverySubModule } from "@/components/finance/utility-recharge-report";
 import { SecurityDepositReconciliationSubModule } from "@/components/finance/security-deposit-reconciliation-report";
 import { AccrualSetupSubModule } from "@/components/finance/accrual-setup";
+import { BusyOverlay } from "@/components/busy-overlay";
 
 export function isDateInClosedPostingPeriod(dateStr?: string): { closed: boolean; periodName?: string } {
   return checkPostingPeriodClosed(dateStr);
@@ -227,6 +231,7 @@ export function FinanceModule({ role, collectionContext }: FinanceModuleProps) {
 
   return (
     <div className="flex flex-col h-[calc(100vh-80px)] overflow-hidden">
+      <BusyOverlay syncing={isSyncing} />
       {/* ── Main Content Area ─────────────────────────────────── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Breadcrumb / topbar */}
@@ -400,7 +405,7 @@ function FinancialYearSubModule() {
                 <TableCell>{showDate(row.start_date)}</TableCell>
                 <TableCell>{showDate(row.end_date)}</TableCell>
                 <TableCell><Badge variant={row.status === "Active" ? "default" : "secondary"}>{row.status}</Badge></TableCell>
-                <TableCell><Button variant="ghost" size="icon" onClick={() => handleDelete(String(row.id))}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                <TableCell><Button variant="ghost" size="icon" onClick={() => void runSave(() => handleDelete(String(row.id)))}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -422,7 +427,7 @@ function FinancialYearSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd}>Save Financial Year</Button>
+            <Button onClick={() => void runSave(handleAdd)}>Save Financial Year</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -487,7 +492,7 @@ function RegionSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd}>Save Region</Button>
+            <Button onClick={() => void runSave(handleAdd)}>Save Region</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -846,7 +851,7 @@ function CostCenterSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd}>Save Cost Center</Button>
+            <Button onClick={() => void runSave(handleAdd)}>Save Cost Center</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1382,7 +1387,7 @@ function BudgetHeadSubModule() {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-muted-foreground hover:text-rose-600"
-                          onClick={() => handleDelete(row.id)}
+                          onClick={() => void runSave(() => handleDelete(row.id))}
                           title="Delete Budget Head"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1528,7 +1533,7 @@ function BudgetHeadSubModule() {
 
           <DialogFooter className="gap-2 border-t pt-2 mt-2">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave} className="bg-primary hover:bg-primary/90">
+            <Button onClick={() => void runSave(handleSave)} className="bg-primary hover:bg-primary/90">
               {editingItem ? "Update Budget Head" : "Create Budget Head"}
             </Button>
           </DialogFooter>
@@ -2154,7 +2159,7 @@ function ChartOfAccountsSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPropRuleOpen(false)}>Cancel</Button>
-            <Button onClick={savePropRule} disabled={propRuleSaving}>{propRuleSaving ? "Saving..." : "Save Property Rules"}</Button>
+            <Button onClick={() => void runSave(savePropRule)} disabled={propRuleSaving}>{propRuleSaving ? "Saving..." : "Save Property Rules"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2926,7 +2931,7 @@ function ChartOfAccountsSubModule() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={savingCoa}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={savingCoa}>
+            <Button onClick={() => void runSave(handleCreate)} disabled={savingCoa}>
               {savingCoa && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               Save Account
             </Button>
@@ -2962,7 +2967,7 @@ function ChartOfAccountsSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRenameTarget(null)} disabled={savingRename}>Cancel</Button>
-            <Button onClick={handleRenameSubmit} disabled={savingRename || !renameValue.trim()}>
+            <Button onClick={() => void runSave(handleRenameSubmit)} disabled={savingRename || !renameValue.trim()}>
               {savingRename && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               Save Name
             </Button>
@@ -3139,7 +3144,8 @@ function JournalLedgerSubModule() {
     const map = new Map<string, any>();
     entries.forEach(e => map.set(e.id, e));
     (storeJournalEntries || []).forEach(je => {
-      if (!isManualJournalVoucher({ voucher_no: je.je_no, voucher_type: "Journal Voucher", name: je.narration, source_type: je.source_type })) return;
+      // The ledger also shows automatic accrual postings; the Journal Vouchers tab does not.
+      if (je.source_type !== "ACCRUAL_SCHEDULE" && !isManualJournalVoucher({ voucher_no: je.je_no, voucher_type: "Journal Voucher", name: je.narration, source_type: je.source_type })) return;
       const key = je.je_no || je.id;
       if (!map.has(key)) {
         map.set(key, {
@@ -3450,7 +3456,7 @@ function JournalLedgerSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAddEntry} disabled={!isBalanced}>Confirm &amp; Post Journal</Button>
+            <Button onClick={() => void runSave(handleAddEntry)} disabled={!isBalanced}>Confirm &amp; Post Journal</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -3623,7 +3629,7 @@ function CreditDebitBuilderSubModule() {
             <Badge variant={isBalanced ? "default" : "destructive"}>
               {isBalanced ? "Balanced ✓" : `Diff: ${(totalDebit - totalCredit).toLocaleString()} QAR`}
             </Badge>
-            <Button size="sm" onClick={submit} disabled={!isBalanced}>
+            <Button size="sm" onClick={() => void runSave(submit)} disabled={!isBalanced}>
               Post Voucher
             </Button>
           </div>
@@ -3646,17 +3652,18 @@ function GrnCostMappingSubModule() {
   const [selectedGrnForEdit, setSelectedGrnForEdit] = useState<any | null>(null);
 
   // Form state for creating or editing GRN Cost mapping
-  const [form, setForm] = useState({
-    grn_no: `GRN-2026-${Math.floor(100 + Math.random() * 900)}`,
-    po_ref: `PO-2026-${Math.floor(10 + Math.random() * 90)}`,
+  const blankGrnForm = () => ({
+    grn_no: "",
+    po_ref: "",
     date: new Date().toISOString().split("T")[0],
     vendor: "",
-    description: "HVAC Replacement Compressors & Air Filters",
-    amount: "4500",
-    mapped_gl: "51004001 - Repair and Maintenance Cost",
-    property: "Old Salata - Residence No:23",
+    description: "",
+    amount: "",
+    mapped_gl: "",
+    property: "",
     status: "Posted to GL",
   });
+  const [form, setForm] = useState(blankGrnForm);
 
   const loadGrnData = useCallback(async () => {
     setLoading(true);
@@ -3742,7 +3749,11 @@ function GrnCostMappingSubModule() {
 
   function handleSaveMapping() {
     const amt = parseFloat(form.amount) || 0;
+    if (!form.grn_no.trim()) return toast.error("Please enter the GRN number.");
+    if (!form.vendor.trim()) return toast.error("Please enter the vendor.");
     if (amt <= 0) return toast.error("Please enter a valid cost amount.");
+    if (!form.property.trim()) return toast.error("Please enter the property.");
+    if (!form.mapped_gl) return toast.error("Please select the GL account.");
     
     const newEntry = {
       id: selectedGrnForEdit?.id || `grn-map-${Date.now()}`,
@@ -3858,17 +3869,7 @@ function GrnCostMappingSubModule() {
         </div>
         <Button size="sm" onClick={() => {
           setSelectedGrnForEdit(null);
-          setForm({
-            grn_no: `GRN-2026-${Math.floor(100 + Math.random() * 900)}`,
-            po_ref: `PO-2026-${Math.floor(10 + Math.random() * 90)}`,
-            date: new Date().toISOString().split("T")[0],
-            vendor: "",
-            description: "Plumbing Fittings, Valves & Repair Spares",
-            amount: "4500",
-            mapped_gl: "51004001 - Repair and Maintenance Cost",
-            property: "Old Salata - Residence No:23",
-            status: "Posted to GL",
-          });
+          setForm(blankGrnForm());
           setOpen(true);
         }} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
           <Plus className="h-4 w-4" /> Map GRN Cost
@@ -3997,7 +3998,7 @@ function GrnCostMappingSubModule() {
             <div>
               <Label className="text-xs font-semibold">Target Property Expense GL Account (COA Canonical) *</Label>
               <Select value={form.mapped_gl} onValueChange={v => setForm({ ...form, mapped_gl: v })}>
-                <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Select GL account" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="51004001 - Repair and Maintenance Cost">51004001 - Repair and Maintenance Cost</SelectItem>
                   <SelectItem value="51002001 - CMEP-Facilities Mgt AMC">51002001 - CMEP-Facilities Mgt AMC</SelectItem>
@@ -4031,7 +4032,7 @@ function GrnCostMappingSubModule() {
 
           <DialogFooter className="border-t pt-3 flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button size="sm" onClick={handleSaveMapping} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1">
+            <Button size="sm" onClick={() => void runSave(handleSaveMapping)} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1">
               <CheckCircle2 className="h-4 w-4" /> Save &amp; Post Cost Mapping
             </Button>
           </DialogFooter>
@@ -4342,17 +4343,15 @@ function PayableInvoiceSubModule() {
     return list.sort((a, b) => new Date(b.date || "").getTime() - new Date(a.date || "").getTime());
   }, [procInvoices, displayedStoreInvoices]);
 
-  const [form, setForm] = useState({
-    invoice_no: `APINV-${Math.floor(10000 + Math.random() * 90000)}`,
+  // A new invoice always starts blank: only the dates are filled in.
+  const blankApForm = () => ({
+    invoice_no: "",
     vendor: "",
-    property: "Al Ameen Real Estate Head Office",
     date: new Date().toISOString().split("T")[0],
     voucher_date: new Date().toISOString().split("T")[0],
     due_date: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-    account: "51004001 - Repair and Maintenance Cost",
-    account_code: "51004001",
-    amount: "4275",
   });
+  const [form, setForm] = useState(blankApForm);
 
   type ApExpenseLine = {
     id: string;
@@ -4368,15 +4367,13 @@ function PayableInvoiceSubModule() {
     FinCostCentersApi.fetchAll().then((rows: any[]) => setApCostCenters((rows || []).map(r => ({ id: String(r.id), name: String(r.name) })))).catch(() => setApCostCenters([]));
   }, []);
 
-  const [expenseLines, setExpenseLines] = useState<ApExpenseLine[]>([
-    {
-      id: "1",
-      account: "51004001 - Repair and Maintenance Cost",
-      property: "Al Ameen Real Estate Head Office",
-      description: "Site maintenance & repair work",
-      amount: "4275",
-    },
-  ]);
+  const blankApLine = (): ApExpenseLine => ({ id: String(Date.now() + Math.random()), account: "", property: "", description: "", amount: "" });
+  const [expenseLines, setExpenseLines] = useState<ApExpenseLine[]>(() => [blankApLine()]);
+  function openNewInvoice() {
+    setForm(blankApForm());
+    setExpenseLines([blankApLine()]);
+    setOpen(true);
+  }
 
   const totalApAmount = useMemo(
     () => expenseLines.reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0),
@@ -4402,8 +4399,16 @@ function PayableInvoiceSubModule() {
       toast.error("Please enter at least one expense line with an amount greater than 0.");
       return;
     }
+    if (!form.invoice_no.trim()) {
+      toast.error("Please enter the Supplier Invoice number.");
+      return;
+    }
     if (!form.vendor.trim()) {
       toast.error("Please enter the Vendor name.");
+      return;
+    }
+    if (validLines.some(l => !l.account || !l.property)) {
+      toast.error("Select the expense account and the property for each expense line.");
       return;
     }
     const closedPeriod = isDateInClosedPostingPeriod(form.voucher_date);
@@ -4464,7 +4469,6 @@ function PayableInvoiceSubModule() {
     } as any).catch((e: any) => console.warn("[PayableInvoice] vendor module copy not saved:", e?.message));
 
     setOpen(false);
-    setForm(f => ({ ...f, invoice_no: `APINV-${Math.floor(10000 + Math.random() * 90000)}` }));
     await loadInvoices();
   }
 
@@ -4653,7 +4657,7 @@ function PayableInvoiceSubModule() {
             <Input value={apSearch} onChange={e => setApSearch(e.target.value)} placeholder="Search invoice, vendor, property, GL, amount…" className="h-9 w-72 pl-8 text-xs" />
           </div>
           {apSearch.trim() && <Badge variant="outline">{allInvoices.filter(matchesApSearch).length} of {allInvoices.length}</Badge>}
-          <Button size="sm" onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> Create AP Invoice</Button>
+          <Button size="sm" onClick={openNewInvoice} className="gap-2"><Plus className="h-4 w-4" /> Create AP Invoice</Button>
         </div>
       </div>
 
@@ -4749,9 +4753,9 @@ function PayableInvoiceSubModule() {
                       <Printer className="h-3 w-3" />
                     </Button>
                     {apStateFor(row.invoice_no) === "DRAFT" ? (
-                      <Button size="sm" className="h-7 px-2 text-xs bg-emerald-700 hover:bg-emerald-800" onClick={() => void toggleApState(row.invoice_no, "POSTED")}>Post</Button>
+                      <Button size="sm" className="h-7 px-2 text-xs bg-emerald-700 hover:bg-emerald-800" onClick={() => void runSave(() => toggleApState(row.invoice_no, "POSTED"))}>Post</Button>
                     ) : (
-                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs text-amber-700 border-amber-500/50" onClick={() => void toggleApState(row.invoice_no, "DRAFT")}>To Draft</Button>
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs text-amber-700 border-amber-500/50" onClick={() => void runSave(() => toggleApState(row.invoice_no, "DRAFT"))}>To Draft</Button>
                     )}
                     {row.status !== "Paid" ? (
                       <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs" onClick={() => openPayModal(row)}>
@@ -4794,13 +4798,13 @@ function PayableInvoiceSubModule() {
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div>
                 <Label className="text-[11px] font-semibold">Supplier Invoice # *</Label>
-                <Input className="h-8 text-xs font-mono font-bold" title="The number on the supplier's invoice. The voucher number is assigned when you save." value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} />
+                <Input className="h-8 text-xs font-mono font-bold" placeholder="Invoice no." title="The number on the supplier's invoice. The voucher number is assigned when you save." value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} />
               </div>
               <div>
                 <Label className="text-[11px] font-semibold">Vendor / Supplier *</Label>
                 <div className="space-y-1.5">
                   <Select
-                    value={supplierMaster.some(v => v.name === form.vendor) ? form.vendor : "__custom__"}
+                    value={supplierMaster.some(v => v.name === form.vendor) ? form.vendor : form.vendor ? "__custom__" : ""}
                     onValueChange={val => {
                       if (val === "__custom__") return;
                       const supplier = supplierMaster.find(v => v.name.trim().toLowerCase() === val.trim().toLowerCase());
@@ -4885,13 +4889,7 @@ function PayableInvoiceSubModule() {
                   onClick={() =>
                     setExpenseLines(lines => [
                       ...lines,
-                      {
-                        id: String(Date.now() + Math.random()),
-                        account: EXPENSE_GL_ACCOUNTS[0],
-                        property: "Al Ameen Real Estate Head Office",
-                        description: "",
-                        amount: "0",
-                      },
+                      blankApLine(),
                     ])
                   }
                 >
@@ -5032,7 +5030,7 @@ function PayableInvoiceSubModule() {
                     if (amt <= 0) return null;
                     return (
                       <div key={i} className="flex justify-between text-blue-700 dark:text-blue-300">
-                        <span>Dr. {line.account} ({line.property})</span>
+                        <span>Dr. {line.account || "Select account"} ({line.property || "Select property"})</span>
                         <span>QAR {amt.toLocaleString()}</span>
                       </div>
                     );
@@ -5047,7 +5045,7 @@ function PayableInvoiceSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd} disabled={totalApAmount <= 0}>Save AP Invoice</Button>
+            <Button onClick={() => void runSave(handleAdd)} disabled={totalApAmount <= 0}>Save AP Invoice</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -5218,7 +5216,7 @@ function PayableInvoiceSubModule() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPayTarget(null)}>Cancel</Button>
-            <Button className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1" disabled={paying} onClick={handleConfirmDisbursement}>
+            <Button className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1" disabled={paying} onClick={() => void runSave(handleConfirmDisbursement)}>
               <CheckCircle2 className="h-4 w-4" /> Confirm & Disburse Settlement
             </Button>
           </DialogFooter>
@@ -5511,28 +5509,15 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
 
   const filtered = useMemo(() => {
     return mergedVouchers.filter(v => {
-      if (type.includes("Journal")) return isManualJournalVoucher(v);
-      if (type.includes("Payment")) {
-        // Payment vouchers only. Journals (VCH-JOU / JV numbers, voucher type Journal) belong to the Journal register
-        // even when their narration says "Payment".
-        const no = String(v.receiptNo || (v as any).voucher_no || "").toUpperCase();
-        const vt = String((v as any).voucher_type || "");
-        if (no.startsWith("VCH-JOU-") || no.startsWith("JV-") || /journal/i.test(vt)) return false;
-        return vt === "Payment Voucher" || vt === "Payment" || no.startsWith("VCH-PAY-") || no.startsWith("PV-");
-      }
-      if (type.includes("Receipt")) {
-        return (
-          (v as any).voucher_type === "Receipt Voucher" ||
-          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("VCH-REC-") ||
-          String(v.receiptNo || (v as any).voucher_no || "").toUpperCase().startsWith("RV-") ||
-          v.name.includes("Receipt") ||
-          v.name.includes("Direct Rent Collection") ||
-          v.method === "PDC" ||
-          v.method === "Cash" ||
-          v.credit.includes("Income") ||
-          v.credit.includes("Receivables")
-        );
-      }
+      const candidate = {
+        ...v,
+        voucher_no: String(v.receiptNo || (v as any).voucher_no || ""),
+        name: String(v.name || ""),
+        credit: String(v.credit || ""),
+      } as VoucherFilterCandidate;
+      if (type.includes("Journal")) return isManualJournalVoucher(candidate);
+      if (type.includes("Payment")) return isPaymentRegisterVoucher(candidate);
+      if (type.includes("Receipt")) return isReceiptRegisterVoucher(candidate);
       return true;
     });
   }, [mergedVouchers, type]);
@@ -6022,9 +6007,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                         )}
                         <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Print" onClick={() => void printJournalEntry(key)}><Printer className="h-3 w-3" /></Button>
                         {st === "DRAFT" ? (
-                          <Button size="sm" className="h-7 px-2 text-[11px] bg-emerald-700 hover:bg-emerald-800" onClick={() => void toggleJournalState(key, "POSTED")}>Post</Button>
+                          <Button size="sm" className="h-7 px-2 text-[11px] bg-emerald-700 hover:bg-emerald-800" onClick={() => void runSave(() => toggleJournalState(key, "POSTED"))}>Post</Button>
                         ) : (
-                          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] text-amber-700 border-amber-500/50" onClick={() => void toggleJournalState(key, "DRAFT")}>To Draft</Button>
+                          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] text-amber-700 border-amber-500/50" onClick={() => void runSave(() => toggleJournalState(key, "DRAFT"))}>To Draft</Button>
                         )}
                       </div>
                     );
@@ -6739,7 +6724,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             <Button
               className="bg-primary text-primary-foreground"
               disabled={submitting || (type === "Journal Voucher" && !isBalanced)}
-              onClick={handleAdd}
+              onClick={() => void runSave(handleAdd)}
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               Post {type}
@@ -6779,7 +6764,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
     return Array.from(set).sort();
   }, [leases, units]);
 
-  const [form, setForm] = useState({
+  const blankArForm = () => ({
     invoice_no: `INV-AR-${Math.floor(1000 + Math.random() * 9000)}`,
     tenant: "",
     property: "",
@@ -6789,6 +6774,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
     stream: "",
     amount: "",
   });
+  const [form, setForm] = useState(blankArForm);
 
   // Filtered units based on selected property
   const availableUnits = useMemo(() => {
@@ -6951,7 +6937,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
             variant="outline"
             onClick={() => {
               setSelectedLeaseId("");
-              setForm(f => ({ ...f, invoice_no: `INV-AR-${Math.floor(1000 + Math.random() * 9000)}` }));
+              setForm(blankArForm());
               setOpen(true);
             }}
             className="gap-1.5 text-xs border-primary/20 hover:bg-primary/5"
@@ -7321,7 +7307,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button className="bg-primary text-primary-foreground" onClick={handleAdd}>
+            <Button className="bg-primary text-primary-foreground" onClick={() => void runSave(handleAdd)}>
               Generate Invoice
             </Button>
           </DialogFooter>
@@ -7565,7 +7551,7 @@ function BankSubModule() {
                           variant="outline"
                           size="sm"
                           className={`h-7 px-2 text-[11px] ${isActive ? 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'}`}
-                          onClick={() => handleToggleStatus(b)}
+                          onClick={() => void runSave(() => handleToggleStatus(b))}
                           title={isActive ? "Mark Inactive" : "Mark Active"}
                         >
                           {isActive ? "Deactivate" : "Activate"}
@@ -7631,7 +7617,7 @@ function BankSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => void runSave(handleSave)}>
               {editingBank ? "Update Bank" : "Save Bank"}
             </Button>
           </DialogFooter>
@@ -7922,7 +7908,7 @@ function BankAccountSubModule() {
                           variant="outline"
                           size="sm"
                           className={`h-7 px-2 text-[11px] ${isActive ? 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'}`}
-                          onClick={() => handleToggleStatus(a)}
+                          onClick={() => void runSave(() => handleToggleStatus(a))}
                           title={isActive ? "Mark Inactive" : "Mark Active"}
                         >
                           {isActive ? "Deactivate" : "Activate"}
@@ -7931,7 +7917,7 @@ function BankAccountSubModule() {
                           variant="ghost"
                           size="sm"
                           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => handleDeleteAccount(a)}
+                          onClick={() => void runSave(() => handleDeleteAccount(a))}
                           title="Delete Bank Account"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -8024,7 +8010,7 @@ function BankAccountSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave}>
+            <Button onClick={() => void runSave(handleSave)}>
               {editingAccount ? "Update Account" : "Save Account"}
             </Button>
           </DialogFooter>
@@ -8039,19 +8025,23 @@ function BankClearanceSubModule() {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState([]);
 
-  const [form, setForm] = useState({
-    ref: `CHQ-${Math.floor(100000 + Math.random() * 900000)}`,
-    bank: "QNB Main Account",
+  const blankClearanceForm = () => ({
+    ref: "",
+    bank: "",
     type: "PDC Clearance",
-    amount: "5600",
+    amount: "",
     date: new Date().toISOString().split("T")[0],
     status: "Cleared" as const,
   });
+  const [form, setForm] = useState(blankClearanceForm);
 
   const combinedClearances = [...bankClearances, ...data];
 
   function handleAdd() {
     const amt = parseFloat(form.amount) || 0;
+    if (!form.ref.trim()) { toast.error("Please enter the cheque / reference number."); return; }
+    if (!form.bank) { toast.error("Please select the bank account."); return; }
+    if (amt <= 0) { toast.error("Please enter an amount greater than zero."); return; }
     addBankClearance({
       ref: form.ref,
       bank: form.bank,
@@ -8070,7 +8060,7 @@ function BankClearanceSubModule() {
           <h3 className="text-sm font-semibold">Cheque & Wire Clearance Console</h3>
           <p className="text-xs text-muted-foreground">Clear deposited cheques and wire transfers once credited by the central clearing house.</p>
         </div>
-        <Button size="sm" onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> Record Clearance</Button>
+        <Button size="sm" onClick={() => { setForm(blankClearanceForm()); setOpen(true); }} className="gap-2"><Plus className="h-4 w-4" /> Record Clearance</Button>
       </div>
 
       <div className="border rounded-lg overflow-hidden bg-card">
@@ -8117,7 +8107,7 @@ function BankClearanceSubModule() {
             <div>
               <Label>Bank Account</Label>
               <Select value={form.bank} onValueChange={v => setForm({ ...form, bank: v })}>
-                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="text-xs"><SelectValue placeholder="Select bank account" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Qatar National Bank (QNB)">Qatar National Bank (QNB)</SelectItem>
                   <SelectItem value="Commercial Bank of Qatar (CBQ)">Commercial Bank of Qatar (CBQ)</SelectItem>
@@ -8145,7 +8135,7 @@ function BankClearanceSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd}>Confirm Clearance</Button>
+            <Button onClick={() => void runSave(handleAdd)}>Confirm Clearance</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -8286,7 +8276,7 @@ function BankReconciliationSubModule() {
             <Input className="h-8 text-xs w-64" placeholder="Search cheque #, voucher #, description…" value={search} onChange={(e) => setSearch(e.target.value)} />
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={showCleared} onChange={(e) => setShowCleared(e.target.checked)} /> Show cleared</label>
             <div className="ml-auto flex gap-2">
-              <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => void saveCleared()}>Save Cleared Items</Button>
+              <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => void runSave(() => saveCleared())}>Save Cleared Items</Button>
               <Button size="sm" className="h-8 text-xs" disabled={saving} onClick={() => void complete()}>Complete Reconciliation</Button>
             </div>
           </div>
@@ -11573,7 +11563,7 @@ function GeneralLedgerReportSubModule() {
             <Button
               size="sm"
               disabled={isSavingCorrection || !selectedVoucherForCorrection?.reference}
-              onClick={handleSaveDateCorrection}
+              onClick={() => void runSave(handleSaveDateCorrection)}
               className="gap-1.5"
             >
               {isSavingCorrection ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
@@ -11979,7 +11969,7 @@ function PettyCashBookSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleAdd} disabled={saving}>{saving ? "Posting..." : "Save Expense"}</Button>
+            <Button onClick={() => void runSave(handleAdd)} disabled={saving}>{saving ? "Posting..." : "Save Expense"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -11996,7 +11986,7 @@ function PettyCashBookSubModule() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setFundOpen(false)}>Cancel</Button>
-            <Button onClick={handleFund} disabled={saving}>{saving ? "Posting..." : "Top Up"}</Button>
+            <Button onClick={() => void runSave(handleFund)} disabled={saving}>{saving ? "Posting..." : "Top Up"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -12293,7 +12283,7 @@ function ContractManagementSubModule({ type }: { type: "Expense" | "Revenue" }) 
 
           <DialogFooter className="border-t pt-3">
             <Button variant="outline" onClick={() => setOpen(false)} className="text-xs">Cancel</Button>
-            <Button onClick={handleAdd} className="text-xs font-semibold">Save Contract</Button>
+            <Button onClick={() => void runSave(handleAdd)} className="text-xs font-semibold">Save Contract</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -12426,7 +12416,7 @@ function DebitNoteSubModule() {
   const [showModal, setShowModal] = useState(false);
   const [viewNote, setViewNote] = useState<DebitNote | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
+  const blankNoteForm = () => ({
     party_type: "Vendor" as "Vendor" | "Customer",
     party_id: "",
     party_name: "",
@@ -12438,6 +12428,7 @@ function DebitNoteSubModule() {
     notes: "",
     date: new Date().toISOString().slice(0, 10),
   });
+  const [form, setForm] = useState(blankNoteForm);
 
   useEffect(() => {
     let active = true;
@@ -12577,7 +12568,7 @@ function DebitNoteSubModule() {
             Issue debit notes to Vendors (goods return/overcharge reduction) or Customers/Tenants (damage recovery/penalty charge).
           </p>
         </div>
-        <Button onClick={() => setShowModal(true)} className="gap-1.5 bg-rose-600 hover:bg-rose-700 text-white">
+        <Button onClick={() => { setForm(blankNoteForm()); setShowModal(true); }} className="gap-1.5 bg-rose-600 hover:bg-rose-700 text-white">
           <Plus className="h-4 w-4" /> New Debit Note
         </Button>
       </div>
@@ -12639,13 +12630,13 @@ function DebitNoteSubModule() {
                   <div className="flex justify-end gap-1.5 flex-wrap">
                     <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" onClick={() => setViewNote(dn)}>View</Button>
                     {dn.status === "DRAFT" && (
-                      <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-blue-600 border-blue-300" onClick={() => handleApprove(dn)}>Approve</Button>
+                      <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-blue-600 border-blue-300" onClick={() => void runSave(() => handleApprove(dn))}>Approve</Button>
                     )}
                     {dn.status === "APPROVED" && (
-                      <Button size="sm" className="h-7 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handlePost(dn)}>Post to GL</Button>
+                      <Button size="sm" className="h-7 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => void runSave(() => handlePost(dn))}>Post to GL</Button>
                     )}
                     {(dn.status === "DRAFT" || dn.status === "APPROVED") && (
-                      <Button size="sm" variant="destructive" className="h-7 text-[10px] px-2" onClick={() => handleCancel(dn)}>Cancel</Button>
+                      <Button size="sm" variant="destructive" className="h-7 text-[10px] px-2" onClick={() => void runSave(() => handleCancel(dn))}>Cancel</Button>
                     )}
                   </div>
                 </TableCell>
@@ -12802,7 +12793,7 @@ function DebitNoteSubModule() {
 
           <DialogFooter className="p-4 border-t bg-muted/20 flex justify-end gap-2 shrink-0">
             <Button variant="outline" size="sm" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button size="sm" className="bg-rose-600 hover:bg-rose-700 text-white gap-1" onClick={handleCreate} disabled={saving}>
+            <Button size="sm" className="bg-rose-600 hover:bg-rose-700 text-white gap-1" onClick={() => void runSave(handleCreate)} disabled={saving}>
               <MinusCircle className="h-4 w-4" /> Create Debit Note (DRAFT)
             </Button>
           </DialogFooter>
@@ -12878,7 +12869,7 @@ function CreditNoteSubModule() {
   const [showModal, setShowModal] = useState(false);
   const [viewNote, setViewNote] = useState<CreditNote | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
+  const blankNoteForm = () => ({
     party_type: "Tenant" as "Vendor" | "Tenant",
     party_name: "",
     linked_agreement: "",
@@ -12889,6 +12880,7 @@ function CreditNoteSubModule() {
     notes: "",
     date: new Date().toISOString().slice(0, 10),
   });
+  const [form, setForm] = useState(blankNoteForm);
 
   useEffect(() => {
     let active = true;
@@ -13024,7 +13016,7 @@ function CreditNoteSubModule() {
             Issue credit notes to Customer/Tenant (rental concession, overpayment credit) or Vendor (discount/rebate).
           </p>
         </div>
-        <Button onClick={() => setShowModal(true)} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white">
+        <Button onClick={() => { setForm(blankNoteForm()); setShowModal(true); }} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white">
           <Plus className="h-4 w-4" /> New Credit Note
         </Button>
       </div>
@@ -13086,13 +13078,13 @@ function CreditNoteSubModule() {
                   <div className="flex justify-end gap-1.5 flex-wrap">
                     <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" onClick={() => setViewNote(cn)}>View</Button>
                     {cn.status === "DRAFT" && (
-                      <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-blue-600 border-blue-300" onClick={() => handleApprove(cn)}>Approve</Button>
+                      <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-blue-600 border-blue-300" onClick={() => void runSave(() => handleApprove(cn))}>Approve</Button>
                     )}
                     {cn.status === "APPROVED" && (
-                      <Button size="sm" className="h-7 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handlePost(cn)}>Post to GL</Button>
+                      <Button size="sm" className="h-7 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => void runSave(() => handlePost(cn))}>Post to GL</Button>
                     )}
                     {(cn.status === "DRAFT" || cn.status === "APPROVED") && (
-                      <Button size="sm" variant="destructive" className="h-7 text-[10px] px-2" onClick={() => handleCancel(cn)}>Cancel</Button>
+                      <Button size="sm" variant="destructive" className="h-7 text-[10px] px-2" onClick={() => void runSave(() => handleCancel(cn))}>Cancel</Button>
                     )}
                   </div>
                 </TableCell>
@@ -13235,7 +13227,7 @@ function CreditNoteSubModule() {
 
           <DialogFooter className="p-4 border-t bg-muted/20 flex justify-end gap-2 shrink-0">
             <Button variant="outline" size="sm" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1" onClick={handleCreate} disabled={saving}>
+            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1" onClick={() => void runSave(handleCreate)} disabled={saving}>
               <PlusCircle className="h-4 w-4" /> Create Credit Note (DRAFT)
             </Button>
           </DialogFooter>

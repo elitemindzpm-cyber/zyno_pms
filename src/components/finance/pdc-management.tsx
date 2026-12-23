@@ -1,7 +1,7 @@
 import { showDate } from "@/lib/date-utils";
 import { findUnitByName } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { computePdcTotals } from "@/lib/finance/finance-reconciliation";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearch } from "@tanstack/react-router";
@@ -553,16 +553,28 @@ export function PdcManagement() {
   const [otherCollectionDescription, setOtherCollectionDescription] = useState("");
   const [batchPdcFile, setBatchPdcFile] = useState<File | null>(null);
   const [selectedLeaseId, setSelectedLeaseId] = useState("");
-  const [addPdcRows, setAddPdcRows] = useState<AddPdcRow[]>([
-    {
-      id: "1",
-      chequeNo: "",
-      bank: "Qatar National Bank (QNB)",
-      chequeDate: new Date().toISOString().split("T")[0],
-      period: "Rent Instalment",
-      amount: "6500",
-    }
-  ]);
+  const blankPdcRow = (): AddPdcRow => ({
+    id: "1",
+    chequeNo: "",
+    bank: "Qatar National Bank (QNB)",
+    chequeDate: new Date().toISOString().split("T")[0],
+    period: "Rent Instalment",
+    amount: "",
+  });
+  const [addPdcRows, setAddPdcRows] = useState<AddPdcRow[]>(() => [blankPdcRow()]);
+  // Every new collection starts blank, without the last tenant, cheques or amounts.
+  function openNewCollection(type: typeof collectionType) {
+    setCollectionType(type);
+    setSelectedLeaseId("");
+    setAddPdcRows([blankPdcRow()]);
+    setOtherCollectionAmount("");
+    setOtherCollectionDescription("");
+    setDirectBankTransferRef("");
+    setDirectBankTransferDate(new Date().toISOString().split("T")[0]);
+    setPdcTransactionDate(new Date().toISOString().slice(0, 10));
+    setBatchPdcFile(null);
+    setAddPdcOpen(true);
+  }
   const [genCount, setGenCount] = useState("12");
   const [genPrefix, setGenPrefix] = useState("PDC-Flat14-");
   const [genStartNo, setGenStartNo] = useState("1");
@@ -2507,10 +2519,7 @@ export function PdcManagement() {
               size="sm"
               variant="outline"
               className="h-8 text-xs gap-1.5 border-cyan-500/40 text-cyan-700 hover:bg-cyan-50"
-              onClick={() => {
-                setCollectionType("Direct Bank Transfer");
-                setAddPdcOpen(true);
-              }}
+              onClick={() => openNewCollection("Direct Bank Transfer")}
             >
               <ArrowRightLeft className="h-3.5 w-3.5" /> Direct Bank Transfer (No PDC)
             </Button>
@@ -2518,20 +2527,14 @@ export function PdcManagement() {
               size="sm"
               variant="outline"
               className="h-8 text-xs gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50"
-              onClick={() => {
-                setCollectionType("Direct Security Deposit Transfer");
-                setAddPdcOpen(true);
-              }}
+              onClick={() => openNewCollection("Direct Security Deposit Transfer")}
             >
               <Building2 className="h-3.5 w-3.5" /> Direct Deposit Transfer (SD / Kahramaa)
             </Button>
             <Button
               size="sm"
               className="h-8 text-xs gap-1.5"
-              onClick={() => {
-                setCollectionType("PDC");
-                setAddPdcOpen(true);
-              }}
+              onClick={() => openNewCollection("PDC")}
             >
               <Plus className="h-3.5 w-3.5" /> Register PDC
             </Button>
@@ -3151,7 +3154,7 @@ export function PdcManagement() {
                     setSelectedLeaseId(v);
                     const lease = leases.find(l => l.id === v);
                     if (lease) {
-                      const rentStr = String(lease.monthlyRent || 6500);
+                      const rentStr = String(lease.monthlyRent || "");
                       const leaseStart = lease.startDate || new Date().toISOString().split("T")[0];
                       const leaseEnd = lease.endDate || leaseStart;
                       const contractTenure = `${leaseStart} to ${leaseEnd}`;
@@ -3538,7 +3541,7 @@ export function PdcManagement() {
             </Button>
             <Button 
               className="bg-purple-600 hover:bg-purple-700 text-white"
-              onClick={handleAddPdc} 
+              onClick={() => void runSave(handleAddPdc)} 
               disabled={addPdcLoading || !selectedLeaseId || addPdcRows.length === 0 || (collectionType !== "PDC" && !otherCollectionAmount)}
             >
               {addPdcLoading ? <><Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> Posting Collection…</> : collectionType === "PDC" ? "Save PDCs & Issue Receipt" : "Post Collection & Issue Receipt"}
@@ -4433,7 +4436,7 @@ export function PdcManagement() {
             <Button variant="outline" onClick={() => setManageBankModalOpen(false)}>
               Cancel
             </Button>
-            <Button className="bg-primary text-primary-foreground" onClick={handleSaveBankDetails}>
+            <Button className="bg-primary text-primary-foreground" onClick={() => void runSave(handleSaveBankDetails)}>
               Save Bank Details
             </Button>
           </DialogFooter>

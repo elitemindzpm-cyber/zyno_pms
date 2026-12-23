@@ -1833,7 +1833,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       if (isNaN(endTime)) return false;
       const todayTime = today instanceof Date ? today.getTime() : new Date().getTime();
       const days = Math.ceil((endTime - todayTime) / 86400000);
-      return days <= 77 && lease.status !== "closed";
+      // Closed leases are listed too (whatever their end date), so the Closed filter can find them.
+      return days <= 77 || leaseState(toLeaseFacts(lease), facts) === "CLOSED";
     });
 
     setRenewals((prev) => {
@@ -18194,12 +18195,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
               // Status filter
               if (renewalStatusFilter !== "all") {
-                if (renewalStatusFilter === "expired" && status !== "expired") return false;
-                if (renewalStatusFilter === "awaiting_response" && status !== "awaiting_response") return false;
-                if (renewalStatusFilter === "under_discussion" && status !== "under_discussion") return false;
-                if (renewalStatusFilter === "renewal_confirmed" && status !== "renewal_confirmed") return false;
-                if (renewalStatusFilter === "non_renewal_confirmed" && status !== "non_renewal_confirmed") return false;
-                if (renewalStatusFilter === "renewal_declined" && status !== "renewal_declined") return false;
+                if (status !== renewalStatusFilter) return false;
               }
 
               // Date ranges
@@ -18422,6 +18418,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <option value="renewal_confirmed">Renewal Confirmed</option>
                             <option value="non_renewal_confirmed">Non-Renewal Confirmed</option>
                             <option value="renewal_declined">Renewal Declined</option>
+                            <option value="closed">Closed</option>
                           </select>
                         </div>
 
@@ -18512,10 +18509,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     rows={filteredList.map(({ renewal, lease }) => {
                       return [
                         lease ? `${lease.tenantName} / ${lease.unit}` : renewal.leaseId,
-                        lease?.endDate || renewal?.expiryDate || "-",
+                        showDate(lease?.endDate || renewal?.expiryDate) || "-",
                         renewal?.recipients || "-",
                         `${renewal?.proposedPeriod || ""}; ${formatMoney(renewal?.proposedRent)}; ${renewal?.revisedTerms || ""}`,
-                        renewal?.lastConfirmationDate || "-",
+                        showDate(renewal?.lastConfirmationDate) || "-",
                         renewal?.outstandingObligations || "-",
                         <StatusBadge key="status" value={renewal?.status} />,
                         <div key="actions" className="flex justify-end gap-2">
