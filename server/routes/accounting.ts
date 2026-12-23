@@ -14,6 +14,7 @@ import {
   ensureStockInventoryAccountTx,
   ensureVendorLedgerTx,
   buildVendorAllocationPlan,
+  paymentReferences,
 } from '../lib/vendor-ledger';
 import {
   createBankAccountWithCoa,
@@ -1425,7 +1426,9 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
         if (origin && origin !== 'RENT_INVOICE') continue;
         const ref = String(ev.reference_number || ev.id);
         // Already reversed by an earlier run (any vacate date).
-        const done = await tx.$queryRaw<any[]>`SELECT id FROM fin_accounting_events WHERE reference_number = ${`REV-${ref}`} AND status = 'POSTED' LIMIT 1`;
+        const reversalKey = `EVACATE|${lease.id}|${ev.id}`;
+        const done = await tx.$queryRaw<any[]>`SELECT id FROM fin_accounting_events
+          WHERE (idempotency_key = ${reversalKey} OR reference_number = ${`REV-${ref}`}) AND status = 'POSTED' LIMIT 1`;
         if (done.length) continue;
         const lines = await tx.$queryRaw<any[]>`SELECT credit FROM fin_accounting_event_lines WHERE event_id = ${ev.id} AND account_code = '41100001'`;
         const rent = money2(lines.reduce((s, l) => s + Number(l.credit || 0), 0));
@@ -1458,7 +1461,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
         await postManualVoucher({
           voucher_date: new Date().toISOString().slice(0, 10),
           voucher_type: 'Journal',
-          reference_no: `REV-${ref}`,
+          // No reference: it takes the next JV number, like every other journal. The invoice is named in the description.
           description: `Rent Invoice Reversal - ${ref} (Early tenant vacate effective ${vacate}; contractual expiry was ${leaseEnd})`,
           lines: [
             { account_code: debitCode, debit: amount, credit: 0, description: 'Unearned rent reversal' },
@@ -1471,7 +1474,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           source_type: 'EARLY_VACATE_REVERSAL',
           source_id: lease.id,
           created_by: userId,
-          idempotency_key: `EVACATE|${lease.id}|${ev.id}`,
+          idempotency_key: reversalKey,
         }, tx);
         count += 1;
         total = money2(total + amount);
@@ -3055,9 +3058,9 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
     const paymentDate = ymd(b.payment_date || b.date) || new Date().toISOString().slice(0, 10);
     const bankGlCode = String(b.bank_gl_code || DEFAULT_BANK_CODE).trim();
     const paymentMethod = String(b.payment_method || 'Bank Transfer').trim();
-    const referenceNo = b.reference_no ? String(b.reference_no).trim() : null;
-    // The bank's / cash slip's own reference. It is kept with the payment, but is not the voucher number.
-    const bankReference = b.bank_reference ? String(b.bank_reference).trim().slice(0, 100) : null;
+    // Every supplier payment is numbered PV-YYYY-NNNNNN, wherever it is made. Any other reference sent (a TXN- number,
+    // for example) is kept as the bank's / cash slip's own reference, never as the voucher number.
+    const { referenceNo, bankReference } = paymentReferences(b.reference_no, b.bank_reference);
     const propertyName = b.property_name ? String(b.property_name).trim() : null;
     const narration = b.narration ? String(b.narration).trim() : '';
     const rawAllocations: any[] = Array.isArray(b.allocations) ? b.allocations : [];
@@ -3144,7 +3147,8 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
         voucher_date: paymentDate,
         voucher_type: 'Payment',
         reference_no: referenceNo,
-        idempotency_key: b.idempotency_key ? String(b.idempotency_key) : undefined,
+        idempotency_key: b.idempotency_key ? String(b.idempotency_key)
+          : !referenceNo && b.reference_no ? `VPAY|${String(b.reference_no).trim()}` : undefined,
         source_type: 'VENDOR_PAYMENT',
         property_id: propertyName || null,
         description: desc,

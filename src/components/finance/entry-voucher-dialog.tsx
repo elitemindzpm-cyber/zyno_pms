@@ -5,7 +5,7 @@ import { showDate } from "@/lib/date-utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Eye, Pencil, Printer, Lock, Unlock, Plus, Trash2 } from "lucide-react";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -345,7 +345,7 @@ export function EntryVoucherDialog({
               <Button size="sm" variant="outline" onClick={() => { setEditing(false); if (entry) { setDate(entry.date); setDescription(entry.description); setLines(entry.lines.map((l) => ({ ...l }))); } }}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={saving || !balanced} onClick={save}>{saving ? "Saving…" : "Save Draft"}</Button>
+              <Button size="sm" disabled={saving || !balanced} onClick={() => void runSave(save)}>{saving ? "Saving…" : "Save Draft"}</Button>
             </>
           )}
           {!editing && <Button size="sm" variant="outline" onClick={onClose}>Close</Button>}

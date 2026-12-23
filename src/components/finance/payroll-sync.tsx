@@ -1,3 +1,4 @@
+import { runSave } from "@/lib/api-client";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -332,7 +333,7 @@ export function PayrollSync() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenModal(false)} disabled={isSyncing}>Cancel</Button>
-            <Button onClick={handleTriggerSync} disabled={isSyncing} className="bg-blue-600 hover:bg-blue-700 gap-1.5">
+            <Button onClick={() => void runSave(handleTriggerSync)} disabled={isSyncing} className="bg-blue-600 hover:bg-blue-700 gap-1.5">
               {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               {isSyncing ? "Syncing DB & General Ledger..." : "Confirm & Post Payroll Run"}
             </Button>

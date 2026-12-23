@@ -1,3 +1,4 @@
+import { runSave } from "@/lib/api-client";
 import { showDate } from "@/lib/date-utils";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useGlAccountOptions } from "@/lib/finance/gl-account-options";
@@ -1486,7 +1487,7 @@ export function DepositsGuarantees() {
         onPaymentMethodChange={setSettlePaymentMethod}
         bankGlCode={settleBankGlCode}
         onBankGlCodeChange={setSettleBankGlCode}
-        onConfirm={confirmSettle}
+        onConfirm={() => void runSave(confirmSettle)}
         onCancel={() => setSettleTarget(null)}
         loading={settleLoading}
       />
@@ -1593,7 +1594,7 @@ export function DepositsGuarantees() {
             <Button variant="outline" onClick={() => setCollectOpen(false)} disabled={collectLoading}>Cancel</Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              onClick={handleCollectDeposit}
+              onClick={() => void runSave(handleCollectDeposit)}
               disabled={collectLoading || !collectLeaseId || !collectAmount}
             >
               {collectLoading ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />Posting…</> : <><ShieldCheck className="h-3.5 w-3.5" /> Collect &amp; Issue Receipt</>}
@@ -1837,7 +1838,7 @@ export function DepositsGuarantees() {
             </Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              onClick={handleCollectHold}
+              onClick={() => void runSave(handleCollectHold)}
               disabled={holdLoading || !holdTenantName || !holdUnitRef || !holdAmount}
             >
               {holdLoading ? (

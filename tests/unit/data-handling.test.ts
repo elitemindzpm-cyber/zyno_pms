@@ -73,3 +73,14 @@ test('computeDepositSettlement splits deductions between deposit refund and tena
     refund: 0,
   });
 });
+
+test("only real saves show the full-page loader", async () => {
+  const { isSaveRequest } = await import("../../src/lib/save-request");
+  assert.equal(isSaveRequest("/api/accounting/vendor-payment", "POST"), true);
+  assert.equal(isSaveRequest("/api/db/fin_vouchers/insert", "POST"), true);
+  assert.equal(isSaveRequest("/api/db/fin_vouchers/query", "POST"), false);
+  assert.equal(isSaveRequest("/api/kv/pms_vendors", "PUT"), false);
+  assert.equal(isSaveRequest("/api/auth/logout", "POST"), false);
+  assert.equal(isSaveRequest("/api/accounting/accruals/preview", "POST"), false);
+  assert.equal(isSaveRequest("/api/accounting/coa"), false);
+});
