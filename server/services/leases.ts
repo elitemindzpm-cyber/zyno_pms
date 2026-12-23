@@ -1,6 +1,7 @@
 // server/services/leases.ts
 // Lease rules, shared by POST /api/leases and by the generic DB API (which the UI uses).
 // PDCs are stored in fin_pdc_register, the single PDC store the UI and the PDC engine both use.
+import { assertModulePeriodOpen } from '../lib/module-periods';
 import prisma from '../lib/prisma';
 import { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
@@ -232,6 +233,8 @@ export async function createLease(input: Record<string, any>) {
     throw new HttpError(422, 'commencement_date and expiry_date are required');
   }
   if (end.getTime() <= start.getTime()) throw new HttpError(422, 'End date must be strictly after start date');
+
+  await assertModulePeriodOpen('LEASING', start);
 
   // The cheques to store: the ones supplied with the lease, or an evenly spread placeholder schedule.
   let cheques: Record<string, any>[] = [];

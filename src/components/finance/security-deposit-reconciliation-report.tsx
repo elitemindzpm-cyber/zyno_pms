@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -561,7 +562,7 @@ export function SecurityDepositReconciliationSubModule() {
                       {item.unit}
                     </TableCell>
                     <TableCell className="text-xs font-medium">{item.tenantName}</TableCell>
-                    <TableCell className="text-xs font-mono">{item.leaseEndDate}</TableCell>
+                    <TableCell className="text-xs font-mono">{showDate(item.leaseEndDate)}</TableCell>
                     <TableCell className="text-right font-mono text-xs font-bold">
                       QR {item.grossDeposit.toLocaleString()}
                     </TableCell>

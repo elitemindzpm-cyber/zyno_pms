@@ -1,4 +1,5 @@
 // server/routes/leases.ts
+import { assertChangeAllowed } from '../lib/module-periods';
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { parsePagination, paginatedResponse } from '../lib/middleware';
@@ -56,6 +57,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
       const result = await terminateLease(id, body);
       return res.json({ success: true, ...result });
     }
+    await assertChangeAllowed('leases', prisma.leases, { id }, body);
     await prisma.leases.updateMany({ where: { id }, data: body });
     res.json({ success: true });
   } catch (e: any) { sendDbError(res, e, 'leases.update'); }

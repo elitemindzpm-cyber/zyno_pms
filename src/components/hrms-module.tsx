@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
@@ -1978,7 +1979,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                         </TableCell>
                         <TableCell className="text-xs">
                           <div className="font-semibold">
-                            {l.start_date} → {l.end_date} ({l.days_count} Days)
+                            {showDate(l.start_date)} → {showDate(l.end_date)} ({l.days_count} Days)
                           </div>
                           {expectedRejoin && (
                             <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
@@ -2391,8 +2392,8 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                           <TableRow key={c.id}>
                             <TableCell className="font-semibold text-sm">{c.title}</TableCell>
                             <TableCell className="text-xs">{c.interval_type || "Annual"}</TableCell>
-                            <TableCell className="text-xs font-mono">{c.start_date}</TableCell>
-                            <TableCell className="text-xs font-mono">{c.end_date}</TableCell>
+                            <TableCell className="text-xs font-mono">{showDate(c.start_date)}</TableCell>
+                            <TableCell className="text-xs font-mono">{showDate(c.end_date)}</TableCell>
                             <TableCell>
                               <Badge variant={c.status === "Active" ? "default" : "outline"}>
                                 {c.status}
@@ -3538,7 +3539,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           <DialogHeader>
             <DialogTitle>Update Attendance — {payrollCycle?.name}</DialogTitle>
             <DialogDescription>
-              Paid days default to the full calendar month ({payrollMonthDays} days, {payrollCycle?.start_date} to {payrollCycle?.end_date}).
+              Paid days default to the full calendar month ({payrollMonthDays} days, {showDate(payrollCycle?.start_date)} to {showDate(payrollCycle?.end_date)}).
               Enter unpaid days and overtime from the attendance records; changing either paid or unpaid days updates the other.
               Saving replaces the daily attendance for the edited employees in this cycle.
             </DialogDescription>
@@ -4197,7 +4198,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                         </div>
                         <div className="p-2.5 rounded-lg border bg-card/60">
                           <span className="text-[10px] text-muted-foreground block font-medium">Date of Birth</span>
-                          <span className="font-semibold">{selectedEmployeeProfile.date_of_birth ? String(selectedEmployeeProfile.date_of_birth).slice(0, 10) : "—"}</span>
+                          <span className="font-semibold">{selectedEmployeeProfile.date_of_birth ? showDate(selectedEmployeeProfile.date_of_birth) : "—"}</span>
                         </div>
                         <div className="p-2.5 rounded-lg border bg-card/60">
                           <span className="text-[10px] text-muted-foreground block font-medium">Mobile Number</span>
@@ -4221,7 +4222,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                         </div>
                         <div className="p-2.5 rounded-lg border bg-card/60">
                           <span className="text-[10px] text-muted-foreground block font-medium">Date of Joining</span>
-                          <span className="font-semibold">{selectedEmployeeProfile.date_of_joining ? String(selectedEmployeeProfile.date_of_joining).slice(0, 10) : "—"}</span>
+                          <span className="font-semibold">{selectedEmployeeProfile.date_of_joining ? showDate(selectedEmployeeProfile.date_of_joining) : "—"}</span>
                         </div>
                         <div className="p-2.5 rounded-lg border bg-card/60">
                           <span className="text-[10px] text-muted-foreground block font-medium">Employment Type</span>

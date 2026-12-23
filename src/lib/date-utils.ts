@@ -165,3 +165,11 @@ export function formatDateTimeUniform(dateInput?: string | Date | null): string 
   } catch {}
   return base;
 }
+
+/** A stored date as dd-mm-yyyy for the screen. Text that is not a yyyy-mm-dd date ("—", "Vacant") is shown as it is. */
+export function showDate(value: unknown): string {
+  if (value == null) return "";
+  if (value instanceof Date) return formatDDMMYYYYHyphen(value);
+  const text = String(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? formatDDMMYYYYHyphen(text) : text;
+}

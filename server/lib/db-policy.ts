@@ -21,6 +21,9 @@ const TABLE_RULES: Record<string, Rule> = {
   tenant_organisations: ADMIN_ONLY,
   security_audit_logs: { read: ADMIN_ROLES, write: SUPER_ADMIN, delete: [] },
   maintenance_tickets: { read: [...STAFF_ROLES, 'TENANT'], write: [...STAFF_ROLES, 'TENANT'], delete: ADMIN_ROLES },
+  // Closing and reopening go through /api/period-locks, which checks who may reopen.
+  module_period_locks: { read: STAFF_ROLES, write: [], delete: [] },
+  module_period_heads: { read: STAFF_ROLES, write: [], delete: [] },
   fin_posting_periods: { read: STAFF_ROLES, write: [...ADMIN_ROLES, 'FINANCE'], delete: [] },
 };
 

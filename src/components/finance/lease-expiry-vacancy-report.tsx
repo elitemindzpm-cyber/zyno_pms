@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -471,8 +472,8 @@ export function LeaseExpiryVacancyReportSubModule() {
                     </TableCell>
                     <TableCell className="text-xs font-mono font-bold text-primary">{l.unit}</TableCell>
                     <TableCell className="text-xs font-semibold">{l.tenantName}</TableCell>
-                    <TableCell className="text-xs font-mono">{l.startDate}</TableCell>
-                    <TableCell className="text-xs font-mono font-semibold">{l.endDate}</TableCell>
+                    <TableCell className="text-xs font-mono">{showDate(l.startDate)}</TableCell>
+                    <TableCell className="text-xs font-mono font-semibold">{showDate(l.endDate)}</TableCell>
                     <TableCell>
                       <Badge
                         variant={l.daysRemaining <= 30 ? "destructive" : "outline"}

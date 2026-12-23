@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { updateUnitForLease } from "@/lib/unit-lookup";
 import { leaseOverlapsDateRange } from "@/lib/lease-availability";
 import { kvStore } from "@/lib/kv-store";
@@ -5408,7 +5409,7 @@ function LeasingPage() {
                   return [
                     `${lease.property} / ${lease.unit}`,
                     lease.tenantName,
-                    `${lease.startDate} to ${lease.endDate}`,
+                    `${showDate(lease.startDate)} to ${showDate(lease.endDate)}`,
                     formatMoney(lease.securityDeposit),
                     <StatusBadge key="status" value={lease.status} />,
                     `Agreement: ${lease.signedDocument || "-"}; shared: ${lease.sharedWithTenant ? "Yes" : "No"}`,

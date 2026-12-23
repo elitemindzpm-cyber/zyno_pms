@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Building2, Wallet, Wrench, FileSignature, ArrowRight, TrendingUp, Loader2, Home } from "lucide-react";
 import { StatCard } from "@/components/stat-card";
@@ -300,7 +301,7 @@ function AdminDashboard() {
                   <div key={l.id} className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/20 text-xs">
                     <div className="space-y-0.5">
                       <p className="font-semibold text-foreground">{l.tenant_name || "Tenant Contract"}</p>
-                      <p className="text-[11px] text-muted-foreground">Expires: {l.end_date || "Within 90 Days"}</p>
+                      <p className="text-[11px] text-muted-foreground">Expires: {showDate(l.end_date || "Within 90 Days")}</p>
                     </div>
                     <span className="font-mono font-bold text-primary text-xs">
                       QAR {Number(l.rent_amount || l.monthly_rent || 6500).toLocaleString()}/mo

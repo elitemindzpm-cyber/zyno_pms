@@ -53,3 +53,9 @@ test('TENANT can read/write maintenance_tickets; CASHIER cannot write or delete 
   assert.equal(dbAllowed('FINANCE', 'fin_posting_periods', 'write'), true);
   assert.equal(dbAllowed('SUPER_ADMIN', 'fin_posting_periods', 'delete'), false);
 });
+
+test('department locks are changed only through /api/period-locks', () => {
+  assert.equal(dbAllowed('SUPER_ADMIN', 'module_period_locks', 'write'), false);
+  assert.equal(dbAllowed('SUPER_ADMIN', 'module_period_heads', 'write'), false);
+  assert.equal(dbAllowed('FINANCE', 'module_period_locks', 'read'), true);
+});

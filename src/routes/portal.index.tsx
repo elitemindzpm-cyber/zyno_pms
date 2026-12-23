@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { db } from "@/lib/db";
@@ -124,7 +125,7 @@ function PortalHome() {
         <KpiCard
           label="Outstanding Balance"
           value={formatQAR(outstandingTotal)}
-          hint={nextDue ? `Next due ${nextDue.dueDate}` : "No outstanding balance"}
+          hint={nextDue ? `Next due ${showDate(nextDue.dueDate)}` : "No outstanding balance"}
           icon={<CreditCard className="h-5 w-5" />}
           tone={overdueInvoices.length > 0 ? "danger" : outstandingTotal > 0 ? "warn" : "success"}
           to="/portal/payments"
@@ -140,7 +141,7 @@ function PortalHome() {
         <KpiCard
           label="Lease Expires In"
           value={`${daysUntilLeaseEnd}d`}
-          hint={`${tenantLease.endDate} · ${tenantLease.renewalStatus === "none" ? "No renewal initiated" : tenantLease.renewalStatus}`}
+          hint={`${showDate(tenantLease.endDate)} · ${tenantLease.renewalStatus === "none" ? "No renewal initiated" : tenantLease.renewalStatus}`}
           icon={<Building2 className="h-5 w-5" />}
           tone={daysUntilLeaseEnd < 90 ? "warn" : "neutral"}
           to="/portal/lease"
@@ -174,7 +175,7 @@ function PortalHome() {
                   }`} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{t.subject}</p>
-                    <p className="text-xs text-muted-foreground">{t.category} · {t.complaintArea} · {t.createdAt}</p>
+                    <p className="text-xs text-muted-foreground">{t.category} · {t.complaintArea} · {showDate(t.createdAt)}</p>
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
                     t.status === "in_progress" ? "bg-amber-100 text-amber-700" :
@@ -208,7 +209,7 @@ function PortalHome() {
                 <Row k="Contract" v={tenantLease.contractNumber} />
                 <Row k="Unit" v={`${tenantLease.unit} · ${tenantLease.floor}`} />
                 <Row k="Annual Rent" v={formatQAR(tenantLease.annualRent)} />
-                <Row k="Lease End" v={tenantLease.endDate} />
+                <Row k="Lease End" v={showDate(tenantLease.endDate)} />
                 <Row k="Notice Period" v={`${tenantLease.noticePeriodDays} days`} />
               </div>
               <div className="mt-4 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">

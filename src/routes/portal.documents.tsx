@@ -1,4 +1,5 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
+import { showDate } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileText, Download, PenLine, Search, Filter } from "lucide-react";
@@ -111,7 +112,7 @@ function DocsPage() {
                 <p className="truncate text-sm font-medium">{d.name}</p>
                 <div className="mt-1 flex items-center gap-2">
                   <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${catColor[d.category]}`}>{d.category}</span>
-                  <span className="text-xs text-muted-foreground">{d.size} &middot; {d.date}</span>
+                  <span className="text-xs text-muted-foreground">{d.size} &middot; {showDate(d.date)}</span>
                 </div>
               </div>
               {d.action === "sign" ? (

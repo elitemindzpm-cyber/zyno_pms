@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -23,6 +24,7 @@ import {
 import { fetchProperties, fetchUnits, type Property, type Unit } from "@/lib/db";
 import { db } from "@/lib/db";
 import { request as apiRequest } from "@/lib/api-client";
+import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describeSchedule, newSplit, scheduleAmounts, scheduleError, totalPercent, type PaymentSplit } from "@/lib/payment-schedule";
 import { FinVendorsApi, type FinVendor } from "@/lib/db-finance";
 import { nextProcurementDocumentNumber } from "@/lib/procurement/numbering";
 import { ApInvoicesApi, type ProcApInvoice, type PaymentReceipt } from "@/lib/proc-invoices-api";
@@ -34,6 +36,7 @@ import {
   type BudgetHead,
   defaultCatalogItems,
   loadCatalogItems,
+  defaultStockable,
   persistCatalogItem,
   deleteCatalogItem,
   persistCatalogBatch,
@@ -276,11 +279,14 @@ function LineItemCatalogSelector({
   catalog,
   value,
   onSelect,
+  hidePrice = false,
   placeholder = "Select or search catalog item..."
 }: {
   catalog: CatalogItem[];
   value?: string;
   onSelect: (item: CatalogItem) => void;
+  /** People who only raise requisitions do not see item prices. */
+  hidePrice?: boolean;
   placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -328,7 +334,7 @@ function LineItemCatalogSelector({
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0 ml-2">
-          {selected && (
+          {selected && !hidePrice && (
             <span className="font-mono text-[11px] text-emerald-600 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
               QAR {selected.unit_price}
             </span>
@@ -378,8 +384,8 @@ function LineItemCatalogSelector({
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="font-mono text-emerald-600 font-bold text-xs block">QAR {item.unit_price}</span>
-                    <span className="text-[10px] text-muted-foreground">/{item.unit_of_measure}</span>
+                    {!hidePrice && <span className="font-mono text-emerald-600 font-bold text-xs block">QAR {item.unit_price}</span>}
+                    <span className="text-[10px] text-muted-foreground">{hidePrice ? "" : "/"}{item.unit_of_measure}</span>
                   </div>
                 </div>
               ))
@@ -402,6 +408,7 @@ type BulkCatalogRow = {
   unit_price: number;
   unit_of_measure: string;
   reorder_level: number;
+  stockable: boolean;
   active: boolean;
   _rowNum: number;
   _errors: string[];
@@ -409,7 +416,7 @@ type BulkCatalogRow = {
 
 const CATALOG_TEMPLATE_HEADERS = [
   "item_code", "name", "category", "item_type", "budget_type",
-  "budget_head", "unit_price", "unit_of_measure", "reorder_level", "active"
+  "budget_head", "unit_price", "unit_of_measure", "reorder_level", "stockable", "active"
 ];
 
 const VALID_ITEM_TYPES = new Set(["asset", "maintenance_spare", "consumable", "service"]);
@@ -440,6 +447,9 @@ function validateBulkCatalogRow(raw: Record<string, string>, rowNum: number): Bu
   const unit_of_measure = (raw.unit_of_measure || "Nos").trim();
   const reorder_level = parseInt(raw.reorder_level || "0", 10);
   const active = (raw.active || "true").toLowerCase() !== "false";
+  // Older files have no stockable column: services are not stocked, everything else is.
+  const stockableText = (raw.stockable || "").trim().toLowerCase();
+  const stockable = stockableText ? !["false", "no", "n", "0"].includes(stockableText) : defaultStockable(item_type);
 
   if (!item_code) errors.push("item_code required");
   if (!name) errors.push("name required");
@@ -450,15 +460,15 @@ function validateBulkCatalogRow(raw: Record<string, string>, rowNum: number): Bu
   if (budget_head && !VALID_BUDGET_HEADS.has(budget_head)) errors.push(`budget_head must be one of valid heads (or left blank)`);
   if (isNaN(unit_price) || unit_price < 0) errors.push("unit_price must be a non-negative number");
 
-  return { item_code, name, category, item_type, budget_type, budget_head, unit_price, unit_of_measure, reorder_level, active, _rowNum: rowNum, _errors: errors };
+  return { item_code, name, category, item_type, budget_type, budget_head, unit_price, unit_of_measure, reorder_level, stockable, active, _rowNum: rowNum, _errors: errors };
 }
 
 function downloadCatalogTemplate() {
   const header = CATALOG_TEMPLATE_HEADERS.join(",");
   const sample = [
-    "ITM-001,Air Filter 24x24,HVAC,maintenance_spare,OPEX,Maintenance Items,45,Nos,10,true",
-    "ITM-002,Split AC 2-Ton,Electrical,asset,CAPEX,Property Assets,1800,Unit,1,true",
-    "ITM-003,Cleaning Service,Cleaning,service,OPEX,Other,200,Hour,0,true",
+    "ITM-001,Air Filter 24x24,HVAC,maintenance_spare,OPEX,Maintenance Items,45,Nos,10,true,true",
+    "ITM-002,Split AC 2-Ton,Electrical,asset,CAPEX,Property Assets,1800,Unit,1,true,true",
+    "ITM-003,Cleaning Service,Cleaning,service,OPEX,Other,200,Hour,0,false,true",
   ].join("\n");
   const blob = new Blob([header + "\n" + sample], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
@@ -516,6 +526,7 @@ function BulkCatalogImportModal({
       unit_price: r.unit_price,
       unit_of_measure: r.unit_of_measure,
       reorder_level: r.reorder_level,
+      stockable: r.stockable,
       active: r.active,
     }));
     onImport(items);
@@ -656,10 +667,15 @@ function BulkCatalogImportModal({
 
 // ── Main Procurement Module Component ─────────────────────────────────────────
 
+/** A line with no property is bought into the store: it lands in Stock in Hand, not on a building. */
+const VIRTUAL_STORE = "Virtual Store (Stock in Hand)";
+
 export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "finance" | "cashier" }) {
   const routerState = useRouterState();
   const searchParams = new URLSearchParams(routerState.location.search);
   const activeTab = searchParams.get("tab") || "requests";
+  // Maintenance and store staff raise requisitions without seeing what items cost.
+  const canSeePrices = role === "admin" || role === "finance";
 
   // Data states
   const [properties, setProperties] = useState<Property[]>([]);
@@ -698,6 +714,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     unit_price: 100,
     unit_of_measure: "Nos",
     reorder_level: 5,
+    stockable: true,
     active: true,
   };
   const openNewCatalogItem = () => {
@@ -815,6 +832,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         unit_ref: issueForm.unit || null,
         issued_to: issueForm.technician || null,
         remarks: issueForm.remarks || null,
+        // A backdated issue is recorded and posted on its own date.
+        ...(issueForm.issueDate && issueForm.issueDate !== new Date().toISOString().slice(0, 10) ? { created_at: `${issueForm.issueDate}T12:00:00.000Z` } : {}),
       });
       if (error) throw new Error(error.message || "Material issue failed");
       await loadMaterialIssues();
@@ -915,8 +934,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     vendorId: string;
     sourcePrId: string;
     sourcePrDoc: string;
-    paymentTerms: string;
-    settlementMode: string;
+    payments: PaymentSplit[];
     deliveryTerms: string;
     remarks: string;
     lines: ProcLineItem[];
@@ -924,19 +942,20 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     vendorId: "",
     sourcePrId: "",
     sourcePrDoc: "",
-    paymentTerms: "Net 30 Days",
-    settlementMode: "Bank Wire / Electronic Transfer (QNB)",
+    payments: defaultSchedule(),
     deliveryTerms: "FOB Destination",
     remarks: "",
     lines: [createDefaultLineItem()],
   });
 
   const [receiveForm, setReceiveForm] = useState<{
+    grnDate: string;
     warehouseName: string;
     receivingLocation: string;
     remarks: string;
     lines: ReceiveLineItem[];
   }>({
+    grnDate: new Date().toISOString().slice(0, 10),
     warehouseName: "Main Facility Stores",
     receivingLocation: "Dock 1",
     remarks: "",
@@ -953,6 +972,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     unit_price: 100,
     unit_of_measure: "Nos",
     reorder_level: 5,
+    stockable: true,
     active: true,
   });
 
@@ -1018,6 +1038,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   }
 
   const [shipmentForm, setShipmentForm] = useState({
+    shipmentDate: new Date().toISOString().slice(0, 10),
     purchaseOrderId: "",
     carrierName: "",
     trackingNumber: "",
@@ -1134,7 +1155,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   }
 
   function getPropertyName(propertyId?: string | null) {
-    if (!propertyId) return "Company / Multi-Property";
+    if (!propertyId) return VIRTUAL_STORE;
     const p = properties.find(x => x.id === propertyId);
     return p ? p.title : "Property";
   }
@@ -1269,6 +1290,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   }
 
   async function handleCreatePO() {
+    const scheduleProblem = scheduleError(poForm.payments);
+    if (scheduleProblem) { toast.error(scheduleProblem); return; }
+    const unpriced = poForm.lines.filter(l => (l.itemName || l.description) && !(Number(l.unitRate) > 0));
+    if (unpriced.length && !window.confirm(`${unpriced.map(l => l.itemName || l.description).join(", ")}: no unit rate entered. Issue the order with a zero rate?`)) return;
     setSaving(true);
     try {
       const docNum = await nextProcurementDocumentNumber("PO");
@@ -1303,7 +1328,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         tax_amount: 0,
         discount_amount: 0,
         total_amount: totalAmt,
-        payment_terms: `${poForm.paymentTerms} (${poForm.settlementMode})`,
+        payment_terms: describeSchedule(poForm.payments),
         delivery_terms: poForm.deliveryTerms,
         remarks: poForm.remarks || (poForm.sourcePrDoc ? `Generated from Requisition ${poForm.sourcePrDoc}` : ""),
       }).select().single();
@@ -1354,8 +1379,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         vendorId: "",
         sourcePrId: "",
         sourcePrDoc: "",
-        paymentTerms: "Net 30 Days",
-        settlementMode: "Bank Wire / Electronic Transfer (QNB)",
+        payments: defaultSchedule(),
         deliveryTerms: "FOB Destination",
         remarks: "",
         lines: [createDefaultLineItem()],
@@ -1417,6 +1441,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         }];
 
     setReceiveForm({
+      grnDate: new Date().toISOString().slice(0, 10),
       warehouseName: "Main Facility Stores",
       receivingLocation: "Dock 1",
       remarks: `Inward for PO ${po.doc_number}`,
@@ -1430,6 +1455,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setSaving(true);
     try {
       const po = selectedPOForReceive;
+      const grnDate = receiveForm.grnDate || new Date().toISOString().slice(0, 10);
+      const isStockItem = (code?: string) => { const c = catalog.find(x => x.item_code === code); return c ? c.stockable : true; };
       const grnNum = await nextProcurementDocumentNumber("GRN");
       const totalAccVal = receiveForm.lines.reduce((sum, l) => sum + (Number(l.acceptedQty) || 0) * (Number(l.unitRate) || 0), 0);
 
@@ -1437,7 +1464,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         grn_number: grnNum,
         purchase_order_id: po.id,
         vendor_id: po.vendor_id,
-        grn_date: new Date().toISOString().slice(0, 10),
+        grn_date: grnDate,
         warehouse_name: receiveForm.warehouseName,
         receiving_location: receiveForm.receivingLocation,
         status: "APPROVED",
@@ -1502,7 +1529,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 property_id: rl.propertyId || null,
                 unit_id: rl.unitId || null,
                 purchase_cost: lineAccVal || rate,
-                purchase_date: new Date().toISOString().slice(0, 10),
+                purchase_date: grnDate,
                 condition: "Excellent",
                 notes: `Received via GRN ${grnNum} (PO: ${po.doc_number})`
               });
@@ -1516,7 +1543,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       // Add accepted maintenance stock to the store so material issue can draw it down.
       try {
         const stockLines = receiveForm.lines
-          .filter(l => l.itemCode && !/^(AST|FUR|APP)-/.test(l.itemCode) && (Number(l.acceptedQty) || 0) > 0)
+          .filter(l => l.itemCode && !/^(AST|FUR|APP)-/.test(l.itemCode) && isStockItem(l.itemCode) && (Number(l.acceptedQty) || 0) > 0)
           .map(l => ({ item_code: l.itemCode, item_name: l.itemName, quantity: Number(l.acceptedQty), unit_cost: Number(l.unitRate) || 0 }));
         if (stockLines.length) await apiRequest("/api/accounting/stock-receipt", { method: "POST", body: JSON.stringify({ lines: stockLines }) });
       } catch (stockErr) {
@@ -1539,7 +1566,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             body: JSON.stringify({
               grn_id: grnData.id,
               grn_number: grnNum,
-              grn_date: new Date().toISOString().slice(0, 10),
+              grn_date: grnDate,
+              non_stock_amount: receiveForm.lines.filter(l => !isStockItem(l.itemCode)).reduce((s, l) => s + (Number(l.acceptedQty) || 0) * (Number(l.unitRate) || 0), 0),
               vendor_id: po.vendor_id,
               vendor_name: vendorObj?.name || getVendorName(Number(po.vendor_id)),
               po_number: po.doc_number,
@@ -1564,11 +1592,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         vendor_id: po.vendor_id,
         po_number: po.doc_number,
         grn_number: grnNum,
-        invoice_date: new Date().toISOString().slice(0, 10),
+        invoice_date: grnDate,
         amount: totalAccVal,
         tax_amount: 0,
         total_amount: totalAccVal,
-        payment_terms: vendorObj?.payment_terms || po.payment_terms || "Net 30 Days",
+        payment_terms: po.payment_terms || vendorObj?.payment_terms || "Net 30 Days",
         settlement_mode: vendorObj?.settlement_mode || "Bank Wire / Electronic Transfer (QNB)",
         status: "DRAFT",
         remarks: `Auto-generated AP invoice for GRN ${grnNum}${grnPostInfo.vendor_ledger_code ? ` • Ledger ${grnPostInfo.vendor_ledger_code}` : ""}`
@@ -1591,6 +1619,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   function openNewShipment() {
     setEditShipment(null);
     setShipmentForm({
+      shipmentDate: new Date().toISOString().slice(0, 10),
       purchaseOrderId: pos[0]?.id || "",
       carrierName: "",
       trackingNumber: "",
@@ -1608,6 +1637,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   function openEditShipmentModal(s: any) {
     setEditShipment(s);
     setShipmentForm({
+      shipmentDate: String(s.shipment_date || s.created_at || new Date().toISOString()).slice(0, 10),
       purchaseOrderId: s.purchase_order_id,
       carrierName: s.carrier_name || s.shipping_mode || "DHL Global Forwarding",
       trackingNumber: s.tracking_number || "",
@@ -1651,6 +1681,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
       if (editShipment) {
         const { error } = await db.from("proc_shipments").update({
+          shipment_date: shipmentForm.shipmentDate || undefined,
           shipping_mode: shipmentForm.carrierName,
           tracking_number: shipmentForm.trackingNumber || null,
           origin_country: shipmentForm.originCountry || "Qatar",
@@ -1668,7 +1699,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           shipment_number: shNum,
           purchase_order_id: shipmentForm.purchaseOrderId,
           vendor_id: targetPo?.vendor_id || 1,
-          shipment_date: new Date().toISOString().slice(0, 10),
+          shipment_date: shipmentForm.shipmentDate || new Date().toISOString().slice(0, 10),
           expected_arrival_date: shipmentForm.estimatedArrival || null,
           shipping_mode: shipmentForm.carrierName || "DHL Global Forwarding",
           tracking_number: shipmentForm.trackingNumber || null,
@@ -1934,7 +1965,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <div>
                   <p className="text-xs text-muted-foreground">In-Stock Items</p>
                   <p className="text-xl font-bold mt-1 text-emerald-500">
-                    {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).length}
+                    {inventoryParts.filter(p => Number(p.quantity_on_hand) > 0).length}
                   </p>
                 </div>
                 <CheckCircle2 className="h-5 w-5 text-emerald-500/60" />
@@ -1954,7 +1985,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <div>
                   <p className="text-xs text-muted-foreground">Inventory Valuation</p>
                   <p className="text-xl font-bold mt-1 text-violet-500">
-                    QAR {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).reduce((s, c) => s + (Number(c.unit_price || 0) * 20), 0).toLocaleString()}
+                    {canSeePrices ? `QAR ${inventoryParts.reduce((s, p) => s + Number(p.quantity_on_hand || 0) * Number(p.unit_cost || 0), 0).toLocaleString()}` : "—"}
                   </p>
                 </div>
                 <DollarSign className="h-5 w-5 text-violet-500/60" />
@@ -2030,7 +2061,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
                               <span className="font-mono font-bold text-primary text-xs">{pr.doc_number}</span>
-                              <span className="text-muted-foreground text-[11px]">{pr.request_date}</span>
+                              <span className="text-muted-foreground text-[11px]">{showDate(pr.request_date)}</span>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -2057,7 +2088,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell className="text-right">
                             <div className="flex flex-col items-end gap-1">
                               <span className="font-semibold font-mono text-xs text-foreground">
-                                QAR {Number(pr.total_amount || 0).toLocaleString()}
+                                {canSeePrices ? (Number(pr.total_amount) > 0 ? `QAR ${Number(pr.total_amount).toLocaleString()}` : "No estimate") : ""}
                               </span>
                               <Badge variant={statusBadgeVariant(pr.status)} className="text-[10px] h-4 py-0">{pr.status}</Badge>
                             </div>
@@ -2084,8 +2115,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                     vendorId: "",
                                     sourcePrId: pr.id,
                                     sourcePrDoc: pr.doc_number,
-                                    paymentTerms: "Net 30 Days",
-                                    settlementMode: "Bank Wire / Electronic Transfer (QNB)",
+                                    payments: defaultSchedule(),
                                     deliveryTerms: "FOB Destination",
                                     remarks: `Issued from Approved PR #${pr.doc_number}`,
                                     lines: extractedLines.length > 0 ? extractedLines : [createDefaultLineItem(pr.property_id || "", pr.unit_id || "")],
@@ -2146,7 +2176,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
                               <span className="font-mono font-bold text-primary text-xs">{po.doc_number}</span>
-                              <span className="text-muted-foreground text-[11px]">{po.po_date}</span>
+                              <span className="text-muted-foreground text-[11px]">{showDate(po.po_date)}</span>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -2362,7 +2392,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
                               <span className="font-semibold text-foreground text-xs truncate max-w-[160px]">{getVendorName(g.vendor_id)}</span>
-                              <span className="text-muted-foreground text-[11px]">{g.grn_date}</span>
+                              <span className="text-muted-foreground text-[11px]">{showDate(g.grn_date)}</span>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -2410,7 +2440,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 onClick={() =>
                                   openIssueToJobCardModal({
                                     grnRef: g.grn_number,
-                                    property: getPropertyName(po?.property_id) || "",
+                                    property: po?.property_id ? getPropertyName(po.property_id) : "",
                                   })
                                 }
                               >
@@ -2665,7 +2695,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       {prs.filter(p => p.status === "SUBMITTED").map(pr => (
                         <TableRow key={pr.id} className="text-xs hover:bg-muted/30">
                           <TableCell className="font-mono font-bold text-primary">{pr.doc_number}</TableCell>
-                          <TableCell>{pr.request_date}</TableCell>
+                          <TableCell>{showDate(pr.request_date)}</TableCell>
                           <TableCell>{getPropertyName(pr.property_id)}</TableCell>
                           <TableCell><Badge variant="outline">{pr.priority || "NORMAL"}</Badge></TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(pr.total_amount || 0).toLocaleString()}</TableCell>
@@ -2890,7 +2920,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <span className="text-[10px] text-muted-foreground">{modeDisplay}</span>
                           </div>
                         </TableCell>
-                        <TableCell>{inv.invoice_date}</TableCell>
+                        <TableCell>{showDate(inv.invoice_date)}</TableCell>
                         <TableCell className="text-right">
                           <div className="font-mono font-bold">{totalDue.toLocaleString()}</div>
                           {isPartial && alreadyPaid > 0 && (
@@ -3226,7 +3256,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       )}
                       {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).map(item => {
                         // Retrieve live onHand from DB inventory_parts API table
-                        let onHand = Number((item as any).on_hand_qty ?? (item as any).quantity_on_hand ?? 25);
+                        let onHand = Number((item as any).on_hand_qty ?? (item as any).quantity_on_hand ?? 0);
                         let storageLoc = (item as any).storage_location || (item as any).warehouse_location || "Facility Store (Rack B-04)";
                         const matchedPart = inventoryParts.find(p => p.sku === item.item_code || p.name?.toLowerCase() === item.name.toLowerCase() || p.procurement_item_id === item.id);
                         if (matchedPart) {
@@ -3257,7 +3287,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <TableCell className="text-right font-mono font-bold">{onHand.toLocaleString()}</TableCell>
                             <TableCell className="text-right font-mono text-amber-600 font-semibold">{reorder.toLocaleString()}</TableCell>
                             <TableCell className="text-muted-foreground">{item.unit_of_measure || "EA"}</TableCell>
-                            <TableCell className="text-right font-mono">{Number((item as any).standard_cost ?? item.unit_price ?? 0).toLocaleString()}</TableCell>
+                            <TableCell className="text-right font-mono">{canSeePrices ? Number((item as any).standard_cost ?? item.unit_price ?? 0).toLocaleString() : "—"}</TableCell>
                             <TableCell>
                               {isOut ? (
                                 <Badge variant="destructive" className="text-[10px]">Out of Stock</Badge>
@@ -3387,11 +3417,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <Badge variant={item.item_type === "asset" ? "default" : "secondary"} className="text-[10px]">
                               {typeLabel[item.item_type] || item.item_type}
                             </Badge>
+                            {!item.stockable && <Badge variant="outline" className="ml-1 text-[10px]">Non-stock</Badge>}
                           </TableCell>
                           <TableCell>
                             <span className="text-xs font-mono">{item.budget_type} · <span className="text-muted-foreground">{item.budget_head}</span></span>
                           </TableCell>
-                          <TableCell className="text-right font-mono font-semibold">{Number(item.unit_price || 0).toLocaleString()}</TableCell>
+                          <TableCell className="text-right font-mono font-semibold">{canSeePrices ? Number(item.unit_price || 0).toLocaleString() : "—"}</TableCell>
                           <TableCell className="text-muted-foreground">{item.unit_of_measure}</TableCell>
                           <TableCell className="text-right font-mono text-amber-600 font-semibold">{item.reorder_level || "—"}</TableCell>
                           <TableCell>
@@ -3932,7 +3963,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </div>
                 <div>
                   <p className="text-muted-foreground">Unit Cost</p>
-                  <p className="font-mono font-bold text-emerald-600">QAR {Number(selectedStockDetail.unit_price || selectedStockDetail.standard_cost || 0).toLocaleString()}</p>
+                  <p className="font-mono font-bold text-emerald-600">{canSeePrices ? `QAR ${Number(selectedStockDetail.unit_price || selectedStockDetail.standard_cost || 0).toLocaleString()}` : "—"}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Current Stock</p>
@@ -4094,7 +4125,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Standard Unit Price:</span>
-                  <span className="font-mono font-bold text-emerald-600">QAR {Number(selectedCatalogDetail.unit_price || 0).toLocaleString()}</span>
+                  <span className="font-mono font-bold text-emerald-600">{canSeePrices ? `QAR ${Number(selectedCatalogDetail.unit_price || 0).toLocaleString()}` : "—"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">UOM:</span>
@@ -4143,12 +4174,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <Badge variant="outline" className="text-xs font-mono bg-primary/10 text-primary border-primary/30">
                   {prForm.lines.length} Line Item{prForm.lines.length > 1 ? "s" : ""}
                 </Badge>
-                <div className="text-right pl-2 border-l">
+                {canSeePrices && <div className="text-right pl-2 border-l">
                   <span className="text-[10px] text-muted-foreground uppercase font-bold block">Est. Grand Total</span>
                   <span className="font-mono font-bold text-sm text-emerald-600">
                     QAR {prForm.lines.reduce((s, l) => s + (Number(l.quantity) || 1) * (Number(l.unitRate) || 0), 0).toLocaleString()}
                   </span>
-                </div>
+                </div>}
               </div>
             </div>
           </DialogHeader>
@@ -4247,12 +4278,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         </div>
 
                         <div className="flex items-center gap-3">
-                          <div className="text-right">
+                          {canSeePrices && <div className="text-right">
                             <span className="text-[10px] text-muted-foreground uppercase font-semibold mr-1.5">Line Total:</span>
                             <span className="font-mono font-bold text-xs text-emerald-600">
                               QAR {lineTot.toLocaleString()}
                             </span>
-                          </div>
+                          </div>}
                           {prForm.lines.length > 1 && (
                             <Button
                               type="button"
@@ -4280,6 +4311,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           </label>
                           <LineItemCatalogSelector
                             catalog={catalog}
+                            hidePrice={!canSeePrices}
                             value={line.itemName}
                             onSelect={(catItem) => {
                               const newLines = [...prForm.lines];
@@ -4304,10 +4336,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         {/* Target Property */}
                         <div className="md:col-span-3 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Property Scope <span className="text-muted-foreground font-normal">(optional — leave blank for stock)</span>
+                            Property / Store
                           </label>
                           <Select
-                            value={line.propertyId}
+                            value={line.propertyId || "none"}
                             onValueChange={(val) => {
                               const newLines = [...prForm.lines];
                               newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
@@ -4315,10 +4347,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             }}
                           >
                             <SelectTrigger className="h-9 text-xs">
-                              <SelectValue placeholder="No property (stock / general)" />
+                              <SelectValue placeholder={VIRTUAL_STORE} />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="none">No property (stock / general)</SelectItem>
+                              <SelectItem value="none">{VIRTUAL_STORE}</SelectItem>
                               {properties.map(p => (
                                 <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
                               ))}
@@ -4387,15 +4419,16 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           />
                         </div>
 
-                        {/* Estimated Unit Rate */}
-                        <div className="md:col-span-3 space-y-1">
+                        {/* Estimated Unit Rate: optional, and hidden from people who only raise requisitions */}
+                        {canSeePrices && <><div className="md:col-span-3 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Est. Unit Rate (QAR) <span className="text-rose-500">*</span>
+                            Est. Unit Rate (QAR) <span className="font-normal">(optional)</span>
                           </label>
                           <Input
                             type="number"
                             min="0"
-                            value={line.unitRate}
+                            placeholder="Not known yet"
+                            value={line.unitRate || ""}
                             onChange={(e) => {
                               const newLines = [...prForm.lines];
                               newLines[idx] = { ...newLines[idx], unitRate: Number(e.target.value) || 0 };
@@ -4413,7 +4446,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <div className="h-9 rounded-md border bg-muted/40 px-3 flex items-center justify-end font-mono font-bold text-xs text-emerald-600">
                             QAR {lineTot.toLocaleString()}
                           </div>
-                        </div>
+                        </div></>}
                       </div>
                     </div>
                   );
@@ -4442,12 +4475,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <span className="text-muted-foreground font-medium">Requisition Summary: </span>
                 <span className="font-bold text-foreground">{prForm.lines.length} line item(s)</span>
               </div>
-              <div className="flex items-center gap-2">
+              {canSeePrices && <div className="flex items-center gap-2">
                 <span className="text-muted-foreground font-medium">Total Estimated Requisition Value:</span>
                 <span className="font-mono font-bold text-base text-emerald-600">
                   QAR {prForm.lines.reduce((s, l) => s + (Number(l.quantity) || 1) * (Number(l.unitRate) || 0), 0).toLocaleString()}
                 </span>
-              </div>
+              </div>}
             </div>
           </div>
 
@@ -4510,8 +4543,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     setPoForm({
                       ...poForm,
                       vendorId: v,
-                      paymentTerms: selVendor?.payment_terms || poForm.paymentTerms || "Net 30 Days",
-                      settlementMode: selVendor?.settlement_mode || poForm.settlementMode || "Bank Wire / Electronic Transfer (QNB)",
+                      // One undivided payment follows the supplier's usual terms; a split already entered is kept.
+                      payments: poForm.payments.length === 1 && selVendor?.payment_terms
+                        ? [{ ...poForm.payments[0], terms: selVendor.payment_terms }]
+                        : poForm.payments,
                     });
                   }}
                 >
@@ -4533,36 +4568,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   onChange={e => setPoForm({ ...poForm, docDate: e.target.value })}
                 />
               </Field>
-              <Field label="Payment Terms *">
-                <Select value={poForm.paymentTerms} onValueChange={v => setPoForm({ ...poForm, paymentTerms: v })}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select Terms" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Immediate / Cash on Delivery">Immediate / Cash on Delivery</SelectItem>
-                    <SelectItem value="Net 7 Days">Net 7 Days</SelectItem>
-                    <SelectItem value="Net 14 Days">Net 14 Days</SelectItem>
-                    <SelectItem value="Net 30 Days">Net 30 Days</SelectItem>
-                    <SelectItem value="Net 45 Days">Net 45 Days</SelectItem>
-                    <SelectItem value="Net 60 Days">Net 60 Days</SelectItem>
-                    <SelectItem value="Net 90 Days">Net 90 Days</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label="Settlement Mode *">
-                <Select value={poForm.settlementMode} onValueChange={v => setPoForm({ ...poForm, settlementMode: v })}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select Mode" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Bank Wire / Electronic Transfer (QNB)">Bank Wire / Electronic Transfer (QNB)</SelectItem>
-                    <SelectItem value="CBQ Electronic Wire">CBQ Electronic Wire</SelectItem>
-                    <SelectItem value="Corporate Cheque on Delivery">Corporate Cheque on Delivery</SelectItem>
-                    <SelectItem value="Direct Debit / Online Portal">Direct Debit / Online Portal</SelectItem>
-                    <SelectItem value="Cash in Hand / Petty Cash">Cash in Hand / Petty Cash</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
               <Field label="Delivery Terms">
                 <Input
                   className="h-9 text-xs"
@@ -4579,6 +4584,77 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   placeholder="Special instructions or RFQ ref..."
                 />
               </Field>
+            </div>
+
+            {/* Split payments: each share of the order has its own stage, terms and mode */}
+            <div className="p-3.5 rounded-xl border bg-muted/20 space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-bold text-foreground text-xs">Payment Schedule *</h4>
+                  <p className="text-[11px] text-muted-foreground">Split the order into as many payments as agreed. The lines must add up to 100%.</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => setPoForm({
+                    ...poForm,
+                    payments: [
+                      // The first split turns "Full payment" into an advance.
+                      ...poForm.payments.map(p => poForm.payments.length === 1 && p.stage === "Full payment" ? { ...p, stage: "Advance", percent: 50, terms: "Immediate" } : p),
+                      newSplit({ percent: poForm.payments.length === 1 && poForm.payments[0].stage === "Full payment" ? 50 : Math.max(0, 100 - totalPercent(poForm.payments)), stage: poForm.payments.length === 1 ? "On delivery" : "Balance" }),
+                    ],
+                  })}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Payment
+                </Button>
+              </div>
+              {(() => {
+                const orderTotal = poForm.lines.reduce((s, l) => s + (Number(l.quantity) || 1) * (Number(l.unitRate) || 0), 0);
+                const amounts = scheduleAmounts(poForm.payments, orderTotal);
+                const setSplit = (id: string, patch: Partial<PaymentSplit>) => setPoForm({ ...poForm, payments: poForm.payments.map(p => p.id === id ? { ...p, ...patch } : p) });
+                const pick = (split: PaymentSplit, key: "stage" | "terms" | "mode", options: string[], label: string) => (
+                  <Select value={split[key]} onValueChange={v => setSplit(split.id, { [key]: v })}>
+                    <SelectTrigger className="h-8 text-xs" aria-label={label}><SelectValue placeholder={label} /></SelectTrigger>
+                    <SelectContent>
+                      {(options.includes(split[key]) || !split[key] ? options : [split[key], ...options]).map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                );
+                const problem = scheduleError(poForm.payments);
+                return (
+                  <>
+                    <div className="hidden md:grid grid-cols-12 gap-2 text-[11px] font-semibold text-muted-foreground">
+                      <span className="col-span-3">Stage</span><span className="col-span-1">Share %</span><span className="col-span-2 text-right">Amount (QAR)</span>
+                      <span className="col-span-2">Payment Terms</span><span className="col-span-3">Payment Mode</span><span className="col-span-1" />
+                    </div>
+                    {poForm.payments.map((split, i) => (
+                      <div key={split.id} className="grid grid-cols-2 md:grid-cols-12 gap-2 items-center">
+                        <div className="md:col-span-3">{pick(split, "stage", PAYMENT_STAGES, "Stage")}</div>
+                        <Input
+                          type="number" min="0" max="100" step="any" aria-label="Share in percent"
+                          className="h-8 text-xs font-mono text-right md:col-span-1"
+                          value={split.percent || ""}
+                          onChange={e => setSplit(split.id, { percent: Number(e.target.value) || 0 })}
+                        />
+                        <span className="md:col-span-2 text-right font-mono text-xs">{amounts[i].toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        <div className="md:col-span-2">{pick(split, "terms", PAYMENT_TERMS, "Payment terms")}</div>
+                        <div className="md:col-span-3">{pick(split, "mode", PAYMENT_MODES, "Payment mode")}</div>
+                        <div className="md:col-span-1 text-right">
+                          {poForm.payments.length > 1 && (
+                            <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title="Remove this payment"
+                              onClick={() => setPoForm({ ...poForm, payments: poForm.payments.filter(p => p.id !== split.id) })}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {problem && <p className="text-[11px] font-semibold text-destructive">{problem}</p>}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Line Items Card List */}
@@ -4698,10 +4774,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         {/* Target Property */}
                         <div className="md:col-span-3 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Property Scope <span className="text-muted-foreground font-normal">(optional — leave blank for stock)</span>
+                            Property / Store
                           </label>
                           <Select
-                            value={line.propertyId}
+                            value={line.propertyId || "none"}
                             onValueChange={(val) => {
                               const newLines = [...poForm.lines];
                               newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
@@ -4709,10 +4785,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             }}
                           >
                             <SelectTrigger className="h-9 text-xs">
-                              <SelectValue placeholder="No property (stock / general)" />
+                              <SelectValue placeholder={VIRTUAL_STORE} />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="none">No property (stock / general)</SelectItem>
+                              <SelectItem value="none">{VIRTUAL_STORE}</SelectItem>
                               {properties.map(p => (
                                 <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
                               ))}
@@ -4901,7 +4977,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {/* Warehouse Location Info Card */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border bg-muted/20">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-xl border bg-muted/20">
+              <Field label="GRN Date *">
+                <Input
+                  type="date"
+                  className="h-9 text-xs"
+                  value={receiveForm.grnDate}
+                  onChange={e => setReceiveForm({ ...receiveForm, grnDate: e.target.value })}
+                />
+              </Field>
               <Field label="Receiving Warehouse *">
                 <Input
                   className="h-9 text-xs"
@@ -5216,6 +5300,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <Truck className="h-4 w-4 text-cyan-600" /> Carrier &amp; Freight Forwarding Details
               </h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Field label="Shipment Date *">
+                  <Input
+                    type="date"
+                    className="h-9 text-xs"
+                    value={shipmentForm.shipmentDate}
+                    onChange={e => setShipmentForm({ ...shipmentForm, shipmentDate: e.target.value })}
+                  />
+                </Field>
                 <Field label="Carrier / Freight Forwarder (optional)">
                   <Input
                     className="h-9 text-xs"
@@ -5367,7 +5459,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   </Select>
                 </Field>
                 <Field label="Item Type *">
-                  <Select value={catalogForm.item_type} onValueChange={(v: any) => setCatalogForm({ ...catalogForm, item_type: v })}>
+                  <Select value={catalogForm.item_type} onValueChange={(v: any) => setCatalogForm({ ...catalogForm, item_type: v, stockable: defaultStockable(v) })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="asset">Fixed Asset (CAPEX)</SelectItem>
@@ -5438,6 +5530,23 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <Input type="number" min="0" value={catalogForm.reorder_level} onChange={e => setCatalogForm({ ...catalogForm, reorder_level: Number(e.target.value) })} placeholder="0 = N/A" />
                 </Field>
               </div>
+              <div className="flex items-start gap-2">
+                <input
+                  id="item-stockable"
+                  type="checkbox"
+                  checked={catalogForm.stockable}
+                  onChange={e => setCatalogForm({ ...catalogForm, stockable: e.target.checked })}
+                  className="h-4 w-4 mt-0.5 rounded border-gray-300"
+                />
+                <label htmlFor="item-stockable" className="cursor-pointer">
+                  <span className="text-xs font-semibold block">Stockable item</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {catalogForm.stockable
+                      ? "Can be issued only while there is stock in hand."
+                      : "Installation, labour and other services: can be issued and invoiced with zero stock."}
+                  </span>
+                </label>
+              </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <input
@@ -5464,8 +5573,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               onClick={async () => {
                 const existing = editingCatalogCode ? catalog.find(c => c.item_code === editingCatalogCode) : undefined;
                 const newItem: CatalogItem = { ...catalogForm, id: existing?.id ?? `cat-${Date.now()}` };
-                const updated = await persistCatalogItem(newItem, catalog);
-                setCatalog(updated);
+                try {
+                  setCatalog(await persistCatalogItem(newItem, catalog));
+                } catch (e: any) {
+                  toast.error(e?.message || "The item was not saved.");
+                  return;
+                }
                 setShowCatalogModal(false);
                 setEditingCatalogCode(null);
                 toast.success(editingCatalogCode
@@ -5494,13 +5607,13 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <Badge variant="outline" className="text-[10px]">{viewPr.priority || "NORMAL"} Priority</Badge>
                     </div>
                     <DialogDescription className="text-xs mt-0.5">
-                      Purchase Requisition • Requested on {viewPr.request_date}
+                      Purchase Requisition • Requested on {showDate(viewPr.request_date)}
                     </DialogDescription>
                   </div>
-                  <div className="text-right">
+                  {canSeePrices && <div className="text-right">
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Estimated Total</span>
                     <p className="text-base font-bold font-mono text-primary">QAR {Number(viewPr.total_amount || 0).toLocaleString()}</p>
-                  </div>
+                  </div>}
                 </div>
               </DialogHeader>
 
@@ -5532,8 +5645,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <th className="p-2.5 text-left">Item Description</th>
                           <th className="p-2.5 text-left">Property / Unit Scope</th>
                           <th className="p-2.5 text-center">Qty</th>
-                          <th className="p-2.5 text-right">Est. Unit Rate</th>
-                          <th className="p-2.5 text-right">Est. Total (QAR)</th>
+                          {canSeePrices && <><th className="p-2.5 text-right">Est. Unit Rate</th>
+                          <th className="p-2.5 text-right">Est. Total (QAR)</th></>}
                         </tr>
                       </thead>
                       <tbody className="divide-y">
@@ -5555,8 +5668,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 <p className="text-[10px] text-muted-foreground">{l.unitId ? `Unit: ${getUnitRef(l.unitId)}` : "Common Area / General"}</p>
                               </td>
                               <td className="p-2.5 text-center font-mono font-medium">{l.quantity} {l.uom || "Nos"}</td>
-                              <td className="p-2.5 text-right font-mono">QAR {Number(l.unitRate || 0).toLocaleString()}</td>
-                              <td className="p-2.5 text-right font-mono font-bold">QAR {(Number(l.quantity || 1) * Number(l.unitRate || 0)).toLocaleString()}</td>
+                              {canSeePrices && <><td className="p-2.5 text-right font-mono">{Number(l.unitRate) > 0 ? `QAR ${Number(l.unitRate).toLocaleString()}` : "—"}</td>
+                              <td className="p-2.5 text-right font-mono font-bold">{Number(l.unitRate) > 0 ? `QAR ${(Number(l.quantity || 1) * Number(l.unitRate)).toLocaleString()}` : "—"}</td></>}
                             </tr>
                           ));
                         })()}
@@ -5597,7 +5710,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <Badge variant={statusBadgeVariant(viewPo.status)}>{viewPo.status}</Badge>
                     </div>
                     <DialogDescription className="text-xs mt-0.5">
-                      Purchase Order • Issued on {viewPo.po_date} • Vendor: {getVendorName(viewPo.vendor_id)}
+                      Purchase Order • Issued on {showDate(viewPo.po_date)} • Vendor: {getVendorName(viewPo.vendor_id)}
                     </DialogDescription>
                   </div>
                   <div className="text-right">
@@ -5974,7 +6087,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <Badge variant="default" className="bg-emerald-600">{viewGrn.status}</Badge>
                     </div>
                     <DialogDescription className="text-xs mt-0.5">
-                      Goods Receipt Note • Received on {viewGrn.grn_date} • Vendor: {getVendorName(viewGrn.vendor_id)}
+                      Goods Receipt Note • Received on {showDate(viewGrn.grn_date)} • Vendor: {getVendorName(viewGrn.vendor_id)}
                     </DialogDescription>
                   </div>
                   <div className="text-right">
@@ -6225,11 +6338,22 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <SelectContent className="max-h-64">
                   {catalog.map(item => (
                     <SelectItem key={item.id || item.item_code} value={item.item_code} className="text-xs font-mono">
-                      {item.item_code} — {item.name} ({item.category})
+                      {item.item_code} — {item.name} ({item.category}){item.stockable ? "" : " · non-stock"}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {(() => {
+                const item = catalog.find(c => c.item_code === issueForm.itemCode);
+                if (!item) return null;
+                if (!item.stockable) return <p className="mt-1 text-[11px] text-muted-foreground">Non-stockable item: it can be added to the job card without stock.</p>;
+                const onHand = Number(inventoryParts.find(p => p.sku === item.item_code)?.quantity_on_hand ?? 0);
+                return (
+                  <p className={`mt-1 text-[11px] ${onHand < Number(issueForm.qty || 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}>
+                    In stock: {onHand} {item.unit_of_measure}{onHand < Number(issueForm.qty || 0) ? ". Receive more through a GRN before issuing this quantity." : ""}
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

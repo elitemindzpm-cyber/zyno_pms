@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
@@ -421,7 +422,7 @@ export function HealthDashboardPage() {
               <tbody className="divide-y divide-border/40">
                 {INCIDENTS.map((inc, i) => (
                   <tr key={i} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-2 text-muted-foreground">{inc.date}</td>
+                    <td className="py-2 text-muted-foreground">{showDate(inc.date)}</td>
                     <td className="py-2 font-medium text-foreground">{inc.service}</td>
                     <td className="py-2 text-muted-foreground">{inc.type}</td>
                     <td className="py-2 text-muted-foreground">{inc.duration}</td>

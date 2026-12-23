@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { COMMON_GL_ACCOUNTS, BANK_GL_ACCOUNTS, PARTY_VENDORS, PARTY_CUSTOMERS, EXPENSE_GL_OPTIONS, REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
@@ -36,9 +37,9 @@ import {
 } from "@/lib/db";
 import {
   FinFinancialYearsApi, FinRegionsApi, FinVendorsApi, FinCustomersApi, FinCostCentersApi,
-  FinPostingPeriodsApi, FinBanksApi, FinBankAccountsApi, FinBankReconciliationsApi, FinContractsApi,
+  FinBanksApi, FinBankAccountsApi, FinBankReconciliationsApi, FinContractsApi,
   type FinFinancialYear, type FinRegion, type FinVendor, type FinCustomer, type FinCostCenter,
-  type FinPostingPeriod, type FinBank, type FinBankAccount, type FinBankReconciliation, type FinContract
+  type FinBank, type FinBankAccount, type FinBankReconciliation, type FinContract
 } from "@/lib/db-finance";
 import { toast } from "sonner";
 import { saveCompanyBankAccount } from "@/lib/finance/bankAccounts";
@@ -58,7 +59,8 @@ import { ReceivablesLegal } from "./finance/receivables";
 import { PayrollSync } from "./finance/payroll-sync";
 import { formatDDMMMYYYY, formatDateDDMMYYYY } from "@/lib/date-utils";
 import { postVoucher } from "@/lib/finance/posting-engine";
-import { checkPostingPeriodClosed, setPostingPeriodsCache } from "@/lib/finance/posting-periods-cache";
+import { checkPostingPeriodClosed } from "@/lib/finance/posting-periods-cache";
+import { PostingPeriodSubModule } from "@/components/finance/posting-periods-submodule";
 import { useFinanceStore, resolvePdcBankGl, resolveCanonicalPropertyName, type ReceivableInvoice } from "@/lib/finance/finance-store";
 import { ApInvoicesApi, type ProcApInvoice, type PaymentReceipt } from "@/lib/proc-invoices-api";
 import { PaymentReceiptDialog } from "@/components/payment-receipt-dialog";
@@ -258,7 +260,8 @@ export function FinanceModule({ role, collectionContext }: FinanceModuleProps) {
         </div>
 
         {/* Content */}
-        <ScrollArea className="flex-1">
+        {/* The scroll area lays its content out as a table, which let one wide report stretch the whole page. */}
+        <ScrollArea className="flex-1 [&>[data-radix-scroll-area-viewport]>div]:!block">
           <div className="p-6">
             <FinanceSubModuleRouter subKey={activeKey} role={role} />
           </div>
@@ -394,8 +397,8 @@ function FinancialYearSubModule() {
             {data.map((row) => (
               <TableRow key={row.id} className="hover:bg-muted/30 text-xs">
                 <TableCell className="font-semibold">{row.name}</TableCell>
-                <TableCell>{row.start_date}</TableCell>
-                <TableCell>{row.end_date}</TableCell>
+                <TableCell>{showDate(row.start_date)}</TableCell>
+                <TableCell>{showDate(row.end_date)}</TableCell>
                 <TableCell><Badge variant={row.status === "Active" ? "default" : "secondary"}>{row.status}</Badge></TableCell>
                 <TableCell><Button variant="ghost" size="icon" onClick={() => handleDelete(String(row.id))}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
               </TableRow>
@@ -1652,7 +1655,7 @@ function FinanceDashboardSubModule() {
                   <div key={r.no} className="flex items-center justify-between py-2 gap-3">
                     <div className="min-w-0">
                       <p className="font-mono font-semibold truncate">{r.no}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{r.date}{r.desc ? ` · ${r.desc}` : ""}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{showDate(r.date)}{r.desc ? ` · ${r.desc}` : ""}</p>
                     </div>
                     <span className="font-mono font-bold">QR {r.amount.toLocaleString()}</span>
                   </div>
@@ -1684,234 +1687,6 @@ function FinanceDashboardSubModule() {
           </CardContent>
         </Card>
       </div>
-    </div>
-  );
-}
-
-function PostingPeriodSubModule() {
-  const [data, setData] = useState<FinPostingPeriod[]>([]);
-  const [open, setOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    year: "2026",
-    month: "9",
-    status: "Open" as "Open" | "Closed"
-  });
-
-  useEffect(() => { load(); }, []);
-  async function load() {
-    try {
-      const res = await FinPostingPeriodsApi.fetchAll();
-      const rows = res || [];
-      setData(rows);
-      setPostingPeriodsCache(rows);
-    } catch {
-      setData([]);
-    }
-  }
-
-  async function toggle(row: FinPostingPeriod) {
-    const nextStatus: "Open" | "Closed" = row.status === "Open" ? "Closed" : "Open";
-    try { await FinPostingPeriodsApi.update(row.id, { status: nextStatus }); } catch { }
-    setData(prev => {
-      const next = prev.map(p => p.id === row.id ? { ...p, status: nextStatus } : p);
-      setPostingPeriodsCache(next);
-      return next;
-    });
-    toast.success(`Period ${row.period_name} is now ${nextStatus}`);
-  }
-
-  function handleOpenCreate() {
-    setEditingId(null);
-    setForm({
-      year: "2026",
-      month: String(new Date().getMonth() + 1),
-      status: "Open"
-    });
-    setOpen(true);
-  }
-
-  function handleOpenEdit(row: FinPostingPeriod) {
-    setEditingId(row.id);
-    setForm({
-      year: String(row.year),
-      month: String(row.month),
-      status: row.status as "Open" | "Closed"
-    });
-    setOpen(true);
-  }
-
-  async function handleSavePeriod() {
-    const m = parseInt(form.month);
-    const y = parseInt(form.year);
-    if (isNaN(m) || isNaN(y) || m < 1 || m > 12) {
-      toast.error("Please enter a valid month (1-12) and year.");
-      return;
-    }
-    const period_name = `${y}-${String(m).padStart(2, '0')}`;
-
-    if (editingId) {
-      // Update existing
-      try {
-        await FinPostingPeriodsApi.update(editingId, {
-          period_name,
-          year: y,
-          month: m,
-          status: form.status
-        });
-      } catch { }
-      setData(prev => {
-        const next = prev.map(p => p.id === editingId ? { ...p, period_name, year: y, month: m, status: form.status } : p);
-        setPostingPeriodsCache(next);
-        return next;
-      });
-      toast.success(`Posting Period ${period_name} updated successfully!`);
-    } else {
-      // Create new
-      const newPeriod: FinPostingPeriod = {
-        id: String(Date.now()),
-        period_name,
-        year: y,
-        month: m,
-        status: form.status
-      };
-      try {
-        await FinPostingPeriodsApi.create(newPeriod);
-      } catch { }
-      setData(prev => {
-        const next = [newPeriod, ...prev];
-        setPostingPeriodsCache(next);
-        return next;
-      });
-      toast.success(`Posting Period ${period_name} added successfully!`);
-    }
-    setOpen(false);
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center bg-card p-4 rounded-lg border shadow-sm">
-        <div>
-          <h3 className="text-base font-bold tracking-tight">Financial Posting Periods Control</h3>
-          <p className="text-xs text-muted-foreground">Open, lock, or define monthly accounting periods to control journal entries and voucher postings.</p>
-        </div>
-        <Button size="sm" onClick={handleOpenCreate} className="gap-2">
-          <Plus className="h-4 w-4" /> Add Posting Period
-        </Button>
-      </div>
-
-      <div className="border rounded-lg overflow-hidden bg-card shadow-sm">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50 text-xs">
-              <TableHead className="font-bold">Period Name</TableHead>
-              <TableHead className="font-bold">Fiscal Year</TableHead>
-              <TableHead className="font-bold">Month</TableHead>
-              <TableHead className="font-bold">Status</TableHead>
-              <TableHead className="font-bold text-center">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {[...data].sort((a, b) => Number(b.year) - Number(a.year) || Number(b.month) - Number(a.month)).map((row) => (
-              <TableRow key={row.id} className="hover:bg-muted/30 text-xs">
-                <TableCell className="font-mono font-bold text-primary">{row.period_name}</TableCell>
-                <TableCell className="font-medium">{row.year}</TableCell>
-                <TableCell>{new Date(Number(row.year), Number(row.month) - 1).toLocaleString('default', { month: 'long' })} ({row.month})</TableCell>
-                <TableCell>
-                  <Badge variant={row.status === "Open" ? "default" : "secondary"} className="text-[10px]">
-                    {row.status}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-center">
-                  <div className="flex items-center justify-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs"
-                      onClick={() => toggle(row)}
-                    >
-                      {row.status === "Open" ? "Lock / Close" : "Re-Open"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs"
-                      onClick={() => handleOpenEdit(row)}
-                    >
-                      Edit
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Add / Edit Posting Period Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">
-              {editingId ? "Edit Posting Period" : "Add New Posting Period"}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Fiscal Year</Label>
-                <Input
-                  type="number"
-                  placeholder="2026"
-                  value={form.year}
-                  onChange={e => setForm({ ...form, year: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label>Month (1–12)</Label>
-                <Select value={form.month} onValueChange={v => setForm({ ...form, month: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">January (1)</SelectItem>
-                    <SelectItem value="2">February (2)</SelectItem>
-                    <SelectItem value="3">March (3)</SelectItem>
-                    <SelectItem value="4">April (4)</SelectItem>
-                    <SelectItem value="5">May (5)</SelectItem>
-                    <SelectItem value="6">June (6)</SelectItem>
-                    <SelectItem value="7">July (7)</SelectItem>
-                    <SelectItem value="8">August (8)</SelectItem>
-                    <SelectItem value="9">September (9)</SelectItem>
-                    <SelectItem value="10">October (10)</SelectItem>
-                    <SelectItem value="11">November (11)</SelectItem>
-                    <SelectItem value="12">December (12)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div>
-              <Label>Period Status</Label>
-              <Select value={form.status} onValueChange={(v: any) => setForm({ ...form, status: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Open">Open (Allows Voucher & Ledger Postings)</SelectItem>
-                  <SelectItem value="Closed">Closed / Locked (Prevents Modification)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="p-2.5 rounded-md bg-muted text-[11px] text-muted-foreground">
-              Period Code will be generated as: <strong className="font-mono text-foreground">{form.year}-{String(form.month).padStart(2, '0')}</strong>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={handleSavePeriod}>
-              {editingId ? "Save Changes" : "Create Posting Period"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
@@ -3198,6 +2973,18 @@ function ChartOfAccountsSubModule() {
   );
 }
 
+/** Units a journal line can be booked to: those of the line's property, or all of them when no property is picked. */
+function journalUnitOptions(units: Array<{ id: string; unit: string; property: string }>, property?: string) {
+  const all = !property || property.startsWith("All /");
+  return [
+    { label: "No unit", value: "none" },
+    ...units
+      .filter(u => all || resolveCanonicalPropertyName(u.property, undefined, u.property) === resolveCanonicalPropertyName(property, undefined, property))
+      .sort((a, b) => a.unit.localeCompare(b.unit, undefined, { numeric: true }))
+      .map(u => ({ label: all ? `${u.unit} (${u.property})` : u.unit, value: u.id })),
+  ];
+}
+
 function JournalLedgerSubModule() {
   useGlAccountOptions();
   const { leases, units } = useAppData();
@@ -3214,14 +3001,16 @@ function JournalLedgerSubModule() {
   }, [leases, units]);
 
   const [form, setForm] = useState({
-    je_no: `JE-2026-${Math.floor(100 + Math.random() * 900)}`,
+    je_no: "",
     posting_date: new Date().toISOString().split("T")[0],
-    reference: "MANUAL-JE",
+    reference: "",
     narration: "",
     property: "All / Corporate",
   });
 
   type JeLine = {
+    /** units.id, so the line is booked to that unit. */
+    unitId?: string;
     id: string;
     type: "DR" | "CR";
     account: string;
@@ -3231,8 +3020,8 @@ function JournalLedgerSubModule() {
   };
 
   const [jeLines, setJeLines] = useState<JeLine[]>([
-    { id: "1", type: "DR", account: "51004001 - Repair and Maintenance Cost", property: propertiesList[0] || "All / Corporate", amount: "5000", description: "Expense allocation" },
-    { id: "2", type: "CR", account: "12000 - Bank Operating Account (QNB/CBQ)", property: propertiesList[0] || "All / Corporate", amount: "5000", description: "Payment / adjustment" },
+    { id: "1", type: "DR", account: "", property: "All / Corporate", amount: "", description: "" },
+    { id: "2", type: "CR", account: "", property: "All / Corporate", amount: "", description: "" },
   ]);
 
   const totalDr = useMemo(() => jeLines.filter(l => l.type === "DR").reduce((s, l) => s + (parseFloat(l.amount) || 0), 0), [jeLines]);
@@ -3250,7 +3039,13 @@ function JournalLedgerSubModule() {
       return;
     }
 
+    if (jeLines.some((l) => (parseFloat(l.amount) || 0) > 0 && !l.account.trim())) {
+      toast.error("Choose a ledger account on every line that has an amount.");
+      return;
+    }
+
     const accountCode = (label: string) => label.trim().split(/\s+/)[0];
+    let jeNo = form.je_no;
     try {
       // Each line carries its property as a real ledger dimension (not only text in the memo), so the General
       // Ledger and the property-wise P&L can attribute the entry. "All / Corporate" stays untagged.
@@ -3261,19 +3056,24 @@ function JournalLedgerSubModule() {
         const hit = (propRows || []).find((r: any) => String(r.title || "").trim().toLowerCase() === n || String(r.property_code || "").trim().toLowerCase() === n);
         return hit ? String(hit.id) : undefined;
       };
-      await postVoucher({
+      const posted = await postVoucher({
         voucher_date: form.posting_date,
         voucher_type: 'Journal',
-        description: form.narration,
-        reference_no: form.reference,
+        description: form.reference.trim() && form.reference.trim() !== "MANUAL-JE" ? `${form.narration} | Ref: ${form.reference.trim()}` : form.narration,
+        // The document number: typed, or the next JV number. (The reference used to be sent here, so every entry left on
+        // the default reference shared one number.)
+        reference_no: form.je_no.trim() || undefined,
+        source_type: "FINANCE_VOUCHER",
         lines: jeLines.map(l => ({
           account_code: accountCode(l.account),
           debit: l.type === "DR" ? (parseFloat(l.amount) || 0) : 0,
           credit: l.type === "CR" ? (parseFloat(l.amount) || 0) : 0,
           description: `${l.description || form.narration} [${l.property}]`,
           property_id: propId(l.property),
+          unit_id: l.unitId,
         }))
       });
+      jeNo = posted.voucher_number || form.je_no;
     } catch (error: any) {
       console.error(error);
       toast.error(error?.message || "Failed to post journal entry.");
@@ -3287,7 +3087,7 @@ function JournalLedgerSubModule() {
     const uniqueProps = Array.from(new Set(jeLines.map(l => l.property).filter(Boolean))).join(", ");
 
     addJournalEntry({
-      je_no: form.je_no,
+      je_no: jeNo,
       posting_date: form.posting_date,
       reference: form.reference,
       narration: form.narration,
@@ -3309,7 +3109,7 @@ function JournalLedgerSubModule() {
     }, { skipDbPersist: true });
 
     const newJE = {
-      id: form.je_no,
+      id: jeNo,
       posting_date: form.posting_date,
       reference: form.reference,
       narration: form.narration,
@@ -3321,9 +3121,13 @@ function JournalLedgerSubModule() {
     };
 
     setEntries(prev => [newJE, ...prev]);
-    toast.success(`Journal Entry ${form.je_no} (QAR ${totalDr.toLocaleString()}) posted to Ledger!`);
+    toast.success(`Journal Entry ${jeNo} (QAR ${totalDr.toLocaleString()}) posted to Ledger!`);
     setOpen(false);
-    setForm(f => ({ ...f, je_no: `JE-2026-${Math.floor(100 + Math.random() * 900)}`, narration: "" }));
+    setForm(f => ({ ...f, je_no: "", narration: "" }));
+    setJeLines(cur => [
+      { id: "1", type: "DR", account: "", property: cur[0]?.property || "All / Corporate", amount: "", description: "" },
+      { id: "2", type: "CR", account: "", property: cur[0]?.property || "All / Corporate", amount: "", description: "" },
+    ]);
   }
 
   const [startMonth, setStartMonth] = useState("");
@@ -3335,6 +3139,7 @@ function JournalLedgerSubModule() {
     const map = new Map<string, any>();
     entries.forEach(e => map.set(e.id, e));
     (storeJournalEntries || []).forEach(je => {
+      if (!isManualJournalVoucher({ voucher_no: je.je_no, voucher_type: "Journal Voucher", name: je.narration, source_type: je.source_type })) return;
       const key = je.je_no || je.id;
       if (!map.has(key)) {
         map.set(key, {
@@ -3346,7 +3151,8 @@ function JournalLedgerSubModule() {
           cr_account: je.cr_account,
           amount: je.amount,
           status: je.status || "Posted",
-          property_name: je.property_name,
+          property_name: je.property_name || Array.from(new Set((je.lines || []).map(l => l.property_name).filter(Boolean))).join(", "),
+          units: Array.from(new Set((je.lines || []).map((l: any) => l.unit_ref).filter(Boolean))).join(", "),
         });
       }
     });
@@ -3489,7 +3295,7 @@ function JournalLedgerSubModule() {
                 <TableRow key={je.id} className="hover:bg-muted/30 text-xs">
                   <TableCell className="font-mono text-muted-foreground">{je.posting_date || '2026-08-01'}</TableCell>
                   <TableCell className="font-mono font-bold text-primary">{je.id}</TableCell>
-                  <TableCell className="font-medium text-muted-foreground">{je.property_name || "Corporate"}</TableCell>
+                  <TableCell className="font-medium text-muted-foreground">{je.property_name || "Corporate"}{je.units ? <span className="block font-mono text-[10px]">Unit {je.units}</span> : null}</TableCell>
                   <TableCell className="font-mono text-muted-foreground">{je.reference}</TableCell>
                   <TableCell className="text-blue-600 font-medium max-w-[220px] truncate" title={je.dr_account}>{je.dr_account}</TableCell>
                   <TableCell className="text-emerald-600 font-medium max-w-[220px] truncate" title={je.cr_account}>{je.cr_account}</TableCell>
@@ -3510,7 +3316,7 @@ function JournalLedgerSubModule() {
           </DialogHeader>
           <div className="space-y-4 py-2 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div><Label className="text-[11px] font-semibold">JE Number *</Label><Input className="h-8 text-xs font-mono font-bold" value={form.je_no} onChange={e => setForm({ ...form, je_no: e.target.value })} /></div>
+              <div><Label className="text-[11px] font-semibold">JE Number</Label><Input className="h-8 text-xs font-mono font-bold" placeholder="Auto: next number on save" value={form.je_no} onChange={e => setForm({ ...form, je_no: e.target.value })} /></div>
               <div><Label className="text-[11px] font-semibold">Posting Date *</Label><Input type="date" className="h-8 text-xs" value={form.posting_date} onChange={e => setForm({ ...form, posting_date: e.target.value })} /></div>
               <div><Label className="text-[11px] font-semibold">Reference / Document No</Label><Input className="h-8 text-xs" value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} /></div>
             </div>
@@ -3579,13 +3385,26 @@ function JournalLedgerSubModule() {
                           />
                         </td>
                         <td className="py-2 px-2">
-                          <Select value={line.property} onValueChange={v => setJeLines(lines => lines.map((l, i) => i === idx ? { ...l, property: v } : l))}>
+                          <Select value={line.property} onValueChange={v => setJeLines(lines => lines.map((l, i) => i === idx ? { ...l, property: v, unitId: undefined } : l))}>
                             <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="All / Corporate">All / Corporate Office</SelectItem>
                               {propertiesList.map(p => <SelectItem key={p} value={p} className="text-xs">{p}</SelectItem>)}
                             </SelectContent>
                           </Select>
+                          <div className="mt-1">
+                            <SearchableSelect
+                              value={line.unitId || "none"}
+                              onValueChange={v => setJeLines(lines => lines.map((l, i) => {
+                                if (i !== idx) return l;
+                                const u = units.find(x => x.id === v);
+                                return u ? { ...l, unitId: u.id, property: propertiesList.includes(u.property) ? u.property : l.property } : { ...l, unitId: undefined };
+                              }))}
+                              options={journalUnitOptions(units, line.property)}
+                              placeholder="Unit (optional)..."
+                              emptyText="No matching unit"
+                            />
+                          </div>
                         </td>
                         <td className="py-2 px-2">
                           <Input className="h-8 text-xs" placeholder="Line description" value={line.description} onChange={e => { const v = e.target.value; setJeLines(lines => lines.map((l, i) => i === idx ? { ...l, description: v } : l)); }} />
@@ -4075,7 +3894,7 @@ function GrnCostMappingSubModule() {
           <TableBody>
             {grnList.map((row, idx) => (
               <TableRow key={row.id || idx} className="hover:bg-muted/30 text-xs">
-                <TableCell className="font-mono text-muted-foreground">{row.date}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{showDate(row.date)}</TableCell>
                 <TableCell className="font-mono font-bold text-primary">{row.grn_no}</TableCell>
                 <TableCell className="font-mono text-cyan-600">{row.po_ref}</TableCell>
                 <TableCell className="font-semibold">{row.vendor}</TableCell>
@@ -4509,6 +4328,10 @@ function PayableInvoiceSubModule() {
           base_amount: baseAmt,
           tax_amount: taxAmt,
           amount: totalAmt,
+          paid_amount: Number(inv.paid_amount || 0),
+          outstanding: Math.max(0, Math.round((totalAmt - Number(inv.paid_amount || 0)) * 100) / 100),
+          voucher_number: inv.voucher_number,
+          payment_voucher_number: inv.payment_voucher_number,
           status: inv.status || "Unpaid",
           lines: inv.lines,
           raw: inv
@@ -4611,7 +4434,7 @@ function PayableInvoiceSubModule() {
     const uniqueProps = Array.from(new Set(formattedLines.map(l => l.property)));
     const propSummary = uniqueProps.join(", ");
 
-    addPayableInvoice({
+    const voucherNo = await addPayableInvoice({
       invoice_no: form.invoice_no,
       vendor: form.vendor,
       date: form.date,
@@ -4623,7 +4446,10 @@ function PayableInvoiceSubModule() {
       property: propSummary,
       lines: formattedLines,
     });
+    // Not saved: the reason is already on screen, and the form stays open with what was entered.
+    if (!voucherNo) return;
 
+    // Copy for the Vendor module's invoice list. The finance register above is the record that counts.
     await ApInvoicesApi.create({
       invoice_number: form.invoice_no,
       vendor_id: form.vendor,
@@ -4635,16 +4461,16 @@ function PayableInvoiceSubModule() {
       total_amount: totalApAmount,
       status: "DRAFT",
       remarks: `AP Invoice (${formattedLines.length} lines) • Properties: ${propSummary}`
-    } as any);
+    } as any).catch((e: any) => console.warn("[PayableInvoice] vendor module copy not saved:", e?.message));
 
-    toast.success(`Payable Invoice ${form.invoice_no} (QAR ${totalApAmount.toLocaleString()}) booked across ${formattedLines.length} expense line(s).`);
     setOpen(false);
     setForm(f => ({ ...f, invoice_no: `APINV-${Math.floor(10000 + Math.random() * 90000)}` }));
     await loadInvoices();
   }
 
   function openPayModal(inv: any) {
-    setPayTarget(inv);
+    // Settle what is still owed: a partly paid invoice must not be paid in full again.
+    setPayTarget(inv.multi ? inv : { ...inv, amount: inv.outstanding ?? inv.amount });
     setPayForm({
       paymentDate: new Date().toISOString().slice(0, 10),
       paymentMethod: "Bank Transfer / Wire",
@@ -4669,14 +4495,14 @@ function PayableInvoiceSubModule() {
       return;
     }
     const amounts: Record<string, string> = {};
-    rows.forEach((r: any) => { amounts[r.invoice_no] = String(r.amount); });
+    rows.forEach((r: any) => { amounts[r.invoice_no] = String(r.outstanding ?? r.amount); });
     setMultiAmounts(amounts);
     openPayModal({
       multi: true,
       items: rows,
       vendor: vendors[0],
       invoice_no: `${rows.length} invoices`,
-      amount: rows.reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0),
+      amount: rows.reduce((sum: number, r: any) => sum + Number(r.outstanding ?? r.amount ?? 0), 0),
       property: rows[0]?.property,
       raw: { vendor_id: rows[0]?.raw?.vendor_id },
     });
@@ -4693,7 +4519,7 @@ function PayableInvoiceSubModule() {
           invoice_number: r.invoice_no,
           grn_number: r.raw?.grn_number || undefined,
           amount: Math.round(Number(multiAmounts[r.invoice_no] || 0) * 100) / 100,
-          due: Number(r.amount || 0),
+          due: Number(r.outstanding ?? r.amount ?? 0),
         })).filter((a) => a.amount > 0);
         if (allocations.length === 0) { toast.error("Enter an amount to pay on at least one invoice."); return; }
         const over = allocations.find((a) => a.amount > a.due + 0.005);
@@ -4711,7 +4537,8 @@ function PayableInvoiceSubModule() {
             payment_date: payForm.paymentDate,
             payment_method: multiCash ? "Cash" : payForm.paymentMethod,
             bank_gl_code: multiCode,
-            reference_no: payForm.transactionReference,
+            bank_reference: multiCash ? payForm.cashReceiptNo : payForm.transactionReference,
+            idempotency_key: `VPAY|${payTarget.vendor}|${payForm.transactionReference}|${payTarget.invoice_no}|${payTarget.amount}`,
             cheque_number: payForm.paymentMethod.includes("Cheque") ? payForm.chequeNumber.trim() : undefined,
             cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
             narration: `Vendor Settlement - ${allocations.length} invoice(s) (${payTarget.vendor})`,
@@ -4742,7 +4569,8 @@ function PayableInvoiceSubModule() {
           payment_date: payForm.paymentDate,
           payment_method: isCash ? "Cash" : payForm.paymentMethod,
           bank_gl_code: crCode,
-          reference_no: payForm.transactionReference,
+          bank_reference: isCash ? payForm.cashReceiptNo : payForm.transactionReference,
+          idempotency_key: `VPAY|${payTarget.vendor}|${payForm.transactionReference}|${payTarget.invoice_no}|${payTarget.amount}`,
           cheque_number: payForm.paymentMethod.includes("Cheque") ? payForm.chequeNumber.trim() : undefined,
           cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
           property_name: payTarget.property || payTarget.raw?.property || undefined,
@@ -4784,8 +4612,8 @@ function PayableInvoiceSubModule() {
     } else {
       const fallback: PaymentReceipt = {
         id: `rcpt-${Date.now()}`,
-        receipt_number: `RCPT-${inv.invoice_no.replace('APINV-', '')}`,
-        voucher_number: `PV-${inv.invoice_no.replace('APINV-', '')}`,
+        receipt_number: "—",
+        voucher_number: inv.payment_voucher_number || "—",
         invoice_number: inv.invoice_no,
         po_number: inv.po_number,
         grn_number: inv.grn_number,
@@ -4835,7 +4663,8 @@ function PayableInvoiceSubModule() {
             <TableRow className="bg-muted/50 text-xs">
               <TableHead className="w-8"></TableHead>
               <TableHead className="font-bold">Entry Date</TableHead>
-              <TableHead className="font-bold">Invoice #</TableHead>
+              <TableHead className="font-bold">Voucher #</TableHead>
+              <TableHead className="font-bold">Supplier Invoice #</TableHead>
               <TableHead className="font-bold">Vendor Name</TableHead>
               <TableHead className="font-bold">Property / Cost Center</TableHead>
               <TableHead className="font-bold">PO / GRN Reference</TableHead>
@@ -4848,7 +4677,7 @@ function PayableInvoiceSubModule() {
           </TableHeader>
           <TableBody>
             {allInvoices.length === 0 && (
-              <TableRow><TableCell colSpan={11} className="text-center py-8 text-muted-foreground text-xs">No Accounts Payable invoices found.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={12} className="text-center py-8 text-muted-foreground text-xs">No Accounts Payable invoices found.</TableCell></TableRow>
             )}
             {allInvoices.filter(matchesApSearch).map((row) => (
               <TableRow key={row.invoice_no} className="hover:bg-muted/30 text-xs">
@@ -4863,7 +4692,11 @@ function PayableInvoiceSubModule() {
                   )}
                 </TableCell>
                 <TableCell className="font-mono text-muted-foreground">{formatDateDDMMYYYY(row.date)}</TableCell>
-                <TableCell className="font-mono font-bold text-primary">{row.invoice_no}</TableCell>
+                <TableCell className="font-mono font-bold text-primary">
+                  {row.voucher_number || "—"}
+                  {row.payment_voucher_number && <div className="text-[10px] font-normal text-muted-foreground" title="Payment voucher">Paid: {row.payment_voucher_number}</div>}
+                </TableCell>
+                <TableCell className="font-mono">{row.invoice_no}</TableCell>
                 <TableCell className="font-semibold">{row.vendor}</TableCell>
                 <TableCell>
                   <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${
@@ -4887,8 +4720,11 @@ function PayableInvoiceSubModule() {
                 </TableCell>
                 <TableCell>
                   <Badge variant={row.status === "Paid" ? "default" : "secondary"} className={row.status === "Paid" ? "bg-emerald-600 text-[10px]" : "text-amber-600 border-amber-500/40 text-[10px]"}>
-                    {row.status === "Paid" ? "Paid & Settled" : "Unpaid"}
+                    {row.status === "Paid" ? "Paid & Settled" : row.paid_amount > 0 ? "Partly Paid" : "Unpaid"}
                   </Badge>
+                  {row.status !== "Paid" && row.paid_amount > 0 && (
+                    <div className="text-[10px] text-muted-foreground mt-0.5">Due QAR {Number(row.outstanding).toLocaleString()}</div>
+                  )}
                   <div className="mt-1"><EntryStateBadge state={apStateFor(row.invoice_no)} /></div>
                 </TableCell>
                 <TableCell className="text-right">
@@ -4957,8 +4793,8 @@ function PayableInvoiceSubModule() {
           <div className="space-y-4 py-2 text-xs">
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <div>
-                <Label className="text-[11px] font-semibold">Invoice # *</Label>
-                <Input className="h-8 text-xs font-mono font-bold" value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} />
+                <Label className="text-[11px] font-semibold">Supplier Invoice # *</Label>
+                <Input className="h-8 text-xs font-mono font-bold" title="The number on the supplier's invoice. The voucher number is assigned when you save." value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} />
               </div>
               <div>
                 <Label className="text-[11px] font-semibold">Vendor / Supplier *</Label>
@@ -5256,7 +5092,7 @@ function PayableInvoiceSubModule() {
                   {(payTarget.items || []).map((r: any) => (
                     <div key={r.invoice_no} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 items-center">
                       <span className="font-mono">{r.invoice_no}</span>
-                      <span className="text-right font-mono">{Number(r.amount || 0).toLocaleString()}</span>
+                      <span className="text-right font-mono">{Number(r.outstanding ?? r.amount ?? 0).toLocaleString()}</span>
                       <Input
                         type="number"
                         min={0}
@@ -5624,6 +5460,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     costCenter?: string;
     /** Tenant lease (DB id) this line belongs to, so the line also reaches that unit and the customer's SOA. */
     leaseRef?: string;
+    /** units.id for a line that is not on Tenant Receivables (an expense of one unit, for example). */
+    unitId?: string;
   };
   // Cost centers (company vehicles etc.) a journal line can be charged to.
   const [jvCostCenters, setJvCostCenters] = useState<{ id: string; code: string; name: string }[]>([]);
@@ -5835,7 +5673,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
               const tl: any = l.leaseRef ? (leases || []).find((x: any) => String(x.reservationId || x.id) === l.leaseRef) : undefined;
               return tl
                 ? { lease_id: tl.reservationId || undefined, unit_id: tl.unitId || undefined, customer_id: tl.customerId || undefined, property_id: tl.propertyId || linePropUuids[idx] || headerPropUuid }
-                : {};
+                : l.unitId ? { unit_id: l.unitId } : {};
             })(),
           };
         });
@@ -6456,7 +6294,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                             <Select
                               value={line.property || form.property || "All / Corporate"}
                               onValueChange={(val) => {
-                                setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, property: val } : l));
+                                setJournalLines(lines => lines.map((l, i) => i === idx ? { ...l, property: val, unitId: undefined, leaseRef: undefined } : l));
                               }}
                             >
                               <SelectTrigger className="h-8 text-xs w-full">
@@ -6479,6 +6317,22 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                                   options={[{ label: "No cost center", value: "none" }, ...jvCostCenters.map(cc => ({ label: cc.name, value: cc.id }))]}
                                   placeholder="Cost center / vehicle / employee..."
                                   emptyText="No matching cost center"
+                                />
+                              </div>
+                            )}
+                            {!/receivable/i.test(line.account) && (
+                              <div className="mt-1">
+                                <SearchableSelect
+                                  value={line.unitId || "none"}
+                                  onValueChange={(val) => {
+                                    const u = units.find(x => x.id === val);
+                                    setJournalLines(lines => lines.map((l, i) => i !== idx ? l : u
+                                      ? { ...l, unitId: u.id, property: propertiesList.includes(u.property) ? u.property : l.property }
+                                      : { ...l, unitId: undefined }));
+                                  }}
+                                  options={journalUnitOptions(units, line.property || form.property)}
+                                  placeholder="Unit (optional)..."
+                                  emptyText="No matching unit"
                                 />
                               </div>
                             )}
@@ -6716,7 +6570,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                                   </td>
                                   <td className="py-1.5 px-2 font-mono font-semibold">{inv.invoice_number}</td>
                                   <td className="py-1.5 px-2 font-mono text-emerald-700">{inv.grn_number || "—"}</td>
-                                  <td className="py-1.5 px-2">{inv.invoice_date || "—"}</td>
+                                  <td className="py-1.5 px-2">{showDate(inv.invoice_date || "—")}</td>
                                   <td className="py-1.5 px-2 text-right font-mono">{inv.total_amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                   <td className="py-1.5 px-2 text-right font-mono font-bold text-amber-700">{inv.remaining_amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                   <td className="py-1.5 px-2 text-right">
@@ -7217,7 +7071,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
             ) : (
               filteredInvoices.map((row) => (
                 <TableRow key={row.invoice_no} className="hover:bg-muted/30 text-xs">
-                  <TableCell className="font-mono text-muted-foreground">{row.date}</TableCell>
+                  <TableCell className="font-mono text-muted-foreground">{showDate(row.date)}</TableCell>
                   <TableCell className="font-mono font-bold text-primary">
                     <button
                       onClick={() => setSelectedInvoiceForView(row)}
@@ -7230,7 +7084,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
                   <TableCell className="font-semibold">{row.tenant}</TableCell>
                   <TableCell className="text-muted-foreground">{row.property} — <strong className="font-mono text-foreground">{row.unit}</strong></TableCell>
                   <TableCell className="font-mono text-xs text-blue-600 dark:text-blue-400">{row.stream}</TableCell>
-                  <TableCell className="font-mono">{row.due_date}</TableCell>
+                  <TableCell className="font-mono">{showDate(row.due_date)}</TableCell>
                   <TableCell className="text-right font-mono font-bold">{row.amount.toLocaleString()}</TableCell>
                   <TableCell className="text-center">
                     <Badge variant={row.status === "Paid" ? "default" : row.status === "Overdue" ? "destructive" : "outline"} className="text-[10px]">
@@ -8235,11 +8089,11 @@ function BankClearanceSubModule() {
           <TableBody>
             {[...combinedClearances].sort((a, b) => new Date(b.date || "").getTime() - new Date(a.date || "").getTime()).map((row, idx) => (
               <TableRow key={idx} className="hover:bg-muted/30 text-xs">
-                <TableCell className="font-mono text-muted-foreground">{row.date}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{showDate(row.date)}</TableCell>
                 <TableCell className="font-mono font-bold text-primary">{row.ref}</TableCell>
                 <TableCell className="font-medium">{row.bank}</TableCell>
                 <TableCell>{row.type}</TableCell>
-                <TableCell>{row.date}</TableCell>
+                <TableCell>{showDate(row.date)}</TableCell>
                 <TableCell className="text-right font-mono font-bold">{row.amount.toLocaleString()}</TableCell>
                 <TableCell>
                   <Badge variant={row.status === "Cleared" ? "default" : "outline"} className="text-[10px]">
@@ -8462,9 +8316,9 @@ function BankReconciliationSubModule() {
                         onChange={(e) => setCleared((c) => ({ ...c, [l.line_id]: e.target.checked ? asOf : null }))}
                       />
                     </TableCell>
-                    <TableCell className="font-mono">{l.date}</TableCell>
+                    <TableCell className="font-mono">{showDate(l.date)}</TableCell>
                     <TableCell className="font-mono">{l.voucher_number}</TableCell>
-                    <TableCell className="font-mono font-semibold">{l.cheque_number || "—"}{l.cheque_date ? <div className="text-[10px] text-muted-foreground">{l.cheque_date}</div> : null}</TableCell>
+                    <TableCell className="font-mono font-semibold">{l.cheque_number || "—"}{l.cheque_date ? <div className="text-[10px] text-muted-foreground">{showDate(l.cheque_date)}</div> : null}</TableCell>
                     <TableCell className="max-w-[320px] truncate" title={l.description}>{l.description}</TableCell>
                     <TableCell className="text-right font-mono">{l.debit ? fmt(l.debit) : ""}</TableCell>
                     <TableCell className="text-right font-mono">{l.credit ? fmt(l.credit) : ""}</TableCell>
@@ -10374,7 +10228,7 @@ function RevenueGenerationSubModule() {
                 const isPdc = (tx.source || "").toLowerCase() === "pdc";
                 return (
                   <TableRow key={tx.id} className={`hover:bg-muted/30 ${isPdc ? "bg-blue-50/30" : ""}`}>
-                    <TableCell className="font-mono">{tx.date}</TableCell>
+                    <TableCell className="font-mono">{showDate(tx.date)}</TableCell>
                     <TableCell className="font-mono text-primary">
                       {tx.reference}
                       {isPdc && <span className="ml-1 text-[9px] bg-blue-100 text-blue-700 rounded px-1 py-0.5">PDC</span>}
@@ -10870,7 +10724,8 @@ function GeneralLedgerReportSubModule() {
 
   const accountOptions = useMemo(() => {
     const accounts = new Map<string, Set<string>>();
-    // Only show accounts present in real ledger transactions
+    // Every postable ledger in the chart of accounts, then any posted name that differs from it.
+    COMMON_GL_ACCOUNTS.forEach(a => accounts.set(a.code, new Set([a.name.replace(/^\S+\s-\s/, "")])));
     txList.forEach(tx => {
       if (!tx.account_code) return;
       const names = accounts.get(tx.account_code) || new Set<string>();
@@ -10879,7 +10734,8 @@ function GeneralLedgerReportSubModule() {
     });
     return Array.from(accounts, ([code, names]) => ({ code, name: Array.from(names).join(" / ") }))
       .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
-  }, [txList]);
+    // The chart loads after the first render, into the same array: its length is what changes.
+  }, [txList, COMMON_GL_ACCOUNTS.length]);
   const accountSearchCodes = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return new Set<string>();
@@ -11907,7 +11763,7 @@ function CashBookSubModule() {
             ) : (
               displayRows.map((row) => (
                 <TableRow key={row.id} className="hover:bg-muted/30">
-                  <TableCell className="font-mono">{row.date}</TableCell>
+                  <TableCell className="font-mono">{showDate(row.date)}</TableCell>
                   <TableCell className="font-mono font-bold text-primary">{row.voucher}</TableCell>
                   <TableCell className="font-medium">{row.description}</TableCell>
                   <TableCell className="text-right font-mono font-semibold text-emerald-600">{(row.cash_in || 0) > 0 ? (row.cash_in || 0).toLocaleString() : "—"}</TableCell>
@@ -12066,7 +11922,7 @@ function PettyCashBookSubModule() {
             )}
             {rows.map((row) => (
               <TableRow key={row.id} className="hover:bg-muted/30">
-                <TableCell className="font-mono">{row.date}</TableCell>
+                <TableCell className="font-mono">{showDate(row.date)}</TableCell>
                 <TableCell className="font-mono text-primary">{row.voucher}</TableCell>
                 <TableCell className="font-medium">{row.expense}</TableCell>
                 <TableCell>{row.paid_to}</TableCell>
@@ -12327,7 +12183,7 @@ function ContractManagementSubModule({ type }: { type: "Expense" | "Revenue" }) 
                 <TableCell className="text-right font-mono font-bold text-emerald-600">
                   QR {Number(c.total_value).toLocaleString()}
                 </TableCell>
-                <TableCell className="text-muted-foreground">{c.start_date} to {c.end_date}</TableCell>
+                <TableCell className="text-muted-foreground">{showDate(c.start_date)} to {showDate(c.end_date)}</TableCell>
                 <TableCell>
                   <Badge variant={c.status === "Active" ? "default" : "outline"} className="text-[10px]">
                     {c.status}
@@ -12767,7 +12623,7 @@ function DebitNoteSubModule() {
             ) : notes.map(dn => (
               <TableRow key={dn.id} className="text-xs hover:bg-muted/30">
                 <TableCell className="font-mono font-bold text-rose-600">{dn.dn_number}</TableCell>
-                <TableCell>{dn.date}</TableCell>
+                <TableCell>{showDate(dn.date)}</TableCell>
                 <TableCell>
                   <Badge variant="outline" className={`text-[10px] ${dn.party_type === "Customer" ? "border-cyan-500 text-cyan-600 bg-cyan-50/40" : "border-violet-500 text-violet-600 bg-violet-50/40"}`}>
                     {dn.party_type || "Vendor"}
@@ -13214,7 +13070,7 @@ function CreditNoteSubModule() {
             ) : notes.map(cn => (
               <TableRow key={cn.id} className="text-xs hover:bg-muted/30">
                 <TableCell className="font-mono font-bold text-emerald-600">{cn.cn_number}</TableCell>
-                <TableCell>{cn.date}</TableCell>
+                <TableCell>{showDate(cn.date)}</TableCell>
                 <TableCell>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${cn.party_type === "Tenant" ? "bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-900/20 dark:text-cyan-400" : "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-900/20 dark:text-violet-400"}`}>
                     {cn.party_type === "Tenant" ? "Customer / Tenant" : "Vendor"}
@@ -14034,7 +13890,7 @@ function VehicleExpenseReportSubModule() {
             ) : (
               filteredRows.map(row => (
                 <TableRow key={row.id} className="text-xs hover:bg-muted/30">
-                  <TableCell className="font-mono">{row.date}</TableCell>
+                  <TableCell className="font-mono">{showDate(row.date)}</TableCell>
                   <TableCell className="font-mono font-bold text-primary">{row.reference}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className="text-[10px]">{row.sourceType}</Badge>

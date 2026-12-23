@@ -14,8 +14,13 @@ export type CatalogItem = {
   unit_price: number;
   unit_of_measure: string;
   reorder_level: number;
+  /** Kept in stock: can only be issued while there is stock. Services and labour are not. */
+  stockable: boolean;
   active: boolean;
 };
+
+/** Items saved before the flag existed: services are not stocked, everything else is. */
+export const defaultStockable = (itemType: ItemType | string) => itemType !== "service";
 
 // Complete 205-item Master Catalog created in the Item Master (ITM-001 to ITM-205)
 // Matches the 205 Maintenance Spares catalog (Total: 205, Fixed Assets: 0, Maintenance Spares: 205, Consumables & Services: 0)
@@ -250,6 +255,7 @@ const _UNUSED_SEED_ITEMS: CatalogItem[] = RAW_MASTER_ITEMS_205.map(([name, categ
     unit_price: 0,
     unit_of_measure: "pcs",
     reorder_level: 10,
+    stockable: true,
     active: true,
   };
 });
@@ -295,6 +301,7 @@ export async function loadCatalogItems(): Promise<CatalogItem[]> {
       unit_price: Number(r.unit_price || 0),
       unit_of_measure: r.unit_of_measure || "pcs",
       reorder_level: Number(r.reorder_level || 0),
+      stockable: r.is_stockable === undefined || r.is_stockable === null ? defaultStockable(r.item_type) : Boolean(r.is_stockable),
       active: r.active !== false,
     }));
   } catch (err) {
@@ -319,6 +326,7 @@ export async function persistCatalogItem(item: CatalogItem, currentCatalog: Cata
     unit_price: Number(item.unit_price || 0),
     unit_of_measure: item.unit_of_measure || "pcs",
     reorder_level: Number(item.reorder_level || 0),
+    is_stockable: item.stockable,
     active: item.active !== false,
     updated_at: new Date().toISOString(),
   }, { onConflict: "item_code" });
@@ -353,6 +361,7 @@ export async function persistCatalogBatch(newItems: CatalogItem[], currentCatalo
     unit_price: Number(item.unit_price || 0),
     unit_of_measure: item.unit_of_measure || "pcs",
     reorder_level: Number(item.reorder_level || 0),
+    is_stockable: item.stockable,
     active: item.active !== false,
     updated_at: new Date().toISOString(),
   }));
@@ -367,7 +376,7 @@ export async function persistCatalogBatch(newItems: CatalogItem[], currentCatalo
  * Exports catalog items to CSV for backup and download.
  */
 export function exportCatalogCSV(catalog: CatalogItem[]) {
-  const headers = ["item_code", "name", "category", "item_type", "budget_type", "budget_head", "unit_price", "unit_of_measure", "reorder_level", "active"];
+  const headers = ["item_code", "name", "category", "item_type", "budget_type", "budget_head", "unit_price", "unit_of_measure", "reorder_level", "stockable", "active"];
   const rows = catalog.map(c => [
     `"${c.item_code.replace(/"/g, '""')}"`,
     `"${c.name.replace(/"/g, '""')}"`,
@@ -378,6 +387,7 @@ export function exportCatalogCSV(catalog: CatalogItem[]) {
     c.unit_price,
     `"${c.unit_of_measure.replace(/"/g, '""')}"`,
     c.reorder_level,
+    c.stockable ? "true" : "false",
     c.active ? "true" : "false",
   ].join(","));
 

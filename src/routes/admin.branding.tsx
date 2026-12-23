@@ -1121,6 +1121,22 @@ function DocumentBrandingPage() {
                     />
                   </div>
 
+                  <div className="space-y-2 rounded-md border p-2.5">
+                    <Label className="text-xs font-semibold">Bank details for customer payments (printed on receivable invoices)</Label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {([["bankName", "Bank Name"], ["accountName", "Account Name"], ["iban", "IBAN"], ["swift", "SWIFT Code"]] as const).map(([key, label]) => (
+                        <div key={key}>
+                          <Label className="text-xs">{label}</Label>
+                          <Input
+                            value={branding.remittance?.[key] || ""}
+                            onChange={(e) => setBranding({ ...branding, remittance: { ...branding.remittance, [key]: e.target.value } })}
+                            className={`h-8 text-xs mt-1 ${key === "iban" || key === "swift" ? "font-mono" : ""}`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label className="text-xs">Phone Number</Label>
