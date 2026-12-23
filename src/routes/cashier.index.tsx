@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -184,7 +185,7 @@ function CashierDashboard() {
                       <div className="text-muted-foreground">{lease.unit}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {lease.startDate} {"->"} {lease.endDate}
+                      {showDate(lease.startDate)} {"->"} {showDate(lease.endDate)}
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">QR {lease.monthlyRent.toLocaleString()}</td>
                     <td className="px-4 py-3 text-right text-xs">{cleared}/{leasePdcs.length} cleared</td>

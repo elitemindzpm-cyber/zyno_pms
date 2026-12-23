@@ -13,6 +13,7 @@ import { scrubSecrets } from '../lib/redact';
 import { createLease, terminateLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
+import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
 const DOMAIN_INSERT: Record<string, (row: any) => Promise<any>> = {
@@ -44,16 +45,37 @@ async function tenantHoldsActiveLeaseForUnitRef(claims: { sub: string; email?: s
   return !!lease;
 }
 
+// Closing and reopening a finance month is done through /api/period-locks, where reopening is limited to a super admin or
+// the department head.
+function assertPeriodStatusUntouched(modelName: string, data: any) {
+  if (modelName !== 'fin_posting_periods') return;
+  if ((Array.isArray(data) ? data : [data]).some((r) => r?.status !== undefined)) {
+    throw new HttpError(403, 'Close or reopen a period from Finance > Posting Periods');
+  }
+}
+
+/** Services and labour in the item master are not kept in stock. (undefined = column not migrated yet) */
+async function isNonStockItem(tx: any, itemCode: unknown): Promise<boolean> {
+  if (!itemCode) return false;
+  const item = await tx.procurement_items.findFirst({ where: { item_code: String(itemCode) } });
+  if (!item) return false;
+  return item.is_stockable === undefined ? item.item_type === 'service' : !item.is_stockable;
+}
+
 // Stock is consumed with a conditional update, so on-hand quantity can never go negative.
 async function recordMaterialUsage(usage: any) {
   // Stock and the usage record are saved together; the ledger entry (Dr consumption / Cr inventory) follows.
   // If the ledger entry cannot be posted, the issue is undone so stock and ledger never disagree.
   let unitCost = 0;
+  let nonStock = false;
   const created = await txn(async (tx) => {
     const qty = Number(usage.quantity);
     if (!Number.isInteger(qty) || qty <= 0) throw new HttpError(400, 'Quantity must be a positive whole number');
+    // Non-stockable items go on the job card with no stock check and no stock movement.
+    nonStock = await isNonStockItem(tx, usage.item_code);
+    if (nonStock) usage.part_id = null;
     // Issuing by item-master code: stock is the inventory part whose sku is that code.
-    if (!usage.part_id && usage.item_code) {
+    if (!nonStock && !usage.part_id && usage.item_code) {
       const found = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM inventory_parts WHERE sku = ${String(usage.item_code)} LIMIT 1`;
       if (!found.length) throw new HttpError(400, `No stock on hand for item ${usage.item_code}. Receive it through a GRN first.`);
       usage.part_id = found[0].id;
@@ -78,7 +100,8 @@ async function recordMaterialUsage(usage: any) {
   });
 
   const cost = Number((created as any).cost) || 0;
-  if (cost > 0) {
+  // A service has no stock value to move: its cost was expensed when it was received.
+  if (cost > 0 && !nonStock) {
     try {
       // The expense is booked to the ledger of the budget head chosen on the work order.
       let expenseAccount = '51004006'; // Cost of CMEP Materials, used when no head (or no mapped account) is given
@@ -90,7 +113,7 @@ async function recordMaterialUsage(usage: any) {
         expenseAccount = head.account_code;
       }
       await postManualVoucher({
-        voucher_date: new Date().toISOString().slice(0, 10),
+        voucher_date: new Date((created as any).created_at ?? Date.now()).toISOString().slice(0, 10),   // the issue date
         voucher_type: 'Journal',
         reference_no: `MI-${String((created as any).id).slice(0, 18)}`,
         description: `Material issue — ${usage.item_code ?? usage.part_id ?? ''} x ${usage.quantity}${(created as any).work_order_ref ? ' (WO ' + (created as any).work_order_ref + ')' : usage.ticket_id ? ' (ticket ' + usage.ticket_id + ')' : ''}${headCode ? ' [' + headCode + ']' : ''}`,
@@ -384,6 +407,7 @@ router.post('/:table/upsert', async (req: Request, res: Response) => {
     const { onConflict } = req.body;
     const data = coerceForModel(modelName, req.body.data);
     if (!data) return res.status(400).json({ data: null, error: 'No data provided for upsert' });
+    assertPeriodStatusUntouched(modelName, data);
 
     const keys: string[] = onConflict ? String(onConflict).split(',').map((k) => k.trim()).filter(Boolean) : ['id'];
     const items: any[] = Array.isArray(data) ? data : [data];
@@ -398,9 +422,11 @@ router.post('/:table/upsert', async (req: Request, res: Response) => {
         : null;
       if (existing) {
         const { id: _ignored, ...changes } = item;
+        await assertChangeAllowed(modelName, model, { id: existing.id }, changes);
         const updated = await model.update({ where: { id: existing.id }, data: changes });
         saved.push(updated);
       } else {
+        await assertInsertAllowed(modelName, item);
         saved.push(await model.create({ data: item }));
       }
     }
@@ -461,6 +487,7 @@ router.post('/:table/insert', async (req: Request, res: Response) => {
     if (!data) {
       return res.status(400).json({ data: null, error: 'No data provided for insert' });
     }
+    await assertInsertAllowed(modelName, data);
 
     if (modelName === 'customers') {
       const rows = Array.isArray(data) ? data : [data];
@@ -540,6 +567,9 @@ router.post('/:table/update', async (req: Request, res: Response) => {
       return res.status(400).json({ data: null, error: 'No data provided for update' });
     }
 
+    assertPeriodStatusUntouched(modelName, data);
+    await assertChangeAllowed(modelName, model, where, data);
+
     // D5: Block edits to posted vouchers, posted accounting events, and their lines.
     await assertNotPostedLedgerRecord(modelName, model, where, 'modified');
 
@@ -613,6 +643,7 @@ router.post('/:table/delete', async (req: Request, res: Response) => {
     }
     // Posted financial records and their lines are never deleted; they are reversed instead.
     await assertNotPostedLedgerRecord(modelName, model, where, 'deleted');
+    await assertChangeAllowed(modelName, model, where, null);
     const result = await model.deleteMany({
       where,
     });

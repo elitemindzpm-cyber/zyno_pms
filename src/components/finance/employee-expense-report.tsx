@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -193,7 +194,7 @@ export function EmployeeExpenseReportSubModule() {
                         <TableBody>
                           {r.lines.map((l) => (
                             <TableRow key={l.id} className="text-[11px]">
-                              <TableCell className="font-mono">{l.date}</TableCell>
+                              <TableCell className="font-mono">{showDate(l.date)}</TableCell>
                               <TableCell className="font-mono">{l.reference}</TableCell>
                               <TableCell>{l.account_code} - {l.account_name}</TableCell>
                               <TableCell className="max-w-[320px] truncate" title={l.description}>{l.description}</TableCell>

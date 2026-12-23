@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -410,7 +411,7 @@ export function PdcMaturityForecastReportSubModule() {
                 const isBounced = String(pdc.status) === "bounced" || String(pdc.status) === "returned";
                 return (
                   <TableRow key={pdc.id} className="hover:bg-muted/30">
-                    <TableCell className="text-xs font-mono font-semibold">{pdc.maturityDate}</TableCell>
+                    <TableCell className="text-xs font-mono font-semibold">{showDate(pdc.maturityDate)}</TableCell>
                     <TableCell>
                       {pdc.maturityDate === "2036-12-31" || pdc.isGuaranteeCheque ? (
                         <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-700 border-amber-300 font-semibold">

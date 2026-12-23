@@ -122,3 +122,16 @@ test('computePdcTotals excludes Cancelled/Returned/Replaced cheques and SCHEDULE
   assert.equal(result.excludedCount, 3);
   assert.equal(result.grossTotal, 27500);
 });
+
+test('the journal list leaves out documents that have their own register', () => {
+  const jv = (voucher_no: string, name: string, source_type = 'MANUAL_VOUCHER') =>
+    isManualJournalVoucher({ voucher_no, name, source_type, voucher_type: 'Journal Voucher' });
+  assert.equal(jv('JV-2026-000012', 'Month-end adjustment'), true);
+  assert.equal(jv('JV-2026-000013', 'Insurance accrual', 'FINANCE_VOUCHER'), true);
+  assert.equal(jv('JV-2026-000143', 'Cash Received', 'FINANCE_VOUCHER'), true);
+  assert.equal(jv('CN-2026-0004', 'Credit Note for INV-1'), false);
+  assert.equal(jv('PIV-2026-000001', 'Invoice 778 from ABC Trading', 'AP_INVOICE'), false);
+  assert.equal(jv('778', 'Invoice 778 from ABC Trading'), false);
+  assert.equal(jv('GRN-2026-0001', 'GRN GRN-2026-0001', 'PROC_GRN'), false);
+  assert.equal(jv('CSH-REC-1', 'Cash received from tenant'), false);
+});

@@ -1,4 +1,5 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
+import { showDate } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CreditCard, Download, AlertTriangle, CheckCircle2, Clock, Filter } from "lucide-react";
@@ -109,7 +110,7 @@ function PaymentsPage() {
                       <tr key={inv.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-5 py-3 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</td>
                         <td className="px-5 py-3 font-medium">{inv.description}</td>
-                        <td className="px-5 py-3 text-muted-foreground">{inv.dueDate}</td>
+                        <td className="px-5 py-3 text-muted-foreground">{showDate(inv.dueDate)}</td>
                         <td className="px-5 py-3 text-right font-semibold">{formatQAR(inv.amount)}</td>
                         <td className="px-5 py-3">
                           <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
@@ -162,7 +163,7 @@ function PaymentsPage() {
                         <td className="px-5 py-3 font-mono text-xs">{pdc.chequeNumber}</td>
                         <td className="px-5 py-3 text-muted-foreground">{pdc.bank}</td>
                         <td className="px-5 py-3 font-medium">{pdc.installmentLabel}</td>
-                        <td className="px-5 py-3 text-muted-foreground">{pdc.dueDate}</td>
+                        <td className="px-5 py-3 text-muted-foreground">{showDate(pdc.dueDate)}</td>
                         <td className="px-5 py-3 text-right font-semibold">{formatQAR(pdc.amount)}</td>
                         <td className="px-5 py-3">
                           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
@@ -224,7 +225,7 @@ function PaymentsPage() {
                       <tr key={p.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-5 py-3 font-mono text-xs text-muted-foreground">{p.reference}</td>
                         <td className="px-5 py-3 text-muted-foreground text-xs">{p.description ?? "—"}</td>
-                        <td className="px-5 py-3 text-muted-foreground">{p.date}</td>
+                        <td className="px-5 py-3 text-muted-foreground">{showDate(p.date)}</td>
                         <td className="px-5 py-3"><span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${methodColor[p.method]}`}>{p.method}</span></td>
                         <td className="px-5 py-3 text-right font-semibold">{formatQAR(p.amount)}</td>
                         <td className="px-5 py-3">

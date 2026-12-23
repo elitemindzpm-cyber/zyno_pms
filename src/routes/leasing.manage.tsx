@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -85,8 +86,8 @@ function HostLeases() {
                     <td className="px-6 py-4 font-mono text-xs">{lease.ref}</td>
                     <td className="px-6 py-4 font-medium">{lease.tenant}</td>
                     <td className="px-6 py-4 text-muted-foreground">{lease.unit}</td>
-                    <td className="px-6 py-4 text-muted-foreground">{lease.start}</td>
-                    <td className="px-6 py-4 text-muted-foreground">{lease.end}</td>
+                    <td className="px-6 py-4 text-muted-foreground">{showDate(lease.start)}</td>
+                    <td className="px-6 py-4 text-muted-foreground">{showDate(lease.end)}</td>
                     <td className="px-6 py-4 font-medium">{lease.rent}</td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${

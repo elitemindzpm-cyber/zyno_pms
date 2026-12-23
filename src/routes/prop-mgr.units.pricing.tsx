@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute } from '@tanstack/react-router';
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/db';
@@ -130,7 +131,7 @@ function PricingEngine() {
                       <h4 className="font-semibold text-foreground">{rule.rule_name}</h4>
                       <p className="text-sm text-muted-foreground">{rule.units?.unit_name || rule.units?.unit_ref}</p>
                       <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-                        <span className="flex items-center"><Calendar className="mr-1 h-3 w-3"/> {rule.start_date} to {rule.end_date}</span>
+                        <span className="flex items-center"><Calendar className="mr-1 h-3 w-3"/> {showDate(rule.start_date)} to {showDate(rule.end_date)}</span>
                         <span className="flex items-center"><DollarSign className="mr-1 h-3 w-3"/> {rule.modifier_type === 'PERCENTAGE' ? `${rule.price_modifier}%` : `QR ${rule.price_modifier}`}</span>
                         <span>Min Stay: {rule.min_stay_days} days</span>
                       </div>

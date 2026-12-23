@@ -399,6 +399,7 @@ export interface JournalLedgerEntry {
   unit_ref?: string;
   tenant_name?: string;
   lines?: JournalLedgerLine[];
+  source_type?: string;
 }
 
 export interface GrnCostMapping {
@@ -438,7 +439,12 @@ export interface PayableInvoice {
   account_code: string;
   stream?: string;
   amount: number;
-  status: "Unpaid" | "Paid" | "Partially Paid";
+  status: "Unpaid" | "Paid" | "Partially Paid" | "Partial";
+  /** Paid so far (0 when unpaid). */
+  paid_amount?: number;
+  /** Document number of the posted invoice voucher, and of the latest payment. */
+  voucher_number?: string;
+  payment_voucher_number?: string;
   property?: string;
   lines?: PayableInvoiceLine[];
 }
@@ -585,7 +591,7 @@ export interface FinanceStoreContextType {
   addGrnMapping: (mapping: Omit<GrnCostMapping, "id">) => void;
 
   payableInvoices: PayableInvoice[];
-  addPayableInvoice: (inv: Omit<PayableInvoice, "id" | "status">) => void;
+  addPayableInvoice: (inv: Omit<PayableInvoice, "id" | "status">) => Promise<string | null>;
   markPayableInvoicePaid: (invoiceNo: string) => void;
 
   vouchers: FinanceVoucher[];
@@ -2328,15 +2334,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function addPayableInvoice(inv: Omit<PayableInvoice, "id" | "status">) {
+  /** Saves a payable invoice. Resolves to its voucher number, or null when it was not saved (the reason is shown). */
+  async function addPayableInvoice(inv: Omit<PayableInvoice, "id" | "status">): Promise<string | null> {
     const periodCheck = isPostingPeriodClosed(inv.voucher_date || inv.date);
     if (periodCheck.closed) {
       toast.error(`Posting rejected: Accounting period ${periodCheck.periodName} is CLOSED.`);
-      return;
+      return null;
     }
-    void invoiceAction("/api/accounting/ap-invoices", inv).then((r) => {
-      if (r) toast.success(`AP Invoice ${inv.invoice_no} saved as Draft. Post it from the register to lock it.`);
-    });
+    const r: any = await invoiceAction("/api/accounting/ap-invoices", inv);
+    if (!r) return null;
+    const voucherNo = String(r?.data?.voucher_number || inv.invoice_no);
+    toast.success(`Voucher ${voucherNo} created for supplier invoice ${inv.invoice_no}. It is a Draft: post it from the register to lock it.`, { duration: 10000 });
+    return voucherNo;
   }
 
   function markPayableInvoicePaid(invoiceNo: string) {

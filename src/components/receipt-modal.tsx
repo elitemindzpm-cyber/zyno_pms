@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useRef } from 'react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -335,7 +336,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
                   : (ackSub?.documentTitle || 'OFFICIAL PAYMENT RECEIPT')}
               </Badge>
               <p className="text-xs font-mono mt-1 text-muted-foreground">No: <strong className="text-foreground">{currentData.receiptNo}</strong></p>
-              <p className="text-xs text-muted-foreground">Date: {currentData.date}</p>
+              <p className="text-xs text-muted-foreground">Date: {showDate(currentData.date)}</p>
             </div>
           </div>
 
@@ -359,7 +360,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
               <p className="font-semibold text-foreground">{currentData.propertyName}</p>
               <p className="text-muted-foreground">Unit / Flat: <strong className="text-primary font-mono">{currentData.unitRef}</strong></p>
               {currentData.leaseStartDate && currentData.leaseEndDate && currentData.leaseStartDate !== currentData.leaseEndDate && (
-                <p className="text-muted-foreground">Lease Period: <span className="font-medium text-foreground">{currentData.leaseStartDate}</span> to <span className="font-medium text-foreground">{currentData.leaseEndDate}</span></p>
+                <p className="text-muted-foreground">Lease Period: <span className="font-medium text-foreground">{showDate(currentData.leaseStartDate)}</span> to <span className="font-medium text-foreground">{showDate(currentData.leaseEndDate)}</span></p>
               )}
               {Number(currentData.monthlyRent) > 0 && (
                 <p className="text-muted-foreground">Monthly Rent: <strong className="text-foreground">QR {currentData.monthlyRent?.toLocaleString()}</strong></p>
@@ -443,7 +444,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
                           <td className="py-1.5 px-3 font-mono text-muted-foreground">{idx + 1}</td>
                           <td className="py-1.5 px-3 font-mono font-bold text-primary">{pdc.chequeNo}</td>
                           <td className="py-1.5 px-3">{pdc.bank}</td>
-                          <td className="py-1.5 px-3 font-mono">{pdc.date}</td>
+                          <td className="py-1.5 px-3 font-mono">{showDate(pdc.date)}</td>
                           <td className="py-1.5 px-3 font-mono text-muted-foreground">{displayPeriod}</td>
                           <td className="py-1.5 px-3 text-right font-mono font-semibold">QR {pdc.amount.toLocaleString()}</td>
                         </tr>

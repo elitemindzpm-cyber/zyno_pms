@@ -1,6 +1,7 @@
 // server/services/property.ts
 // Units, customers, reservations, the reservation-expiry job, and market-rent pricing.
 // Shared by the dedicated routes and by the generic DB API that the UI uses.
+import { assertModulePeriodOpen } from '../lib/module-periods';
 import prisma from '../lib/prisma';
 import { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
@@ -114,6 +115,7 @@ export async function createCustomer(body: Record<string, any>) {
 // ── Reservations ────────────────────────────────────────────────────────────────
 /** Reserves a unit under a row lock, refusing it if it is already reserved, leased, or held. */
 export async function createReservation(body: Record<string, any>) {
+  await assertModulePeriodOpen('LEASING', body.expected_start_date);
   return txn(async (tx) => {
     if (body.unit_id) {
       const units = await tx.$queryRaw<{ id: string; status: string | null }[]>`

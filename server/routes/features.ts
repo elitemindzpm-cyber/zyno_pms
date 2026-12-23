@@ -1,6 +1,8 @@
 // server/routes/features.ts
 // Endpoints for the finance, asset, procurement, HR and pricing features. Each one is a thin wrapper
 // around a service in server/services/, so the same rules run from the UI and from the API.
+import { assertModulePeriodOpen } from '../lib/module-periods';
+import prisma from '../lib/prisma';
 import { Router, Request, Response } from 'express';
 import { sendDbError, forbidden } from '../lib/errors';
 import { expireReservations, computeMarketRent } from '../services/property';
@@ -76,6 +78,8 @@ router.post('/api/procurement/payable-invoices/:id/approve', async (req: Request
 router.post('/api/hrms/payroll-cycles/:id/run', async (req: Request, res: Response) => {
   try {
     const employeeIds = Array.isArray(req.body?.employee_ids) ? req.body.employee_ids.map(String) : undefined;
+    const cycle = await prisma.hrms_payroll_cycles.findFirst({ where: { id: req.params.id as string }, select: { end_date: true } });
+    await assertModulePeriodOpen('HR', cycle?.end_date);
     res.json(await runPayrollCycle(req.params.id as string, { employeeIds }));
   } catch (e: any) { sendDbError(res, e, 'hrms.payroll'); }
 });

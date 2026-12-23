@@ -1,4 +1,5 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
+import { showDate } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import { Plus, Filter, CheckCircle2, Clock, AlertTriangle, Phone, Wrench, Search, ChevronDown, ChevronUp } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -154,7 +155,7 @@ function TicketsPage() {
                     </span>
                   </div>
                   <p className="font-semibold truncate">{t.subject}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{t.category} &middot; {t.complaintArea} &middot; {t.createdAt}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{t.category} &middot; {t.complaintArea} &middot; {showDate(t.createdAt)}</p>
                 </div>
                 {t.assignee && (
                   <div className="hidden sm:block text-right text-xs text-muted-foreground shrink-0">
@@ -237,7 +238,7 @@ function TicketsPage() {
                             <div className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-primary" />
                             <div className="ml-4">
                               <p className="text-sm font-medium">{ev.event}</p>
-                              <p className="text-xs text-muted-foreground">{ev.date}{ev.by ? ` · ${ev.by}` : ""}</p>
+                              <p className="text-xs text-muted-foreground">{showDate(ev.date)}{ev.by ? ` · ${ev.by}` : ""}</p>
                             </div>
                           </div>
                         ))}

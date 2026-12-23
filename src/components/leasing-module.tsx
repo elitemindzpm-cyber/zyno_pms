@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
 import { HrmsMastersApi } from "@/lib/hrmsMastersService";
@@ -15051,7 +15052,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     placeholder="Choose an active customer / lease..."
                     emptyText="No active leases available"
                     options={activeLeases.map(l => ({
-                      label: `${l.tenantName} — ${l.unit} (${l.property}) [${l.startDate} to ${l.endDate}]`,
+                      label: `${l.tenantName} — ${l.unit} (${l.property}) [${showDate(l.startDate)} to ${showDate(l.endDate)}]`,
                       value: l.id
                     }))}
                   />
@@ -15117,7 +15118,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold mb-0.5">Lease Tenure</span>
-                        <span className="font-mono text-foreground font-medium">{checkoutWorkflowLease.startDate} to {checkoutWorkflowLease.endDate}</span>
+                        <span className="font-mono text-foreground font-medium">{showDate(checkoutWorkflowLease.startDate)} to {showDate(checkoutWorkflowLease.endDate)}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold mb-0.5">Monthly Rent</span>
@@ -17488,7 +17489,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       return [
                         `${lease?.property || "Property"} / ${lease?.unit || "Unit"}`,
                         lease?.tenantName || "Tenant",
-                        `${lease?.startDate || "-"} to ${lease?.endDate || "-"}`,
+                        `${showDate(lease?.startDate) || "-"} to ${showDate(lease?.endDate) || "-"}`,
                         formatMoney(lease?.securityDeposit),
                         <StatusBadge key="status" value={lease?.status} />,
                         `Agreement: ${String(lease?.signedDocument || "-").split(/[?#]/)[0].split("/").pop() || "-"}; shared: ${lease?.sharedWithTenant ? "Yes" : "No"}`,
@@ -18012,7 +18013,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-100 dark:bg-blue-950/40 rounded-full px-2 py-0.5 w-fit">
                               ✉️ Notified
                             </span>
-                            <span className="text-[10px] text-muted-foreground">{lease?.startDate || "-"}</span>
+                            <span className="text-[10px] text-muted-foreground">{showDate(lease?.startDate || "-")}</span>
                           </div>
                         ),
                         handover ? (

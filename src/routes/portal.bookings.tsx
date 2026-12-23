@@ -1,4 +1,5 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
+import { showDate } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CalendarCheck2, Clock, Users, CheckCircle2, XCircle, Plus } from "lucide-react";
@@ -150,7 +151,7 @@ function BookingsPage() {
                     <div className="text-2xl">{facilityIcon[facilities.find(f => f.id === b.facilityId)?.type || ""] || "🏢"}</div>
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-sm">{b.facilityName}</p>
-                      <p className="text-xs text-muted-foreground">{b.date} &middot; {b.time}</p>
+                      <p className="text-xs text-muted-foreground">{showDate(b.date)} &middot; {b.time}</p>
                       <p className="text-xs font-mono text-muted-foreground mt-0.5">{b.reference}</p>
                     </div>
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${

@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { updateUnitForLease } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
 import { createFileRoute } from "@tanstack/react-router";
@@ -3960,7 +3961,7 @@ function LeasingPage() {
                 columns={["Lease", "Lease Period", "Rent / Frequency", "PDCs", "Grace / Penalty", "Responsibilities", "Facilities / Clauses", "Renewal Notice", "Actions"]}
                 rows={leases.map((lease) => [
                   `${lease.tenantName} / ${lease.unit}`,
-                  `${lease.startDate} to ${lease.endDate}`,
+                  `${showDate(lease.startDate)} to ${showDate(lease.endDate)}`,
                   `${formatMoney(lease.monthlyRent)} / ${lease.paymentFrequency.replace("_", " ")}`,
                   `${lease.pdcCount} cheques`,
                   `${lease.gracePeriodDays} days / ${lease.penalties}`,
@@ -4010,7 +4011,7 @@ function LeasingPage() {
                   return [
                     `${lease.property} / ${lease.unit}`,
                     lease.tenantName,
-                    `${lease.startDate} to ${lease.endDate}`,
+                    `${showDate(lease.startDate)} to ${showDate(lease.endDate)}`,
                     formatMoney(lease.securityDeposit),
                     <StatusBadge key="status" value={lease.status} />,
                     `Tenant: ${lease.tenantSignedAt || "-"}; file: ${lease.signedDocument || "-"}; received by: ${lease.receivedBy || "-"}; landlord package: ${lease.landlordPackageSubmittedAt || "-"}; shared: ${lease.sharedWithTenant ? "Yes" : "No"}`,

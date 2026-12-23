@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useState, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1140,7 +1141,7 @@ export function PropertyWiseProfitAndLossSubModule() {
               P&amp;L REPORT
             </span>
             <p className="text-xs text-muted-foreground mt-1">Period: {selectedPeriod === "all" ? "Consolidated" : selectedPeriod}</p>
-            <p className="text-xs text-muted-foreground">Date: {new Date().toISOString().split("T")[0]}</p>
+            <p className="text-xs text-muted-foreground">Date: {showDate(new Date())}</p>
           </div>
         </div>
 

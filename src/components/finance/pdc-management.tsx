@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { findUnitByName } from "@/lib/unit-lookup";
 import { kvStore } from "@/lib/kv-store";
 import { request as apiRequest } from "@/lib/api-client";
@@ -3055,7 +3056,7 @@ export function PdcManagement() {
                       </div>
                       <div className="text-right">
                         <div className="text-[11px] text-muted-foreground">Date</div>
-                        <div className="font-mono font-bold">{current.date}</div>
+                        <div className="font-mono font-bold">{showDate(current.date)}</div>
                       </div>
                     </div>
 
@@ -4570,7 +4571,7 @@ export function PdcManagement() {
                                 Instalment #{idx + 1}
                               </span>
                               <span className="text-[10px] font-mono text-muted-foreground">
-                                {r.date}
+                                {showDate(r.date)}
                               </span>
                             </div>
                             <div className="text-sm font-mono font-bold text-foreground">
@@ -4595,7 +4596,7 @@ export function PdcManagement() {
                           Receipt #{activeReceipt.receiptNo}
                         </div>
                         <div className="text-[11px] text-muted-foreground">
-                          Issued on {activeReceipt.date} • Cashier: {activeReceipt.cashierName || "Finance Department"}
+                          Issued on {showDate(activeReceipt.date)} • Cashier: {activeReceipt.cashierName || "Finance Department"}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">

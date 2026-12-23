@@ -47,6 +47,8 @@ export interface DocumentBranding {
   addressAr?: string;
   /** Landlord P.O. Box, printed on the lease contract when set. */
   poBox?: string;
+  /** Bank account customers pay into, printed on receivable invoices when the IBAN is set. */
+  remittance?: { bankName?: string; accountName?: string; iban?: string; swift?: string };
   /** Overrides for the lease contract's standard wording (see lease-wording.ts). Keys left out use the default. */
   leaseWording?: Record<string, string>;
   phone: string;
@@ -283,6 +285,18 @@ export function getDocumentBranding(): DocumentBranding {
   } catch {
     return defaultBranding();
   }
+}
+
+/**
+ * Company details that may go on a customer's invoice. The app ships with sample contact details; those are left out
+ * (blank) until the organisation enters its own in Branding, so an invoice never carries an address that is not theirs.
+ */
+export function confirmedCompanyDetails(b: DocumentBranding) {
+  const own = (k: "address" | "crNumber" | "taxNumber" | "phone" | "email") => {
+    const v = String(b[k] || "").trim();
+    return v && v !== DEFAULT_BRANDING[k] ? v : "";
+  };
+  return { address: own("address"), crNumber: own("crNumber"), taxNumber: own("taxNumber"), phone: own("phone"), email: own("email"), poBox: String(b.poBox || "").trim() };
 }
 
 export function saveDocumentBranding(branding: Partial<DocumentBranding>): DocumentBranding {
