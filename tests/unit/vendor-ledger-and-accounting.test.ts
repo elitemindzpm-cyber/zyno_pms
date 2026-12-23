@@ -4,6 +4,7 @@ import {
   nextVendorLedgerCode,
   buildVendorAllocationPlan,
   paymentReferences,
+  fitNameList,
 } from '../../server/lib/vendor-ledger';
 
 test('nextVendorLedgerCode starts at 21000101 and increments sequentially', () => {
@@ -54,4 +55,13 @@ test('a supplier payment only ever takes a PV number', () => {
   assert.deepEqual(paymentReferences('TXN-923831', undefined), { referenceNo: null, bankReference: 'TXN-923831' });
   assert.deepEqual(paymentReferences(null, 'TXN-923831'), { referenceNo: null, bankReference: 'TXN-923831' });
   assert.deepEqual(paymentReferences('', ''), { referenceNo: null, bankReference: null });
+});
+
+test('an invoice over many properties fits the property column', () => {
+  const names = Array.from({ length: 15 }, (_, i) => `Al Ameen Residence ${i + 20}`);
+  const short = fitNameList(names.join(', '))!;
+  assert.ok(short.length <= 255);
+  assert.match(short, /^Al Ameen Residence 20, .* \+\d+ more$/);
+  assert.equal(fitNameList('A, B'), 'A, B');
+  assert.equal(fitNameList(''), null);
 });

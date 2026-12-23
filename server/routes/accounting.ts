@@ -15,6 +15,8 @@ import {
   ensureVendorLedgerTx,
   buildVendorAllocationPlan,
   paymentReferences,
+  fitNameList,
+  ensureFixedAssetLedgerTx,
 } from '../lib/vendor-ledger';
 import {
   createBankAccountWithCoa,
@@ -1815,7 +1817,9 @@ router.get('/petty-cash', async (req: Request, res: Response) => {
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view petty cash' });
     const rows = await prisma.$queryRaw<any[]>`
       SELECT l.id AS id, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS date, v.voucher_number AS voucher,
-             COALESCE(l.description, v.description) AS description, l.debit_amount AS debit, l.credit_amount AS credit
+             COALESCE(l.description, v.description) AS description, l.debit_amount AS debit, l.credit_amount AS credit,
+             (SELECT MAX(p.title) FROM fin_voucher_lines x JOIN properties p ON p.id = x.property_id WHERE x.voucher_id = v.id AND x.debit_amount > 0) AS property,
+             (SELECT MAX(c.name) FROM fin_voucher_lines x JOIN fin_cost_centers c ON c.id = x.cost_center_id WHERE x.voucher_id = v.id AND x.debit_amount > 0) AS cost_center
         FROM fin_voucher_lines l
         JOIN fin_vouchers v ON v.id = l.voucher_id
        WHERE LOWER(v.status) = 'posted' AND l.account_code = ${PETTY_CASH_CODE}
@@ -1826,7 +1830,7 @@ router.get('/petty-cash', async (req: Request, res: Response) => {
       balance += debit - credit;
       const text = String(r.description || '');
       const m = text.match(/^(.*?)\s*\|\s*Paid to:\s*(.*)$/i);
-      return { id: String(r.id), date: r.date, voucher: r.voucher, expense: m ? m[1] : text, paid_to: m ? m[2] : '', amount: credit > 0 ? credit : debit, kind: credit > 0 ? 'expense' : 'topup', balance };
+      return { id: String(r.id), date: r.date, voucher: r.voucher, expense: m ? m[1] : text, paid_to: m ? m[2] : '', amount: credit > 0 ? credit : debit, kind: credit > 0 ? 'expense' : 'topup', balance, property: r.property || null, cost_center: r.cost_center || null };
     });
     const spent = entries.filter((e) => e.kind === 'expense').reduce((a, e) => a + e.amount, 0);
     const funded = entries.filter((e) => e.kind === 'topup').reduce((a, e) => a + e.amount, 0);
@@ -2136,7 +2140,7 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
       }, tx);
       await tx.$executeRaw`INSERT INTO fin_ap_invoices
         (id, invoice_no, vendor, property, invoice_date, voucher_date, due_date, account, account_code, stream, amount, status, lines_json, voucher_number)
-        VALUES (${randomUUID()}, ${invoiceNo}, ${b.vendor || null}, ${b.property || null}, ${ymd(b.date) || date}, ${ymd(b.voucher_date)}, ${ymd(b.due_date)},
+        VALUES (${randomUUID()}, ${invoiceNo}, ${b.vendor || null}, ${fitNameList(b.property)}, ${ymd(b.date) || date}, ${ymd(b.voucher_date)}, ${ymd(b.due_date)},
                 ${b.account || null}, ${String(b.account_code || debitLines[0].account_code)}, ${b.stream || null}, ${total}, 'Unpaid',
                 ${Array.isArray(b.lines) && b.lines.length ? JSON.stringify(b.lines) : null}, ${posted?.[0]?.voucher_number ?? invoiceNo})`;
       // A new payable invoice starts as a DRAFT: it is in the ledger, and stays editable until it is posted (locked).
@@ -2925,6 +2929,44 @@ router.post('/grn-post', async (req: Request, res: Response) => {
 
     res.status(201).json({ data: result });
   } catch (e: any) { fail(res, 'grn:post', e, 'Failed to post GRN accounting entry'); }
+});
+
+// The fixed asset account of an asset category (created the first time the category is used).
+router.post('/asset-account', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'post asset entries')) return;
+    res.json({ data: await txn((tx) => ensureFixedAssetLedgerTx(tx, req.body?.category)) });
+  } catch (e: any) { fail(res, 'asset-account', e, 'Failed to find the asset account'); }
+});
+
+// Booking an asset: Dr the category's fixed asset account, Cr the supplier's own ledger.
+router.post('/asset-booking', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'post asset entries')) return;
+    const b = req.body || {};
+    const assetId = String(b.asset_id || '').trim();
+    const amount = money2(b.amount);
+    const date = ymd(b.date);
+    if (!assetId || !date || amount <= 0) return res.status(400).json({ error: 'The asset, its date and an amount above zero are required' });
+    const result = await txn(async (tx) => {
+      const asset = await ensureFixedAssetLedgerTx(tx, b.category);
+      const supplier = String(b.vendor_name || '').trim();
+      const credit = supplier ? await ensureVendorLedgerTx(tx, { vendorName: supplier }) : { code: AP_CONTROL_CODE };
+      const text = `Asset purchase: ${String(b.asset_name || '').trim()} (Tag: ${String(b.asset_code || '').trim()})`;
+      const posted = await postManualVoucher({
+        voucher_date: date, voucher_type: 'Journal', source_type: 'ASSET_PURCHASE', source_id: assetId,
+        idempotency_key: `ASSET_PURCHASE|${assetId}`, description: text,
+        property_id: b.property_id ? String(b.property_id) : null,
+        lines: [
+          { account_code: asset.code, debit: amount, credit: 0, description: text },
+          { account_code: credit.code, debit: 0, credit: amount, description: text },
+        ],
+        created_by: (req as any).user?.id ?? null,
+      }, tx);
+      return { voucher_number: posted?.[0]?.voucher_number ?? null, account_code: asset.code, account_name: asset.name };
+    });
+    res.status(201).json({ data: result });
+  } catch (e: any) { fail(res, 'asset-booking', e, 'Failed to post the asset to the ledger'); }
 });
 
 // List outstanding AP invoices / GRNs + current payable balance for a supplier.

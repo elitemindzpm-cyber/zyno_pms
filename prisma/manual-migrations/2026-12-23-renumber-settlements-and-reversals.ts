@@ -38,6 +38,7 @@ async function main() {
       await tx.$executeRaw`UPDATE fin_accounting_events SET reference_number = ${next} WHERE id = ${v.accounting_event_id} AND reference_number = ${old}`;
       const receipts = await tx.$executeRaw`UPDATE fin_payment_receipts
         SET voucher_number = ${next}, receipt_number = REPLACE(receipt_number, ${old}, ${next}) WHERE voucher_number = ${old}`;
+      await tx.$executeRaw`UPDATE fin_transaction_receipts SET reference_no = ${next} WHERE voucher_id = ${v.id} AND reference_no = ${old}`;
       const invoices = await tx.$executeRaw`UPDATE fin_ap_invoices SET payment_voucher_number = ${next} WHERE payment_voucher_number = ${old}`;
       await tx.security_audit_logs.create({
         data: {

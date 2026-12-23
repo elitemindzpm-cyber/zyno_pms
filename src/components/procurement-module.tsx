@@ -1,4 +1,5 @@
 import { showDate } from "@/lib/date-utils";
+import { procLineType } from "@/lib/procurement/line-type";
 import { kvStore } from "@/lib/kv-store";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -1217,6 +1218,54 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     }];
   }
 
+  // The items of an order. Orders saved before their lines were stored take them from the requisition they came from.
+  function poLinesFor(po?: PurchaseOrder | null): PurchaseOrderLine[] {
+    if (!po) return [];
+    const saved = poLines.filter(l => l.purchase_order_id === po.id);
+    if (saved.length > 0) return saved;
+    const pr = prs.find(p => p.doc_number && (po.remarks || "").includes(p.doc_number));
+    if (!pr) return [];
+    return parsePrLines(pr).map((l, i) => ({
+      id: "",
+      purchase_order_id: po.id,
+      line_no: i + 1,
+      item_name: l.itemName || l.description,
+      description: l.description,
+      item_code: l.itemCode || null,
+      quantity: Number(l.quantity) || 0,
+      unit_rate: Number(l.unitRate) || 0,
+      line_total: (Number(l.quantity) || 0) * (Number(l.unitRate) || 0),
+      received_quantity: 0,
+      accepted_quantity: 0,
+      rejected_quantity: 0,
+      uom: l.uom || "Nos",
+      property_id: l.propertyId || null,
+      unit_id: l.unitId || null,
+    }));
+  }
+
+  // The items of a GRN. A GRN saved before its lines were stored shows the items of its order.
+  function grnLinesFor(grn: GoodsReceipt): GoodsReceiptLine[] {
+    const saved = grnLines.filter(gl => gl.goods_receipt_id === grn.id);
+    if (saved.length > 0) return saved;
+    return poLinesFor(pos.find(p => p.id === grn.purchase_order_id)).map((l, i) => ({
+      id: `${grn.id}-${i}`,
+      goods_receipt_id: grn.id,
+      purchase_order_line_id: l.id || null,
+      line_no: l.line_no,
+      item_code: l.item_code,
+      item_name: l.item_name,
+      description: l.description || l.item_name,
+      ordered_quantity: l.quantity,
+      received_quantity: l.quantity,
+      accepted_quantity: l.quantity,
+      rejected_quantity: 0,
+      unit_rate: l.unit_rate,
+      accepted_amount: l.line_total,
+      uom: l.uom,
+    }));
+  }
+
   // ── Operations Actions ──────────────────────────────────────────────────────
   async function handleCreatePR() {
     setSaving(true);
@@ -1347,7 +1396,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         received_quantity: 0,
         accepted_quantity: 0,
         rejected_quantity: 0,
-        item_type: l.itemType,
+        item_type: procLineType(l.itemType, l.budgetType),
         uom: l.uom || "Nos",
         property_id: l.propertyId || null,
         unit_id: l.unitId || null,
@@ -1355,7 +1404,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       }));
 
       const { error: lineErr } = await db.from("proc_purchase_order_lines").insert(linesToInsert);
-      if (lineErr) console.warn("Error inserting PO lines:", lineErr);
+      if (lineErr) {
+        // An order without its items is useless (the GRN would have no item names): undo it and say why.
+        await db.from("proc_purchase_orders").delete().eq("id", poData.id);
+        throw new Error(`The order was not saved, its items could not be stored: ${lineErr.message || "unknown error"}`);
+      }
 
       // Update PR status to COMPLETED and update remarks with PO details
       if (poForm.sourcePrId) {
@@ -1407,7 +1460,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   function openReceiveModal(po: PurchaseOrder) {
     setSelectedPOForReceive(po);
-    const lines = poLines.filter(l => l.purchase_order_id === po.id);
+    const lines = poLinesFor(po);
     const receiveLines: ReceiveLineItem[] = lines.length > 0
       ? lines.map(l => {
           const remaining = Math.max(0, Number(l.quantity || 0) - Number(l.received_quantity || 0));
@@ -1483,9 +1536,34 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         const rate = Number(rl.unitRate) || 0;
         const lineAccVal = accQty * rate;
 
-        await db.from("proc_grn_lines").insert({
+        // Every GRN line hangs on an order line. An older order without stored lines gets the line now.
+        let poLineId = rl.poLineId;
+        let lineError: any = null;
+        if (!poLineId) {
+          const { data: newLine, error } = await db.from("proc_purchase_order_lines").insert({
+            purchase_order_id: po.id,
+            line_no: idx + 1,
+            item_type: procLineType(catalog.find(c => c.item_code === rl.itemCode)?.item_type),
+            item_code: rl.itemCode || null,
+            item_name: rl.itemName,
+            description: rl.description || rl.itemName,
+            quantity: rl.orderedQty,
+            unit_rate: rate,
+            line_total: (Number(rl.orderedQty) || 0) * rate,
+            received_quantity: accQty + rejQty,
+            accepted_quantity: accQty,
+            rejected_quantity: rejQty,
+            uom: rl.uom,
+            property_id: rl.propertyId || null,
+            unit_id: rl.unitId || null,
+          }).select().single();
+          poLineId = newLine?.id || "";
+          lineError = error;
+        }
+
+        if (!lineError) ({ error: lineError } = await db.from("proc_grn_lines").insert({
           goods_receipt_id: grnData.id,
-          purchase_order_line_id: rl.poLineId || null,
+          purchase_order_line_id: poLineId,
           line_no: idx + 1,
           item_code: rl.itemCode || null,
           item_name: rl.itemName,
@@ -1497,7 +1575,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           unit_rate: rate,
           accepted_amount: lineAccVal,
           uom: rl.uom,
-        });
+          property_id: rl.propertyId || null,
+          unit_id: rl.unitId || null,
+        }));
+        if (lineError) {
+          // Nothing has been posted yet: remove the receipt so it can be entered again once the cause is fixed.
+          await db.from("proc_goods_receipts").delete().eq("id", grnData.id);
+          throw new Error(`The GRN was not saved, item "${rl.itemName}" could not be stored: ${lineError.message || "unknown error"}`);
+        }
 
         if (rl.poLineId) {
           const originalPoLine = poLines.find(p => p.id === rl.poLineId);
@@ -1654,8 +1739,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   function printGrn(grn: GoodsReceipt) {
     const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-    const lines = grnLines.filter((gl) => gl.goods_receipt_id === grn.id);
-    const rows = lines.map((gl) => `<tr><td>${esc(gl.description || gl.item_name)}</td><td class="n">${esc(gl.ordered_quantity)}</td><td class="n">${esc(gl.received_quantity)}</td><td class="n">${esc(gl.accepted_quantity)}</td><td class="n">${Number(gl.unit_rate || 0).toLocaleString()}</td><td class="n">${(Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)).toLocaleString()}</td></tr>`).join("");
+    const lines = grnLinesFor(grn);
+    const rows = lines.map((gl) => `<tr><td>${esc(gl.item_name || gl.description)}</td><td class="n">${esc(gl.ordered_quantity)}</td><td class="n">${esc(gl.received_quantity)}</td><td class="n">${esc(gl.accepted_quantity)}</td><td class="n">${Number(gl.unit_rate || 0).toLocaleString()}</td><td class="n">${(Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)).toLocaleString()}</td></tr>`).join("");
     const w = window.open("", "_blank", "width=900,height=700");
     if (!w) { toast.error("Allow pop-ups to print the GRN"); return; }
     w.document.write(`<!doctype html><html><head><title>${esc(grn.grn_number)}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h1{font-size:18px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.n{text-align:right}.sig{display:flex;justify-content:space-between;margin-top:48px}</style></head><body><h1>Goods Receipt Note ${esc(grn.grn_number)}</h1><div>Date: ${esc(grn.grn_date)} &nbsp; Vendor: ${esc(getVendorName(grn.vendor_id))} &nbsp; Warehouse: ${esc(grn.warehouse_name)} &nbsp; Status: ${esc(grn.status)}</div><table><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Accepted</th><th>Rate (QAR)</th><th>Value (QAR)</th></tr></thead><tbody>${rows}</tbody></table><p><b>Total accepted value: QAR ${Number(grn.total_amount || 0).toLocaleString()}</b></p><div class="sig"><span>Received by: ________________</span><span>Approved by: ________________</span></div></body></html>`);
@@ -2315,7 +2400,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       const po = pos.find(p => p.id === g.purchase_order_id);
                       const linkedInv = apInvoices.find(i => i.grn_number === g.grn_number);
                       const isPaid = linkedInv?.status === "PAID";
-                      const lines = grnLines.filter(gl => gl.goods_receipt_id === g.id);
+                      const lines = grnLinesFor(g);
                       const fallbackPoLines = po ? poLines.filter(pl => pl.purchase_order_id === po.id) : [];
 
                       return (
@@ -6149,7 +6234,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </thead>
                       <tbody className="divide-y">
                         {(() => {
-                          const lines = grnLines.filter(gl => gl.goods_receipt_id === viewGrn.id);
+                          const lines = grnLinesFor(viewGrn);
                           const po = pos.find(p => p.id === viewGrn.purchase_order_id);
                           if (lines.length > 0) {
                             return lines.map(gl => {
@@ -6160,7 +6245,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               return (
                                 <tr key={gl.id} className="hover:bg-muted/20">
                                   <td className="p-3">
-                                    <p className="font-semibold text-foreground">{gl.description || gl.item_name}</p>
+                                    <p className="font-semibold text-foreground">{gl.item_name || gl.description}</p>
                                     {gl.item_code && <span className="font-mono text-[10px] text-muted-foreground">{gl.item_code}</span>}
                                   </td>
                                   <td className="p-3">

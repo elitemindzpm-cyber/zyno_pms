@@ -41,7 +41,8 @@ import { DynamicMastersService } from "@/lib/dynamic-masters-service";
 import { hrmsService } from "@/lib/hrmsService";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toast } from "sonner";
-import Barcode from 'react-barcode';
+import { AssetBarcodeDialog, nextAssetTag, type BarcodeLabel } from "@/components/asset-barcode-dialog";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { QRCodeSVG } from 'qrcode.react';
 import { getDbState, setDbState } from "@/lib/database-state";
 
@@ -262,7 +263,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
   const [saving, setSaving] = useState(false);
   const [activeRegistryFilter, setActiveRegistryFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [printBarcode, setPrintBarcode] = useState<string | null>(null);
+  const [barcodeLabels, setBarcodeLabels] = useState<BarcodeLabel[]>([]);
+  const labelOf = (a: any): BarcodeLabel => ({ code: String(a.asset_code || ""), name: a.asset_name || "", location: [a.assigned_property_code || a.properties?.title, a.assigned_unit_code].filter(Boolean).join(" · ") });
 
   // ── Pagination States for each module ──
   const [registryPage, setRegistryPage] = useState(1);
@@ -588,7 +590,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     remarks: "",
 
     account_rows: [
-      { id: "1", account_code: "12300001", account_name: "12300001 - Fixed Asset (Capital Cost / Asset A/C)", debit: "", credit: "" },
+      { id: "1", account_code: "", account_name: "Fixed Asset (Capital Cost / Asset A/C)", debit: "", credit: "" },
       { id: "2", account_code: "21000", account_name: "21000 - Trade Payables (Vendors / Supplier A/C)", debit: "", credit: "" }
     ],
 
@@ -1663,7 +1665,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     }
     const acqAmount = Number(form.acquisition_amount) || 0;
     const usefulLifeMonths = (Number(form.useful_life_years) || 5) * 12;
-    const tagCode = form.asset_tag_id.trim() || `AST-${Date.now().toString().slice(-4)}`;
+    const tagCode = form.asset_tag_id.trim() || nextAssetTag(assets.map(a => a.asset_code));
+    // Two assets with one tag would share a barcode.
+    if (assets.some(a => String(a.asset_code || "").toLowerCase() === tagCode.toLowerCase())) {
+      toast.error(`Asset tag ${tagCode} is already used. Enter another one or leave it blank.`);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1721,17 +1728,26 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
 
       // 2. Post Journal Entry for Fixed Asset Capitalization if amount > 0
       if (acqAmount > 0) {
-        addJournalEntry({
-          je_no: `JE-AST-CAP-${Date.now().toString().slice(-6)}`,
-          posting_date: form.commission_date,
-          reference: tagCode,
-          narration: `Asset Capitalization & Acquisition: ${form.item_name} (Tag: ${tagCode})`,
-          dr_account: "Fixed Asset (Capital Cost / Asset A/C)",
-          dr_code: "12300001",
-          cr_account: "Trade Payables (Vendors / Supplier A/C)",
-          cr_code: "21000",
-          amount: acqAmount,
-        });
+        try {
+          await apiRequest("/api/accounting/asset-booking", {
+            method: "POST",
+            body: JSON.stringify({
+              asset_id: newAsset.id,
+              asset_code: tagCode,
+              asset_name: form.item_name.trim(),
+              category: form.category,
+              date: form.commission_date,
+              amount: acqAmount,
+              vendor_name: vendors.find(v => v.id === form.vendor_id)?.name || "",
+              property_id: form.assigned_property_id || null,
+            }),
+          });
+          window.dispatchEvent(new Event("finance_vouchers_updated"));
+        } catch (postErr: any) {
+          // Registered but not in the ledger: undo it, so saving again does not make a second asset.
+          await deleteAsset(newAsset.id).catch(() => {});
+          throw postErr;
+        }
       }
 
       // 3. Register Warranty & Documents if configured
@@ -1811,7 +1827,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         remarks: "",
 
         account_rows: [
-          { id: "1", account_code: "12300001", account_name: "12300001 - Fixed Asset (Capital Cost / Asset A/C)", debit: "", credit: "" },
+          { id: "1", account_code: "", account_name: "Fixed Asset (Capital Cost / Asset A/C)", debit: "", credit: "" },
           { id: "2", account_code: "21000", account_name: "21000 - Trade Payables (Vendors / Supplier A/C)", debit: "", credit: "" }
         ],
         has_warranty: true,
@@ -1928,6 +1944,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     }
   };
 
+  // The ledger account that holds this asset's cost (one per category, under Fixed Assets Cost).
+  async function assetAccountOf(asset: { category?: string | null }): Promise<{ code: string; name: string }> {
+    const res: any = await apiRequest("/api/accounting/asset-account", { method: "POST", body: JSON.stringify({ category: asset.category || "" }) });
+    return res.data;
+  }
+
   // ── Asset Revaluation Handler ──
   async function handleCreateRevaluation() {
     if (!revalForm.asset_id || !revalForm.new_value) {
@@ -1963,6 +1985,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       setRevaluations(prev => [rec, ...prev]);
       await updateAsset(asset.id, { purchase_cost: newVal }).catch(() => {});
 
+      const assetAccount = await assetAccountOf(asset);
       // Post Revaluation Journal Entry (Surplus or Impairment)
       if (diff > 0) {
         addJournalEntry({
@@ -1970,8 +1993,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           posting_date: revalForm.date,
           reference: rec.id,
           narration: `Asset Revaluation Surplus: ${asset.asset_name} (Tag: ${asset.asset_code})`,
-          dr_account: "Fixed Asset (Capital Cost / Asset A/C)",
-          dr_code: "12300001",
+          dr_account: assetAccount.name,
+          dr_code: assetAccount.code,
           cr_account: "Revaluation Reserve / Surplus A/C",
           cr_code: "31000001",
           amount: diff,
@@ -1984,8 +2007,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           narration: `Asset Impairment Loss: ${asset.asset_name} (Tag: ${asset.asset_code})`,
           dr_account: "Impairment Loss on Fixed Assets",
           dr_code: "54200001",
-          cr_account: "Fixed Asset (Capital Cost / Asset A/C)",
-          cr_code: "12300001",
+          cr_account: assetAccount.name,
+          cr_code: assetAccount.code,
           amount: Math.abs(diff),
         });
       }
@@ -2037,6 +2060,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       setSells(prev => [rec, ...prev]);
       await updateAsset(asset.id, { asset_status: "Sold / Discarded" }).catch(() => {});
 
+      const assetAccount = await assetAccountOf(asset);
       // 1. Post Receipt Voucher for Cash/Bank received
       addVoucher({
         voucher_no: `RV-SALE-${Date.now().toString().slice(-6)}`,
@@ -2059,8 +2083,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         narration: `Asset Sale Derecognition: ${asset.asset_name} (Buyer: ${rec.buyer}, Tag: ${asset.asset_code})`,
         dr_account: "Sundry Asset Disposal Clearing",
         dr_code: "12399999",
-        cr_account: "Fixed Asset (Capital Cost / Asset A/C)",
-        cr_code: "12300001",
+        cr_account: assetAccount.name,
+        cr_code: assetAccount.code,
         amount: bookVal,
       });
 
@@ -2135,6 +2159,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       setWriteoffs(prev => [rec, ...prev]);
       await updateAsset(asset.id, { asset_status: "Written Off" }).catch(() => {});
 
+      const assetAccount = await assetAccountOf(asset);
       // Post Journal Entry to record loss on write-off and derecognize fixed asset
       if (bookVal > 0) {
         addJournalEntry({
@@ -2144,8 +2169,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           narration: `Asset Derecognition & Write-Off: ${asset.asset_name} (Reason: ${rec.writeoff_reason}, Tag: ${asset.asset_code})`,
           dr_account: "Loss on Asset Write-off & Scrapping",
           dr_code: "54200001",
-          cr_account: "Fixed Asset (Capital Cost / Asset A/C)",
-          cr_code: "12300001",
+          cr_account: assetAccount.name,
+          cr_code: assetAccount.code,
           amount: bookVal,
         });
       }
@@ -2362,6 +2387,11 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <TabsTrigger value="disposed" className="text-xs">Disposed / Written Off ({assetCounts.disposed})</TabsTrigger>
                 </TabsList>
 
+                <Button size="sm" variant="outline" className="h-9 text-xs gap-1.5 shrink-0" disabled={!filteredAssets.some(a => a.asset_code)}
+                  onClick={() => setBarcodeLabels(filteredAssets.filter(a => a.asset_code).map(labelOf))}>
+                  <Printer className="h-3.5 w-3.5" /> Print Barcodes
+                </Button>
+
                 <div className="relative w-full md:w-80">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -2410,11 +2440,11 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                                     <span>{asset.asset_code || "No Code"}</span>
                                     {asset.asset_code && (
                                       <button 
-                                        onClick={() => setPrintBarcode(asset.asset_code || "")}
+                                        onClick={() => setBarcodeLabels([labelOf(asset)])}
                                         className="hover:text-primary transition-colors"
                                         title="Print Tag Barcode"
                                       >
-                                        <Printer className="h-2.5 w-2.5" />
+                                        <span className="inline-flex items-center gap-1 underline"><Printer className="h-3 w-3" /> Barcode</span>
                                       </button>
                                     )}
                                   </div>
@@ -5401,11 +5431,11 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between p-2 rounded bg-card border text-xs">
-                      <span className="font-mono text-muted-foreground">Dr: 12300001 - Fixed Asset (Capital Cost / Asset A/C)</span>
+                      <span className="font-mono text-muted-foreground">Dr: Fixed Assets Cost - {form.category || "Other Fixed Assets"}</span>
                       <span className="font-mono font-bold text-emerald-600">QAR {Number(form.acquisition_amount || 0).toLocaleString()}</span>
                     </div>
                     <div className="flex items-center justify-between p-2 rounded bg-card border text-xs">
-                      <span className="font-mono text-muted-foreground">Cr: 21000 - Trade Payables (Vendors / Supplier A/C)</span>
+                      <span className="font-mono text-muted-foreground">Cr: {vendors.find(v => v.id === form.vendor_id)?.name || "Trade Payables (no vendor selected)"}</span>
                       <span className="font-mono font-bold text-emerald-600">QAR {Number(form.acquisition_amount || 0).toLocaleString()}</span>
                     </div>
                   </div>
@@ -6117,7 +6147,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <Button
                   size="sm"
                   disabled={saving}
-                  onClick={handleCreateAsset}
+                  onClick={() => void runSave(handleCreateAsset)}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white min-w-[120px]"
                 >
                   {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Complete &amp; Capitalize
@@ -6414,7 +6444,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
 
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setShowRevaluation(false)}>Cancel</Button>
-            <Button size="sm" disabled={saving} onClick={handleCreateRevaluation} className="bg-purple-600 hover:bg-purple-700 text-white min-w-[120px]">
+            <Button size="sm" disabled={saving} onClick={() => void runSave(handleCreateRevaluation)} className="bg-purple-600 hover:bg-purple-700 text-white min-w-[120px]">
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Post Revaluation
             </Button>
           </DialogFooter>
@@ -6521,7 +6551,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
 
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setShowSell(false)}>Cancel</Button>
-            <Button size="sm" disabled={saving} onClick={handleCreateSell} className="bg-emerald-600 hover:bg-emerald-700 text-white min-w-[120px]">
+            <Button size="sm" disabled={saving} onClick={() => void runSave(handleCreateSell)} className="bg-emerald-600 hover:bg-emerald-700 text-white min-w-[120px]">
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Record Sale &amp; Post GL
             </Button>
           </DialogFooter>
@@ -6621,7 +6651,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
 
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setShowWriteoff(false)}>Cancel</Button>
-            <Button size="sm" disabled={saving} onClick={handleCreateWriteoff} className="bg-red-600 hover:bg-red-700 text-white min-w-[120px]">
+            <Button size="sm" disabled={saving} onClick={() => void runSave(handleCreateWriteoff)} className="bg-red-600 hover:bg-red-700 text-white min-w-[120px]">
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Approve &amp; Write Off
             </Button>
           </DialogFooter>
@@ -6730,6 +6760,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AssetBarcodeDialog labels={barcodeLabels} onClose={() => setBarcodeLabels([])} />
     </div>
   );
 }

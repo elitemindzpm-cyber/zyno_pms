@@ -5499,6 +5499,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       pdcCount: num(v.pdcCount) || raw.pdcCount, rentPaymentGracePeriodDays: num(v.gracePeriodDays) || undefined, renewalNoticePeriodDays: num(v.noticePeriodDays) || undefined,
       startDate: v.startDate || raw.startDate, endDate: v.endDate || raw.endDate, leaseStartDate: v.startDate || raw.startDate, leaseEndDate: v.endDate || raw.endDate,
     };
+    // The deposit was corrected on this screen: what is still to collect follows the corrected amount.
+    if (raw.depositReceivedAmount > 0) overrides.depositBalanceDue = Math.max(0, overrides.securityDepositAmount - raw.depositReceivedAmount);
     for (const f of LEASE_WORDING_FIELDS) { overrides[f.key] = v[f.key]; overrides[f.keyAr] = v[f.keyAr]; }
     try {
       const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
