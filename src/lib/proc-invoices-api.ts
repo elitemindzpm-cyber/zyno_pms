@@ -131,54 +131,7 @@ export const ApInvoicesApi = {
       invoices = [...invoicesCache];
     }
 
-    // 2. Auto-synthesize missing AP invoices directly from proc_goods_receipts (GRNs) and persist to DB
-    try {
-      const [grnRes, poRes] = await Promise.all([
-        db.from("proc_goods_receipts").select("*").order("created_at", { ascending: false }),
-        db.from("proc_purchase_orders").select("*"),
-      ]);
-
-      const grns = grnRes.data || [];
-      const pos = poRes.data || [];
-      const poMap = new Map<string, any>(pos.map((p: any) => [p.id, p] as [string, any]));
-
-      const existingGrnNumbers = new Set(invoices.map((i) => i.grn_number).filter(Boolean));
-      const existingInvNumbers = new Set(invoices.map((i) => i.invoice_number).filter(Boolean));
-
-      for (const grn of grns) {
-        if (!grn.grn_number || existingGrnNumbers.has(grn.grn_number)) continue;
-        const po = poMap.get(grn.purchase_order_id);
-        const grnSuffix = grn.grn_number.replace(/^GRN-/, "");
-        const invNumber = `APINV-${grnSuffix}`;
-        if (existingInvNumbers.has(invNumber)) continue;
-
-        const payload = {
-          invoice_number: invNumber,
-          vendor_id: String(grn.vendor_id || po?.vendor_id || "1"),
-          po_number: po?.doc_number || "—",
-          grn_number: grn.grn_number,
-          invoice_date: grn.grn_date || new Date().toISOString().slice(0, 10),
-          due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-          amount: Number(grn.total_amount || 0),
-          tax_amount: 0,
-          total_amount: Number(grn.total_amount || 0),
-          status: "DRAFT",
-          remarks: `Auto-generated from GRN ${grn.grn_number} against PO ${po?.doc_number || "N/A"}`,
-        };
-
-        try {
-          const { data: inserted } = await db.from("proc_ap_invoices").insert(payload).select().single();
-          invoices.push(inserted || { ...payload, id: `inv-auto-${grn.id || grnSuffix}` } as ProcApInvoice);
-        } catch {
-          invoices.push({ ...payload, id: `inv-auto-${grn.id || grnSuffix}` } as ProcApInvoice);
-        }
-        existingGrnNumbers.add(grn.grn_number);
-        existingInvNumbers.add(invNumber);
-      }
-    } catch (e) {
-      console.error("Error auto-synthesizing AP Invoices from GRNs:", e);
-    }
-
+    // Goods are paid against their GRN in Payment Vouchers, so no invoice is generated from a receipt.
     invoicesCache = invoices;
     return invoices;
   },

@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { qty, outstandingQty, shippableQty, receiptError, lineItemType, requestLines, shipmentLines, storeRemark } from '../../server/lib/procurement-qty';
+
+test('full receipt leaves nothing outstanding; partial and rejected goods stay owed', () => {
+  assert.equal(outstandingQty(10, 10), 0);
+  assert.equal(outstandingQty(10, 4), 6);
+  assert.equal(outstandingQty('10.0000', '4.0000'), 6);
+  assert.equal(outstandingQty(5, 7), 0);
+});
+
+test('decimal quantities do not leave a remainder', () => {
+  assert.equal(qty(0.1 + 0.2), 0.3);
+  assert.equal(outstandingQty(0.3, 0.1 + 0.2), 0);
+});
+
+test('what can be shipped excludes accepted goods and goods on the way', () => {
+  assert.equal(shippableQty(10, 0, 0), 10);
+  assert.equal(shippableQty(10, 4, 3), 3);
+  assert.equal(shippableQty(10, 4, 6), 0);
+});
+
+test('a receipt cannot exceed the balance or be negative', () => {
+  assert.equal(receiptError('Lamp', 6, 6, 0), null);
+  assert.equal(receiptError('Lamp', 6, 2, 1), null);
+  assert.match(receiptError('Lamp', 6, 5, 2) || '', /more than the 6/);
+  assert.match(receiptError('Lamp', 6, -1, 0) || '', /negative/);
+});
+
+test('screen item types map to the values the database accepts', () => {
+  assert.equal(lineItemType('asset'), 'CAPEX');
+  assert.equal(lineItemType('maintenance_spare'), 'INVENTORY');
+  assert.equal(lineItemType('service', 'CAPEX'), 'OPEX');
+  assert.equal(lineItemType(undefined, 'CAPEX'), 'CAPEX');
+  assert.equal(lineItemType(undefined), 'OPEX');
+});
+
+test('request and shipment items are read from remarks, and bad text gives none', () => {
+  assert.equal(requestLines('note\n[LINES_JSON]: [{"itemName":"Lamp","quantity":2}]\nmore')[0].itemName, 'Lamp');
+  assert.deepEqual(requestLines('[LINES_JSON]: broken'), []);
+  assert.equal(shipmentLines('{"lines":[{"po_line_id":"a","quantity":1}]}').length, 1);
+  assert.deepEqual(shipmentLines('plain text'), []);
+});
+
+test('store names are cleaned before they are saved', () => {
+  assert.equal(storeRemark('  Main \n Store '), 'Store: Main Store');
+  assert.equal(storeRemark(''), null);
+});

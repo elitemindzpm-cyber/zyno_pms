@@ -6677,7 +6677,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       </div>
                     ) : openApItems.length === 0 ? (
                       <div className="text-[11px] text-muted-foreground italic py-2">
-                        No open AP invoices found. You can still post a lump-sum / on-account supplier payment below.
+                        No unpaid GRNs or invoices found. You can still post a lump-sum / on-account supplier payment below.
                       </div>
                     ) : (
                       <div className="border rounded bg-background overflow-x-auto max-h-56 overflow-y-auto">
@@ -6685,8 +6685,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                           <thead className="bg-muted/60 text-muted-foreground border-b">
                             <tr>
                               <th className="py-1.5 px-2 w-8 text-center">Pay</th>
-                              <th className="py-1.5 px-2 text-left">Invoice #</th>
-                              <th className="py-1.5 px-2 text-left">GRN #</th>
+                              <th className="py-1.5 px-2 text-left">GRN / Invoice #</th>
+                              <th className="py-1.5 px-2 text-left">PO #</th>
                               <th className="py-1.5 px-2 text-left">Date</th>
                               <th className="py-1.5 px-2 text-right">Total (QAR)</th>
                               <th className="py-1.5 px-2 text-right">Remaining</th>
@@ -6715,7 +6715,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                                     />
                                   </td>
                                   <td className="py-1.5 px-2 font-mono font-semibold">{inv.invoice_number}</td>
-                                  <td className="py-1.5 px-2 font-mono text-emerald-700">{inv.grn_number || "—"}</td>
+                                  <td className="py-1.5 px-2 font-mono text-emerald-700">{inv.po_number || "—"}</td>
                                   <td className="py-1.5 px-2">{inv.invoice_date || "—"}</td>
                                   <td className="py-1.5 px-2 text-right font-mono">{inv.total_amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                   <td className="py-1.5 px-2 text-right font-mono font-bold text-amber-700">{inv.remaining_amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
@@ -6770,7 +6770,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                       </div>
                       <div className="text-[11px] text-muted-foreground flex items-end pb-1">
                         {anyInvoiceChecked
-                          ? "Selected invoices will be marked Settled or Partial; disputed items remain open."
+                          ? "Selected GRNs / invoices will be marked Settled or Partial; the rest stay open."
                           : "Unallocated partial payments reduce the supplier ledger; final zero-settlement closes all open GRNs."}
                       </div>
                     </div>
