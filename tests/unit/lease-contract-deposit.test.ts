@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildContractData } from '../../src/lib/qatar-lease-contract';
+import { buildContractData, leaseDepositFacts } from '../../src/lib/qatar-lease-contract';
 
 const contract = (extra: Record<string, unknown>) => buildContractData({
   tenantName: 'Sample Tenant', unit: 'A-1', property: 'Sample', monthlyRent: 7015,
@@ -9,21 +9,59 @@ const contract = (extra: Record<string, unknown>) => buildContractData({
 
 test('a one-month deposit shows the actual amount in English and Arabic', () => {
   const d = contract({ securityDepositAmount: 7015 });
-  assert.match(d.depositClauseEn, /One month rent \(Qr 7,015\/-\) for security deposit/);
-  assert.match(d.depositClauseAr, /شهر واحد \(7,015 ريال قطري\) كضمان/);
+  assert.match(d.depositClauseEn, /One month rent \(i\.e\. Qr 7015\/-\) for security deposit/);
+  assert.match(d.depositClauseAr, /شهر واحد \(7015 ريال قطري\) كضمان/);
 });
 
-test('the collected deposit and the balance are printed in both languages', () => {
-  const paid = contract({ securityDepositAmount: 7015, depositReceivedAmount: 7015 });
-  assert.match(paid.depositClauseEn, /\(received Qr 7,015\/- as deposit\)/);
-  assert.match(paid.depositClauseAr, /\(تم استلام 7,015 ريال قطري كوديعة\)/);
-  const topUp = contract({ securityDepositAmount: 7015, depositReceivedAmount: 6000, depositBalanceDue: 1015, depositAlreadyReceived: true });
-  assert.match(topUp.depositClauseEn, /already received Qr 6,000\/- as deposit; balance to be collected Qr 1,015\/-/);
-  assert.match(topUp.depositClauseAr, /6,000 ريال قطري كوديعة؛ الرصيد المطلوب تحصيله 1,015 ريال قطري/);
+test('a renewal prints the received deposit and the balance in both languages', () => {
+  const paid = contract({ isRenewal: true, securityDepositAmount: 7015, depositReceivedAmount: 7015 });
+  assert.match(paid.depositClauseEn, /\(received Qr 7015\/- as deposit\)/);
+  assert.match(paid.depositClauseAr, /\(تم استلام 7015 ريال قطري كوديعة\)/);
+  const topUp = contract({ securityDepositAmount: 7015, isRenewal: true, depositReceivedAmount: 6000 });
+  assert.match(topUp.depositClauseEn, /received Qr 6000\/- as deposit; balance to be collected Qr 1015\/-/);
+  assert.match(topUp.depositClauseAr, /6000 ريال قطري كوديعة؛ الرصيد المطلوب تحصيله 1015 ريال قطري/);
 });
 
 test('a deposit that is not a whole month, or none, is stated as it is', () => {
-  assert.match(contract({ securityDepositAmount: 5000 }).depositClauseEn, /a security deposit of Qr 5,000\/-/);
-  assert.match(contract({ securityDepositAmount: 5000 }).depositClauseAr, /تأمين قدره 5,000 ريال قطري/);
+  assert.match(contract({ securityDepositAmount: 5000 }).depositClauseEn, /a security deposit of Qr 5000\/-/);
+  assert.match(contract({ securityDepositAmount: 5000 }).depositClauseAr, /تأمين قدره 5000 ريال قطري/);
   assert.match(contract({ securityDepositAmount: 0 }).depositClauseEn, /No security deposit is payable/);
+});
+
+const clause = (lease: any, leases: any[] = []) => {
+  const d = buildContractData({ ...lease, ...leaseDepositFacts(lease, leases) });
+  return { en: d.depositClauseEn, ar: d.depositClauseAr };
+};
+const term = { startDate: "2026-02-01", endDate: "2027-01-31" };
+const old = { id: "L-1", reservationId: "uuid-1", monthlyRent: 7500, securityDeposit: 7500, utilityDeposit: 2000, startDate: "2025-02-01", endDate: "2026-01-31" };
+
+test("new contract states the deposit amount, collected or not", () => {
+  for (const depositCollected of [false, true]) {
+    const c = clause({ ...term, id: "N", monthlyRent: 5800, securityDeposit: 5800, utilityDeposit: 2000, depositCollected });
+    assert.equal(c.en, "In addition, One month rent (i.e. Qr 5800/-) for security deposit and Qr 2000/- for Electricity / water deposit to be paid by the Tenant, which are refundable at the end of Tenancy.");
+    assert.match(c.ar!, /شهر واحد \(5800 ريال قطري\) كضمان و 2000 ريال قطري/);
+  }
+});
+
+test("renewal states the total deposit received, including the electricity / water deposit of the earlier lease", () => {
+  const expected = "In addition, One month rent for security deposit and Qr 2000/- for Electricity / water deposit to be paid by the Tenant, which are refundable at the end of Tenancy (received Qr 9500/- as deposit).";
+  const renewal = { ...term, id: "L-2", previousLeaseId: "uuid-1", monthlyRent: 5100, securityDeposit: 7500, utilityDeposit: 0 };
+  assert.equal(clause(renewal, [renewal, old]).en, expected);
+  assert.equal(clause({ ...renewal, depositCollected: true }, [old]).en, expected);
+  assert.equal(clause({ ...renewal, previousLeaseId: undefined, renewalOf: "L-1" }, [old]).en, expected);
+  assert.match(clause(renewal, [old]).ar!, /تم استلام 9500 ريال قطري كوديعة/);
+  // second renewal: the first renewal has no electricity / water deposit saved
+  const second = { ...renewal, id: "L-3", previousLeaseId: "L-2" };
+  assert.equal(clause(second, [second, renewal, old]).en, expected);
+});
+
+test("renewal with an increased deposit shows the balance until it is collected", () => {
+  const renewal = { ...term, id: "L-2", previousLeaseId: "uuid-1", monthlyRent: 8000, securityDeposit: 8000 };
+  assert.match(clause(renewal, [old]).en!, /\(received Qr 9500\/- as deposit; balance to be collected Qr 500\/-\)/);
+  assert.match(clause({ ...renewal, depositCollected: true }, [old]).en!, /\(received Qr 10000\/- as deposit\)/);
+});
+
+test("no deposit, and a renewal whose earlier lease is not on file", () => {
+  assert.match(clause({ ...term, monthlyRent: 5000, securityDeposit: 0 }).en!, /^No security deposit is payable/);
+  assert.match(clause({ ...term, previousLeaseId: "gone", monthlyRent: 5000, securityDeposit: 5000 }).en!, /One month rent \(i\.e\. Qr 5000\/-\)/);
 });

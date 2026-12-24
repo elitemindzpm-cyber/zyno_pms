@@ -573,6 +573,32 @@ export function splitStreetValue(value: unknown): { name: string; number: string
 }
 
 /**
+ * The deposit figures clause 4 prints for a lease. A renewal keeps the deposit already held on the lease it replaces
+ * (security plus electricity / water), so its contract states the total received.
+ */
+export function leaseDepositFacts(lease: any, leases: any[]) {
+  const find = (l: any) => {
+    const ref = String(l?.previousLeaseId || l?.renewalOf || "");
+    return ref ? leases.find((x) => x !== l && [x.id, x.reservationId, x.contractNumber].some((k) => k && String(k) === ref)) : undefined;
+  };
+  const isRenewal = Boolean(lease.previousLeaseId || lease.renewalOf);
+  const prev = find(lease);
+  // A renewal is saved without its electricity / water deposit, so take it from the nearest earlier lease that has one.
+  let heldUtility = 0;
+  for (let l = prev, hop = 0; l && !heldUtility && hop < 12; l = find(l), hop++) heldUtility = Number(l.utilityDeposit) || 0;
+  const heldSecurity = Number(prev?.securityDeposit) || 0;
+
+  const securityDepositAmount = Number(lease.securityDeposit) || heldSecurity;
+  const electricityWaterDeposit = Number(lease.utilityDeposit) || heldUtility;
+  const depositReceivedAmount = !isRenewal
+    ? 0
+    : lease.depositCollected
+      ? Math.max(securityDepositAmount, heldSecurity) + electricityWaterDeposit
+      : heldSecurity + heldUtility;
+  return { isRenewal, securityDepositAmount, electricityWaterDeposit, depositReceivedAmount };
+}
+
+/**
  * Builds full dynamic contract data matching the specific tenant and property
  */
 export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseContractData {
@@ -661,30 +687,39 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     ? "13 شهراً (12 شهراً مدفوعاً + شهر إعفاء من الإيجار)"
     : (raw.leaseDurationWordsAr || monthsToArabicWords(termMonths));
 
-  // Clause 4 (security deposit), written from what the lease actually holds: a whole-month deposit reads as "N months'
-  // rent" with the actual amount next to it, any other amount as a fixed sum, and a lease with no deposit says so instead of "QAR 0 rent".
+  // Clause 4 (security deposit), in the two wordings Al Ameen uses:
+  //  - new contract: "One month rent (i.e. Qr 5800/-) for security deposit and Qr 2000/- for Electricity / water deposit ..."
+  //  - renewal:      "One month rent for security deposit and Qr 2000/- ... (received Qr 9500/- as deposit)", where the
+  //    amount received is everything held for the tenant. It may differ from the current rent, as the rent can change.
+  // A lease with no deposit says so.
   const receivedDeposit = Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? 0);
-  const balanceDeposit = Number(raw.depositBalanceDue ?? 0);
-  const alreadyReceived = Boolean(raw.depositAlreadyReceived);
-  const amt = (n: number) => n.toLocaleString("en-US");
-  const utilEn = utilDeposit > 0 ? ` and Qr ${amt(utilDeposit)}/- for Electricity / water deposit` : "";
-  const utilAr = utilDeposit > 0 ? ` و ${amt(utilDeposit)} ريال قطري كتأمين للكهرباء/المياه` : "";
-  const receivedEn = receivedDeposit > 0
-    ? ` (${alreadyReceived ? "already received" : "received"} Qr ${amt(receivedDeposit)}/- as deposit${balanceDeposit > 0 ? `; balance to be collected Qr ${amt(balanceDeposit)}/-` : ""})`
+  const showReceived = Boolean(raw.isRenewal) && receivedDeposit > 0;
+  const balanceDeposit = showReceived ? Math.max(0, deposit + utilDeposit - receivedDeposit) : 0;
+  const amt = (n: number) => String(n); // no thousands separator, as in the standard contract ("Qr 5800/-")
+  const utilEn = utilDeposit > 0 ? ` and Qr ${utilDeposit}/- for Electricity / water deposit` : "";
+  const utilAr = utilDeposit > 0 ? ` و ${utilDeposit} ريال قطري كتأمين للكهرباء/المياه` : "";
+  const receivedEn = showReceived
+    ? ` (received Qr ${receivedDeposit}/- as deposit${balanceDeposit > 0 ? `; balance to be collected Qr ${balanceDeposit}/-` : ""})`
     : "";
-  const receivedAr = receivedDeposit > 0
-    ? ` (${alreadyReceived ? "تم استلامه مسبقاً" : "تم استلام"} ${amt(receivedDeposit)} ريال قطري كوديعة${balanceDeposit > 0 ? `؛ الرصيد المطلوب تحصيله ${amt(balanceDeposit)} ريال قطري` : ""})`
+  const receivedAr = showReceived
+    ? ` (تم استلام ${receivedDeposit} ريال قطري كوديعة${balanceDeposit > 0 ? `؛ الرصيد المطلوب تحصيله ${balanceDeposit} ريال قطري` : ""})`
     : "";
   let depositClauseEn: string;
   let depositClauseAr: string;
   if (deposit > 0) {
-    const lead = depositWholeMonths
-      ? `In addition, ${raw.securityDepositMonthsEn || depositMonthsEn} rent (Qr ${amt(deposit)}/-) for security deposit`
-      : `In addition, a security deposit of Qr ${deposit.toLocaleString("en-US")}/-`;
-    const leadAr = depositWholeMonths
-      ? `بالإضافة الى مبلغ إيجار ${raw.securityDepositMonthsAr || depositMonthsAr} (${amt(deposit)} ريال قطري) كضمان`
-      : `بالإضافة الى مبلغ تأمين قدره ${deposit.toLocaleString("en-US")} ريال قطري`;
-    depositClauseEn = `${lead}${utilEn} to be paid by the Tenant, which is refundable at the end of Tenancy${receivedEn}.`;
+    let lead: string;
+    let leadAr: string;
+    if (showReceived) {
+      lead = `In addition, ${depositWholeMonths ? raw.securityDepositMonthsEn || depositMonthsEn : "One month"} rent for security deposit`;
+      leadAr = `بالإضافة الى مبلغ إيجار ${depositWholeMonths ? raw.securityDepositMonthsAr || depositMonthsAr : "شهر واحد"} كضمان`;
+    } else if (depositWholeMonths) {
+      lead = `In addition, ${raw.securityDepositMonthsEn || depositMonthsEn} rent (i.e. Qr ${deposit}/-) for security deposit`;
+      leadAr = `بالإضافة الى مبلغ إيجار ${raw.securityDepositMonthsAr || depositMonthsAr} (${deposit} ريال قطري) كضمان`;
+    } else {
+      lead = `In addition, a security deposit of Qr ${amt(deposit)}/-`;
+      leadAr = `بالإضافة الى مبلغ تأمين قدره ${amt(deposit)} ريال قطري`;
+    }
+    depositClauseEn = `${lead}${utilEn} to be paid by the Tenant, which ${utilDeposit > 0 ? "are" : "is"} refundable at the end of Tenancy${receivedEn}.`;
     depositClauseAr = `${leadAr}${utilAr} يدفعه المستأجر. وهذا المبلغ قابل للاسترداد في نهاية فترة الايجار${receivedAr}.`;
   } else {
     depositClauseEn = `No security deposit is payable under this contract${utilDeposit > 0 ? ` other than Qr ${amt(utilDeposit)}/- for Electricity / water deposit, refundable at the end of Tenancy` : ""}.`;
