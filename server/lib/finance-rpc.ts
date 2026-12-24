@@ -587,6 +587,8 @@ export interface ManualVoucherInput {
   reference_no?: string | null;
   description?: string | null;
   lines: Array<{ account_code: string; debit?: number; credit?: number; description?: string | null; property_id?: string | null; cost_center_id?: string | null }>;
+  /** Takes the next number of this series (e.g. PIV-2026-000001) as the voucher number. Ignored when reference_no is given. */
+  number_series?: string | null;
   property_id?: string | null;
   cost_center_id?: string | null;
   unit_id?: string | null;
@@ -637,12 +639,14 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
     const type = input.voucher_type && VOUCHER_PREFIX[input.voucher_type] ? input.voucher_type : 'Journal';
     let reference = input.reference_no && String(input.reference_no).trim();
     if (!reference) {
-      await tx.$executeRaw`INSERT INTO app_sequences (name, current_value) VALUES (${`voucher_${type.toLowerCase()}_${y}`}, 1)
+      const series = String(input.number_series || '').trim().toUpperCase();
+      const seqName = `voucher_${series ? series.toLowerCase() : type.toLowerCase()}_${y}`;
+      await tx.$executeRaw`INSERT INTO app_sequences (name, current_value) VALUES (${seqName}, 1)
         ON DUPLICATE KEY UPDATE current_value = current_value + 1`;
       const seqRows = await tx.$queryRaw<{ current_value: bigint }[]>`
-        SELECT current_value FROM app_sequences WHERE name = ${`voucher_${type.toLowerCase()}_${y}`}`;
+        SELECT current_value FROM app_sequences WHERE name = ${seqName}`;
       const seq = Number(seqRows[0].current_value);
-      reference = `${VOUCHER_PREFIX[type]}-${y}-${String(seq).padStart(6, '0')}`;
+      reference = `${series || VOUCHER_PREFIX[type]}-${y}-${String(seq).padStart(6, '0')}`;
     }
     // D2: Use explicit idempotency_key when provided; omit date for caller-supplied references so retries across dates don't double-post.
     const idempotencyKey = input.idempotency_key

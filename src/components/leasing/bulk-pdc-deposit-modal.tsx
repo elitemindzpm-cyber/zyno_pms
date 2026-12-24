@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { useState, useRef, useMemo, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -1661,7 +1662,7 @@ export function BulkPdcDepositModal({
                                       <TableCell className="text-xs">{record.tenantName}</TableCell>
                                       <TableCell className="font-mono font-bold text-teal-700 dark:text-teal-300 text-xs">{record.chequeNumber}</TableCell>
                                       <TableCell className="text-xs">{record.bank}</TableCell>
-                                      <TableCell className="font-mono text-xs text-muted-foreground">{record.maturityDate}</TableCell>
+                                      <TableCell className="font-mono text-xs text-muted-foreground">{showDate(record.maturityDate)}</TableCell>
                                       <TableCell className="text-right font-mono font-bold text-xs">
                                         {Number(record.amount).toLocaleString()}
                                       </TableCell>
@@ -1738,7 +1739,7 @@ export function BulkPdcDepositModal({
                                       <TableCell className="text-right font-mono font-bold text-xs">
                                         {Number(record.amount).toLocaleString()}
                                       </TableCell>
-                                      <TableCell className="font-mono text-xs text-muted-foreground">{record.depositDate}</TableCell>
+                                      <TableCell className="font-mono text-xs text-muted-foreground">{showDate(record.depositDate)}</TableCell>
                                       <TableCell className="text-right">
                                         <Button
                                           variant="ghost"
@@ -2116,7 +2117,7 @@ export function BulkPdcDepositModal({
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Maturity Date:</span>
-                          <span>{inspectRow.maturityDate}</span>
+                          <span>{showDate(inspectRow.maturityDate)}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Rent Period:</span>

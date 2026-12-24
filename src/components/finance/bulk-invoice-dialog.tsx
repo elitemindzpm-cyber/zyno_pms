@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import React, { useState, useMemo, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -1302,7 +1303,7 @@ export function BulkInvoiceDialog({
                         <td className="p-2 text-muted-foreground">{inv.property} - {inv.unit}</td>
                         <td className="p-2 text-muted-foreground">{inv.stream}</td>
                         <td className="p-2 text-right font-mono font-bold">{formatQarAmount(inv.amount || 0)}</td>
-                        <td className="p-2 font-mono text-muted-foreground">{inv.due_date}</td>
+                        <td className="p-2 font-mono text-muted-foreground">{showDate(inv.due_date)}</td>
                       </tr>
                     ))}
                     <tr className="bg-muted/40 font-bold border-t">

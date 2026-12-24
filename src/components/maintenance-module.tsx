@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { createApInvoiceOnBackend, createArInvoiceOnBackend, postJournalToBackend } from "@/lib/finance/backend-posting";
 import { useEffect, useState, useCallback, useMemo } from "react";
@@ -2159,7 +2160,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                               </div>
                             </TableCell>
                             <TableCell className="text-muted-foreground font-mono">
-                              {ticket.created_at ? ticket.created_at.slice(0, 10) : "2026-09-04"}
+                              {showDate(ticket.created_at) || "—"}
                             </TableCell>
                             <TableCell>
                               <Badge className={`text-[10px] capitalize font-medium ${
@@ -2882,7 +2883,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               <div className="rounded-lg bg-muted/40 p-3.5 text-xs space-y-2 border border-border/60">
                 <div className="grid grid-cols-2 gap-2 text-muted-foreground">
                   <p><span className="font-semibold text-foreground">Reported By:</span> {selectedTicket.reported_by || "Tenant"}</p>
-                  <p><span className="font-semibold text-foreground">Date Logged:</span> {selectedTicket.created_at}</p>
+                  <p><span className="font-semibold text-foreground">Date Logged:</span> {showDate(selectedTicket.created_at)}</p>
                 </div>
                 <div className="pt-1 border-t border-border/40">
                   <span className="font-semibold text-foreground">Description & Symptoms:</span>
@@ -5679,7 +5680,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               {/* Receipt Header Card */}
               <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-2.5">
                 <div className="flex justify-between items-center text-[11px] text-muted-foreground pb-2 border-b border-border/50">
-                  <span>Issued Date: <strong className="text-foreground">{generatedReceipt.date}</strong></span>
+                  <span>Issued Date: <strong className="text-foreground">{showDate(generatedReceipt.date)}</strong></span>
                   <span>Ref #: <strong className="font-mono text-orange-600">{generatedReceipt.referenceId}</strong></span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">

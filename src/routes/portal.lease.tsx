@@ -1,4 +1,5 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
+import { showDate } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import {
   Building2, Calendar, Clock, Home, Shield, User, Phone,
@@ -82,7 +83,7 @@ function LeasePage() {
           <div className="flex justify-between text-xs opacity-70 mb-1">
             <span>Move-in: {lease.moveInDate}</span>
             <span>{daysRemaining} days remaining</span>
-            <span>Expiry: {lease.endDate}</span>
+            <span>Expiry: {showDate(lease.endDate)}</span>
           </div>
           <div className="h-2 w-full rounded-full bg-white/20">
             <div
@@ -214,7 +215,7 @@ function LeasePage() {
           <div className="text-sm">
             <p className="font-semibold text-amber-900">Notice Period Reminder</p>
             <p className="mt-1 text-amber-800">
-              Your lease expires on <strong>{lease.endDate}</strong>. Qatar law requires a minimum <strong>{lease.noticePeriodDays}-day written notice</strong> before vacating or non-renewal. 
+              Your lease expires on <strong>{showDate(lease.endDate)}</strong>. Qatar law requires a minimum <strong>{lease.noticePeriodDays}-day written notice</strong> before vacating or non-renewal. 
               You must notify your landlord by <strong>{noticeCutoff}</strong> to avoid automatic renewal or legal obligations.
             </p>
           </div>

@@ -947,6 +947,34 @@ model fin_posting_periods {
   @@index([tenant_id], map: "idx_fin_posting_periods_tenant")
 }
 
+/// Department-wise period closing (Leasing, Procurement, HR; Finance uses fin_posting_periods). No row = open.
+model module_period_locks {
+  id                  String    @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  module              String    @db.VarChar(30)
+  year                Int
+  month               Int
+  status              String    @default("Closed") @db.VarChar(20)
+  closed_by           String?   @db.VarChar(255)
+  closed_at           DateTime? @db.DateTime(6)
+  reopen_requested_by String?   @db.VarChar(255)
+  reopen_requested_at DateTime? @db.DateTime(6)
+  reopen_reason       String?   @db.VarChar(500)
+  reopened_by         String?   @db.VarChar(255)
+  reopened_at         DateTime? @db.DateTime(6)
+  tenant_id           String    @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@unique([tenant_id, module, year, month], map: "uq_module_period_locks")
+}
+
+model module_period_heads {
+  id         String @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  module     String @db.VarChar(30)
+  head_email String @default("") @db.VarChar(255)
+  tenant_id  String @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@unique([tenant_id, module], map: "uq_module_period_heads")
+}
+
 model fin_regions {
   id       Int     @id @default(autoincrement())
   code     String  @unique @db.VarChar(255)
@@ -3805,6 +3833,7 @@ model procurement_items {
   unit_price      Decimal? @db.Decimal(18, 4)
   unit_of_measure String?  @db.VarChar(30)
   reorder_level   Decimal? @db.Decimal(18, 4)
+  is_stockable    Boolean  @default(true)
   active          Boolean  @default(true)
   created_at      DateTime @default(now()) @db.DateTime(6)
   updated_at      DateTime @default(now()) @db.DateTime(6)

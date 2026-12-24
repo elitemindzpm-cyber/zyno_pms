@@ -1,3 +1,5 @@
+import { runSave } from "@/lib/api-client";
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -561,7 +563,7 @@ export function SecurityDepositReconciliationSubModule() {
                       {item.unit}
                     </TableCell>
                     <TableCell className="text-xs font-medium">{item.tenantName}</TableCell>
-                    <TableCell className="text-xs font-mono">{item.leaseEndDate}</TableCell>
+                    <TableCell className="text-xs font-mono">{showDate(item.leaseEndDate)}</TableCell>
                     <TableCell className="text-right font-mono text-xs font-bold">
                       QR {item.grossDeposit.toLocaleString()}
                     </TableCell>
@@ -745,7 +747,7 @@ export function SecurityDepositReconciliationSubModule() {
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={handleConfirmMoveOutSettlement} disabled={settling}>
+            <Button size="sm" onClick={() => void runSave(handleConfirmMoveOutSettlement)} disabled={settling}>
               {settling ? "Posting GL & Refund..." : "Confirm Settlement & Post Refund Voucher"}
             </Button>
           </DialogFooter>

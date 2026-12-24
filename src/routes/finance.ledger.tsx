@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -251,7 +252,7 @@ function GeneralLedger() {
               ) : (
                 combinedTransactions.map(tx => (
                   <tr key={tx.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-2.5 font-mono text-muted-foreground whitespace-nowrap">{tx.date}</td>
+                    <td className="px-4 py-2.5 font-mono text-muted-foreground whitespace-nowrap">{showDate(tx.date)}</td>
                     <td className="px-4 py-2.5 font-mono font-bold text-primary">{tx.account_code}</td>
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-foreground">{tx.account_name}</div>

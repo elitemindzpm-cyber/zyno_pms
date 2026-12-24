@@ -89,6 +89,19 @@ export function isManualJournalVoucher(voucher: VoucherFilterCandidate): boolean
     return false;
   }
 
+  // Supplier invoices, credit / debit notes, goods receipts, accruals and money received are posted as journals too, but each has
+  // its own register, so they are not journal entries here.
+  if (
+    ["AP_INVOICE", "PROC_GRN", "FINAL_SETTLEMENT", "VENDOR_PAYMENT", "MATERIAL_ISSUE", "ACCRUAL_SCHEDULE"].includes(sourceType) ||
+    /^(CN|DN|PIV|APINV|GRN|CSH-REC|HR-PAY|RV|PV)-/.test(vchNo) ||
+    // A voucher typed in as a journal is one whatever its description says.
+    sourceType !== "FINANCE_VOUCHER" && /^(Invoice \S.* from\b|(Credit|Debit) Note\b|(Security|Kahramaa) Deposit Received|(Bank transfer|Cash) received\b)/i.test(name)
+  ) {
+    return false;
+  }
+  // Automatic postings (cheques, transfers) carry the generic source and a cheque or bank reference as their number.
+  if (sourceType === "VOUCHER" && !/^(JV|JE|VCH-JOU)-/.test(vchNo)) return false;
+
   if (MANUAL_JV_SOURCE_TYPES.has(sourceType)) {
     if (vchNo.startsWith("VCH-PAY-") || vchNo.startsWith("PV-")) return false;
     if (vchNo.startsWith("VCH-REC-") || vchNo.startsWith("RV-")) return false;
@@ -101,6 +114,34 @@ export function isManualJournalVoucher(voucher: VoucherFilterCandidate): boolean
     vchNo.startsWith("JV-") ||
     vchNo.startsWith("JE-") ||
     voucher.method === "Batch"
+  );
+}
+
+/** Payment Voucher register: every payment, whether made from Payable Invoice or Payment Voucher. */
+export function isPaymentRegisterVoucher(voucher: VoucherFilterCandidate): boolean {
+  const no = String(voucher.voucher_no || "").trim().toUpperCase();
+  const type = String(voucher.voucher_type || "");
+  // A journal stays in the Journal register even when its narration says "Payment".
+  if (no.startsWith("VCH-JOU-") || no.startsWith("JV-") || /journal/i.test(type)) return false;
+  return type === "Payment Voucher" || type === "Payment" || no.startsWith("VCH-PAY-") || no.startsWith("PV-");
+}
+
+/** Receipt Voucher register: money received only. Journals, notes and invoices have their own tabs. */
+export function isReceiptRegisterVoucher(voucher: VoucherFilterCandidate): boolean {
+  const no = String(voucher.voucher_no || "").trim().toUpperCase();
+  const name = String(voucher.name || "");
+  const credit = String(voucher.credit || "");
+  if (/^(JV|JE|VCH-JOU|REV|CN|DN|INV|PIV|APINV|GRN)-/.test(no)) return false;
+  if (isPaymentRegisterVoucher(voucher)) return false;
+  return (
+    voucher.voucher_type === "Receipt Voucher" ||
+    /^(VCH-REC|RV|CSH-REC)-/.test(no) ||
+    name.includes("Receipt") ||
+    name.includes("Direct Rent Collection") ||
+    voucher.method === "PDC" ||
+    voucher.method === "Cash" ||
+    credit.includes("Income") ||
+    credit.includes("Receivables")
   );
 }
 

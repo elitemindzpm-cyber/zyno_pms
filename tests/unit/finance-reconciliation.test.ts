@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   resolveBankTrialBalanceMatch,
   isManualJournalVoucher,
+  isPaymentRegisterVoucher,
+  isReceiptRegisterVoucher,
   resolvePropertyUuid,
   computePdcTotals,
 } from '../../src/lib/finance/finance-reconciliation';
@@ -121,4 +123,34 @@ test('computePdcTotals excludes Cancelled/Returned/Replaced cheques and SCHEDULE
   assert.equal(result.activeCount, 2);
   assert.equal(result.excludedCount, 3);
   assert.equal(result.grossTotal, 27500);
+});
+
+test('the journal list leaves out documents that have their own register', () => {
+  const jv = (voucher_no: string, name: string, source_type = 'MANUAL_VOUCHER') =>
+    isManualJournalVoucher({ voucher_no, name, source_type, voucher_type: 'Journal Voucher' });
+  assert.equal(jv('JV-2026-000012', 'Month-end adjustment'), true);
+  assert.equal(jv('JV-2026-000013', 'Insurance accrual', 'FINANCE_VOUCHER'), true);
+  assert.equal(jv('JV-2026-000143', 'Cash Received', 'FINANCE_VOUCHER'), true);
+  assert.equal(jv('CN-2026-0004', 'Credit Note for INV-1'), false);
+  assert.equal(jv('PIV-2026-000001', 'Invoice 778 from ABC Trading', 'AP_INVOICE'), false);
+  assert.equal(jv('778', 'Invoice 778 from ABC Trading'), false);
+  assert.equal(jv('GRN-2026-0001', 'GRN GRN-2026-0001', 'PROC_GRN'), false);
+  assert.equal(jv('CSH-REC-1', 'Cash received from tenant'), false);
+});
+
+test('each voucher is listed in its own register only', () => {
+  const tabs = (voucher_no: string, type: string, source_type: string, name = 'x', credit = '') => {
+    const v = { voucher_no, voucher_type: `${type} Voucher`, source_type, name, credit };
+    return [isManualJournalVoucher(v) && 'J', isPaymentRegisterVoucher(v) && 'P', isReceiptRegisterVoucher(v) && 'R'].filter(Boolean).join('');
+  };
+  // Reversals sit with the journals, under the new number and the old one.
+  assert.equal(tabs('JV-2026-000166', 'Journal', 'EARLY_VACATE_REVERSAL', 'Rent Invoice Reversal - INV-1', 'Tenant Rent Receivable'), 'J');
+  assert.equal(tabs('REV-INV-2026-1', 'Journal', 'EARLY_VACATE_REVERSAL', 'Rent Invoice Reversal - INV-1'), 'J');
+  assert.equal(tabs('JV-2026-000144', 'Journal', 'FINANCE_VOUCHER', 'Cash Receipt', 'Other Income'), 'J');
+  assert.equal(tabs('JV-2026-000036', 'Journal', 'ACCRUAL_SCHEDULE', 'Monthly Rent'), '');
+  assert.equal(tabs('JV-2026-000156', 'Journal', 'PDC_CANCEL', 'PDC Cancellation'), '');
+  assert.equal(tabs('CN-2026-1', 'Journal', 'MANUAL_VOUCHER', 'Credit Note CN-2026-1', 'Tenant Receivables'), '');
+  assert.equal(tabs('PV-2026-000047', 'Payment', 'VENDOR_PAYMENT', 'Vendor Settlement'), 'P');
+  assert.equal(tabs('RV-2026-000018', 'Receipt', 'FINANCE_VOUCHER', 'Rent', 'Tenant Receivables'), 'R');
+  assert.equal(tabs('CSH-REC-18', 'Journal', 'VOUCHER', 'Cash received at counter'), 'R');
 });

@@ -1,3 +1,4 @@
+import { runSave } from "@/lib/api-client";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -466,7 +467,7 @@ export function ReceivablesLegal() {
           </div>
           <DialogFooter className="border-t pt-3">
             <Button variant="outline" onClick={() => setOpenEscalate(false)} disabled={isSubmitting}>Cancel</Button>
-            <Button onClick={submitEscalate} disabled={isSubmitting} className="bg-orange-600 hover:bg-orange-700 gap-1.5">
+            <Button onClick={() => void runSave(submitEscalate)} disabled={isSubmitting} className="bg-orange-600 hover:bg-orange-700 gap-1.5">
               {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               {isSubmitting ? "Syncing DB & Escalating..." : "Confirm & Post Escalation"}
             </Button>
@@ -661,7 +662,7 @@ export function ReceivablesLegal() {
           )}
           <DialogFooter className="border-t pt-3">
             <Button variant="outline" onClick={() => setOpenRecover(false)} disabled={isSubmitting}>Cancel</Button>
-            <Button onClick={submitRecover} disabled={isSubmitting} className="bg-emerald-600 hover:bg-emerald-700 gap-1.5">
+            <Button onClick={() => void runSave(submitRecover)} disabled={isSubmitting} className="bg-emerald-600 hover:bg-emerald-700 gap-1.5">
               {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               {isSubmitting ? "Syncing DB & Recovering..." : "Confirm Receipt & Post Journal"}
             </Button>

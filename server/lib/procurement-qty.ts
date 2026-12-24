@@ -26,10 +26,10 @@ export function receiptError(name: string, outstanding: number, accepted: number
 /** Item types on screen (asset, maintenance_spare, ...) mapped to the three the order and request tables accept. */
 export function lineItemType(itemType: unknown, budgetType?: unknown): 'CAPEX' | 'OPEX' | 'INVENTORY' {
   const t = String(itemType || '').toLowerCase();
+  if (String(budgetType || '').toUpperCase() === 'CAPEX') return 'CAPEX';
   if (t === 'capex' || t === 'asset') return 'CAPEX';
   if (t === 'inventory' || t === 'maintenance_spare' || t === 'consumable') return 'INVENTORY';
-  if (t === 'opex' || t === 'service') return 'OPEX';
-  return String(budgetType || '').toUpperCase() === 'CAPEX' ? 'CAPEX' : 'OPEX';
+  return 'OPEX';
 }
 
 /** Items stored on a request: a JSON array on the "[LINES_JSON]:" row of its remarks. */
@@ -42,6 +42,20 @@ export function requestLines(remarks: unknown): any[] {
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
 }
+
+/** Items of an order issued before its lines were stored: those of its request or, without one, a single lot. */
+export function legacyOrderLines(po: { remarks?: unknown; total_amount?: unknown; property_id?: unknown; unit_id?: unknown }, requestRemarks: unknown): any[] {
+  const asked = requestLines(requestRemarks);
+  if (asked.length) return asked;
+  return [{ itemName: 'PO Deliverables', description: String(po.remarks || ''), quantity: 1, unitRate: Number(po.total_amount) || 0, uom: 'Lot',
+    propertyId: po.property_id, unitId: po.unit_id }];
+}
+
+/** The order line a request refers to: by id, or "line:3" for an order whose lines were not stored when it was opened. */
+export const findOrderLine = <T extends { id: string; line_no: number | null }>(lines: T[], ref: unknown): T | undefined => {
+  const byNo = /^line:(\d+)$/.exec(String(ref ?? ''));
+  return lines.find((l) => (byNo ? Number(l.line_no) === Number(byNo[1]) : l.id === String(ref)));
+};
 
 /** A warehouse / store is not a property, so it has no property id; the line remarks name it. */
 export const STORE_PREFIX = 'Store: ';

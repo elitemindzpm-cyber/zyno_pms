@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   User, Calendar, Clock, DollarSign, Award, Receipt, FileText, Send,
@@ -782,7 +783,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                       {filteredAttendance.map((a, i) => (
                         <TableRow key={i}>
                           <TableCell className="text-xs">
-                            <span className="font-semibold block">{a.date}</span>
+                            <span className="font-semibold block">{showDate(a.date)}</span>
                             <span className="text-[10px] text-muted-foreground">{a.day}</span>
                           </TableCell>
                           <TableCell className="font-mono text-xs text-emerald-600 font-semibold">{a.inTime}</TableCell>
@@ -986,7 +987,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                           </span>
                         </TableCell>
                         <TableCell className="text-xs">
-                          <span className="font-semibold text-foreground block">{l.start} <span className="text-muted-foreground font-normal">to</span> {l.end}</span>
+                          <span className="font-semibold text-foreground block">{showDate(l.start)} <span className="text-muted-foreground font-normal">to</span> {showDate(l.end)}</span>
                           <span className="text-[10px] text-muted-foreground">
                             {new Date(l.start) >= new Date() ? "Upcoming Schedule" : "Completed Period"}
                           </span>
@@ -1125,7 +1126,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                       <TableRow key={l.id} className="hover:bg-muted/30">
                         <TableCell className="font-semibold text-xs">{l.type}</TableCell>
                         <TableCell className="text-xs">
-                          <span className="font-medium text-foreground">{l.start} to {l.end}</span>
+                          <span className="font-medium text-foreground">{showDate(l.start)} to {showDate(l.end)}</span>
                         </TableCell>
                         <TableCell className="text-xs font-bold">{l.days} {l.days === 1 ? "Day" : "Days"}</TableCell>
                         <TableCell className="text-xs text-muted-foreground max-w-xs truncate" title={l.reason}>{l.reason}</TableCell>
@@ -1529,7 +1530,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                           </span>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{exp.type}</TableCell>
-                        <TableCell className="text-xs">{exp.date}</TableCell>
+                        <TableCell className="text-xs">{showDate(exp.date)}</TableCell>
                         <TableCell className="text-xs font-bold text-primary">{exp.amount.toLocaleString()} QAR</TableCell>
                         <TableCell className="text-right">
                           <Badge
@@ -1813,7 +1814,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                         <TableCell className="font-mono font-bold text-xs text-primary">{t.number}</TableCell>
                         <TableCell className="text-xs font-medium">{t.subject}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{t.category}</TableCell>
-                        <TableCell className="text-xs">{t.date}</TableCell>
+                        <TableCell className="text-xs">{showDate(t.date)}</TableCell>
                         <TableCell className="text-right">
                           <Badge
                             variant="outline"

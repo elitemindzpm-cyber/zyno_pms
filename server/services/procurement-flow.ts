@@ -5,9 +5,10 @@ import { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { money } from '../lib/money';
 import { postManualVoucher } from '../lib/finance-rpc';
+import { assertModulePeriodOpen } from '../lib/module-periods';
 import { ensureStockInventoryAccountTx, ensureVendorLedgerTx } from '../lib/vendor-ledger';
 import {
-  qty, outstandingQty, shippableQty, receiptError, lineItemType, requestLines, storeRemark, shipmentLines, type ShipmentLine,
+  qty, outstandingQty, shippableQty, receiptError, lineItemType, requestLines, storeRemark, shipmentLines, legacyOrderLines, findOrderLine, type ShipmentLine,
 } from '../lib/procurement-qty';
 
 const text = (v: unknown): string | null => { const s = String(v ?? '').trim(); return s || null; };
@@ -15,6 +16,8 @@ const isoDay = (v: unknown): string => {
   const s = String(v || '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
 };
+const NON_STOCK_EXPENSE = '51004006';   // Cost of CMEP Materials, the same default as material issues
+const ASSET_CODE = /^(AST|FUR|APP)-/;
 const asDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** Next document number, taken inside the transaction so a failed save does not use one up. */
@@ -37,8 +40,27 @@ async function lockOrder(tx: any, poId: unknown) {
   if (String(po.status) !== 'APPROVED') {
     throw new HttpError(409, `Purchase order ${po.doc_number} is ${po.status}. Only an approved, open order can be shipped or received.`);
   }
-  const lines = await tx.proc_purchase_order_lines.findMany({ where: { purchase_order_id: id }, orderBy: { line_no: 'asc' } });
-  if (!lines.length) throw new HttpError(409, `Purchase order ${po.doc_number} has no saved items. Issue it again before shipping or receiving.`);
+  const stored = () => tx.proc_purchase_order_lines.findMany({ where: { purchase_order_id: id }, orderBy: { line_no: 'asc' } });
+  let lines = await stored();
+  if (!lines.length) {
+    // An older order without stored lines gets them now, so quantities can be tracked from here on.
+    const prNumber = /PR-\d+-\d+/.exec(String(po.remarks || ''))?.[0];
+    const pr = po.purchase_request_id ? await tx.proc_purchase_requests.findUnique({ where: { id: po.purchase_request_id } })
+      : prNumber ? await tx.proc_purchase_requests.findFirst({ where: { doc_number: prNumber } }) : null;
+    await tx.proc_purchase_order_lines.createMany({
+      data: legacyOrderLines(po, pr?.remarks).map((l: any, i: number) => {
+        const name = text(l.itemName) || text(l.description) || 'Item';
+        const rate = Number(l.unitRate) || 0;
+        return {
+          purchase_order_id: id, line_no: i + 1, item_type: lineItemType(l.itemType, l.budgetType), item_code: text(l.itemCode), item_name: name,
+          description: text(l.description) || name, quantity: qty(l.quantity), ordered_quantity: qty(l.quantity), received_quantity: 0, accepted_quantity: 0,
+          rejected_quantity: 0, uom: text(l.uom) || 'Nos', unit_rate: rate, line_total: money(qty(l.quantity) * rate),
+          property_id: text(l.propertyId), unit_id: text(l.unitId), remarks: storeRemark(l.storeName),
+        };
+      }),
+    });
+    lines = await stored();
+  }
   return { po, lines };
 }
 
@@ -76,6 +98,8 @@ export async function createPurchaseOrder(b: any) {
     const prId = text(b.purchase_request_id);
     if (prId) await tx.$queryRaw`SELECT id FROM proc_purchase_requests WHERE id = ${prId} FOR UPDATE`;
 
+    const day = isoDay(b.po_date);
+    await assertModulePeriodOpen('PROCUREMENT', day, tx);
     const vendorId = Number(b.vendor_id);
     const vendor = Number.isInteger(vendorId) && vendorId > 0 ? await tx.fin_vendors.findUnique({ where: { id: vendorId } }) : null;
     if (!vendor) throw new HttpError(400, 'Choose a supplier');
@@ -131,7 +155,7 @@ export async function createPurchaseOrder(b: any) {
     const total = money(lines.reduce((s, l) => s + l.total, 0));
     const po = await tx.proc_purchase_orders.create({
       data: {
-        doc_number: docNumber, po_date: asDate(isoDay(b.po_date)), vendor_id: vendorId, purchase_request_id: prId,
+        doc_number: docNumber, po_date: asDate(day), vendor_id: vendorId, purchase_request_id: prId,
         status: 'DRAFT', posting_status: 'UNPOSTED', property_id: text(lines[0].property_id), unit_id: text(lines[0].unit_id),
         subtotal: total, tax_amount: 0, discount_amount: 0, total_amount: total,
         payment_terms: text(b.payment_terms), delivery_terms: text(b.delivery_terms), remarks: text(b.remarks),
@@ -155,6 +179,8 @@ export async function createPurchaseOrder(b: any) {
 export async function createShipment(b: any) {
   return txn(async (tx) => {
     const { po, lines } = await lockOrder(tx, b?.purchase_order_id);
+    const day = isoDay(b.shipment_date);
+    await assertModulePeriodOpen('PROCUREMENT', day, tx);
     const delivered = await deliveredByShipment(tx, po.id);
     const inTransit = new Map<string, number>();
     const open = await tx.proc_shipments.findMany({ where: { purchase_order_id: po.id, status: { notIn: ['CANCELLED', 'REJECTED', 'CLOSED'] } } });
@@ -170,7 +196,7 @@ export async function createShipment(b: any) {
     for (const raw of Array.isArray(b.lines) ? b.lines : []) {
       const quantity = qty(raw?.quantity);
       if (quantity === 0) continue;
-      const line = lines.find((l: any) => l.id === String(raw.po_line_id));
+      const line = findOrderLine<any>(lines, raw.po_line_id);
       if (!line) throw new HttpError(400, 'A shipment item is not on this purchase order');
       if (shipped.some((s) => s.po_line_id === line.id)) throw new HttpError(400, `${line.item_name} is listed twice`);
       if (quantity < 0) throw new HttpError(400, `${line.item_name}: quantity cannot be negative`);
@@ -190,7 +216,7 @@ export async function createShipment(b: any) {
     };
     const row = await tx.proc_shipments.create({
       data: {
-        shipment_number: shipmentNumber, purchase_order_id: po.id, vendor_id: po.vendor_id, shipment_date: asDate(isoDay(null)),
+        shipment_number: shipmentNumber, purchase_order_id: po.id, vendor_id: po.vendor_id, shipment_date: asDate(day),
         expected_arrival_date: eta ? asDate(isoDay(eta)) : null, shipping_mode: text(b.carrier_name), tracking_number: text(b.tracking_number),
         origin_country: text(b.origin_country), destination_city: text(b.destination_port), status: 'APPROVED', remarks: JSON.stringify(details),
       },
@@ -200,10 +226,12 @@ export async function createShipment(b: any) {
 }
 
 // ── Goods receipt ───────────────────────────────────────────────────────────────
-/** Saves the receipt and its items, updates the order and stock, and posts Dr Stock / Cr Supplier for accepted goods. */
+/** Saves the receipt and its items, updates the order and stock, and posts Dr Stock (or expense for services) / Cr Supplier for accepted goods. */
 export async function receiveGoods(b: any, userId: string | null) {
   return txn(async (tx) => {
     const { po, lines } = await lockOrder(tx, b?.purchase_order_id);
+    const day = isoDay(b.grn_date);
+    await assertModulePeriodOpen('PROCUREMENT', day, tx);
     const warehouse = text(b.warehouse_name);
     if (!warehouse) throw new HttpError(400, 'Choose the receiving warehouse or store');
 
@@ -223,7 +251,7 @@ export async function receiveGoods(b: any, userId: string | null) {
       const accepted = qty(raw?.accepted);
       const rejected = qty(raw?.rejected);
       if (accepted === 0 && rejected === 0) continue;
-      const line = lines.find((l: any) => l.id === String(raw.po_line_id));
+      const line = findOrderLine<any>(lines, raw.po_line_id);
       if (!line) throw new HttpError(400, 'A received item is not on this purchase order');
       if (received.some((r) => r.line.id === line.id)) throw new HttpError(400, `${line.item_name} is listed twice`);
       let problem = receiptError(line.item_name, outstandingQty(line.quantity, line.accepted_quantity), accepted, rejected);
@@ -238,7 +266,6 @@ export async function receiveGoods(b: any, userId: string | null) {
     if (!received.some((r) => r.accepted > 0)) throw new HttpError(400, 'Enter an accepted quantity for at least one item');
 
     const grnNumber = await nextNumberTx(tx, 'GRN');
-    const day = isoDay(b.grn_date);
     const total = money(received.reduce((s, r) => s + r.amount, 0));
     const grn = await tx.proc_goods_receipts.create({
       data: {
@@ -256,6 +283,12 @@ export async function receiveGoods(b: any, userId: string | null) {
       })),
     });
 
+    // Services and labour are not kept in stock (item master): they are an expense, and add nothing to the store.
+    const codes = received.map((r) => r.line.item_code).filter(Boolean);
+    const nonStock = new Set((codes.length ? await tx.procurement_items.findMany({ where: { item_code: { in: codes }, is_stockable: false }, select: { item_code: true } }) : [])
+      .map((i: any) => i.item_code));
+    const isStock = (line: any) => !nonStock.has(line.item_code);
+
     const acceptedNow = new Map(received.map((r) => [r.line.id, r.accepted]));
     for (const r of received) {
       await tx.proc_purchase_order_lines.update({
@@ -266,9 +299,10 @@ export async function receiveGoods(b: any, userId: string | null) {
           rejected_quantity: qty(Number(r.line.rejected_quantity ?? 0) + r.rejected),
         },
       });
-      // Fixed assets go to the asset register, services have no stock; everything else is drawn from the store later.
+      // Fixed assets are booked on the Assets screen, services have no stock; everything else is drawn from the store later.
       const units = Math.floor(r.accepted);
-      if (r.line.item_code && units > 0 && String(r.line.item_type) === 'INVENTORY' && !/^(AST|FUR|APP)-/.test(r.line.item_code)) {
+      const code = String(r.line.item_code || '');
+      if (code && units > 0 && isStock(r.line) && !ASSET_CODE.test(code)) {
         const rows = await tx.$queryRaw`SELECT id, quantity_on_hand, unit_cost FROM inventory_parts WHERE sku = ${r.line.item_code} FOR UPDATE`;
         if (!rows.length) {
           await tx.inventory_parts.create({ data: { name: r.line.item_name, sku: r.line.item_code, quantity_on_hand: units, unit_cost: money(r.rate) } });
@@ -291,6 +325,8 @@ export async function receiveGoods(b: any, userId: string | null) {
     let voucher: string | null = null;
     let ledger: string | null = null;
     if (total > 0) {
+      const expense = money(received.filter((r) => !isStock(r.line)).reduce((s, r) => s + r.amount, 0));
+      const stock = money(total - expense);
       const stockCode = await ensureStockInventoryAccountTx(tx);
       const supplier = await ensureVendorLedgerTx(tx, { vendorId: po.vendor_id });
       const posted = await postManualVoucher({
@@ -298,7 +334,8 @@ export async function receiveGoods(b: any, userId: string | null) {
         source_type: 'PROC_GRN', source_id: grn.id, property_id: null,
         description: `GRN ${grnNumber} — ${supplier.name} (PO: ${po.doc_number})`,
         lines: [
-          { account_code: stockCode, debit: total, credit: 0, description: `Inventory / Stock in Hand — ${grnNumber} (PO: ${po.doc_number})` },
+          ...(stock > 0 ? [{ account_code: stockCode, debit: stock, credit: 0, description: `Inventory / Stock in Hand — ${grnNumber} (PO: ${po.doc_number})` }] : []),
+          ...(expense > 0 ? [{ account_code: NON_STOCK_EXPENSE, debit: expense, credit: 0, description: `Services / non-stock items — ${grnNumber} (PO: ${po.doc_number})` }] : []),
           { account_code: supplier.code, debit: 0, credit: total, description: `Supplier Payable — ${supplier.name} (${grnNumber})` },
         ],
         created_by: userId,

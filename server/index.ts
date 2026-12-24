@@ -90,6 +90,7 @@ import authRouter         from './routes/auth';
 import dbRouter           from './routes/db';
 import kvRouter           from './routes/kv';
 import portalRouter       from './routes/portal';
+import periodLocksRouter  from './routes/period-locks';
 
 // ─── API Routes ──────────────────────────────────────────────────────────────
 app.use('/api/properties',   propertiesRouter);
@@ -106,6 +107,7 @@ app.use('/api/auth',         authRouter);
 app.use('/api/db',           dbRouter);
 app.use('/api/kv',           kvRouter);
 app.use('/api/portal',       portalRouter);
+app.use('/api/period-locks', periodLocksRouter);
 
 // Open the database connections and touch the biggest tables right after start, so the first screen a user opens after a
 // restart does not pay for cold connections (it took about 90 s instead of about 12 s).

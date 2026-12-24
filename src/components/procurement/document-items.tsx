@@ -38,7 +38,7 @@ export function ItemsCell({ items, quantityOf }: { items: DocItem[]; quantityOf?
 }
 
 /** Full item table for a detail view. */
-export function ItemsTable({ items, quantityLabel, extra = [] }: { items: DocItem[]; quantityLabel: string; extra?: string[] }) {
+export function ItemsTable({ items, quantityLabel, extra = [], hideRates = false }: { items: DocItem[]; quantityLabel: string; extra?: string[]; hideRates?: boolean }) {
   return (
     <div className="border rounded-lg overflow-x-auto">
       <table className="w-full text-xs">
@@ -48,8 +48,8 @@ export function ItemsTable({ items, quantityLabel, extra = [] }: { items: DocIte
             <th className="p-2.5 text-left">Property / Store</th>
             <th className="p-2.5 text-center">{quantityLabel}</th>
             {extra.map((e) => <th key={e} className="p-2.5 text-center">{e}</th>)}
-            <th className="p-2.5 text-right">Unit Rate</th>
-            <th className="p-2.5 text-right">Total (QAR)</th>
+            {!hideRates && <><th className="p-2.5 text-right">Unit Rate</th>
+            <th className="p-2.5 text-right">Total (QAR)</th></>}
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -59,8 +59,8 @@ export function ItemsTable({ items, quantityLabel, extra = [] }: { items: DocIte
               <td className="p-2.5 font-medium text-foreground">{i.location}</td>
               <td className="p-2.5 text-center font-mono font-medium">{n(i.quantity)} {i.uom}</td>
               {extra.map((e) => <td key={e} className="p-2.5 text-center font-mono">{i.extra?.[e] === undefined ? "—" : n(i.extra[e])}</td>)}
-              <td className="p-2.5 text-right font-mono">{i.rate.toLocaleString()}</td>
-              <td className="p-2.5 text-right font-mono font-bold">{(i.quantity * i.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+              {!hideRates && <><td className="p-2.5 text-right font-mono">{i.rate > 0 ? i.rate.toLocaleString() : "—"}</td>
+              <td className="p-2.5 text-right font-mono font-bold">{i.rate > 0 ? (i.quantity * i.rate).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}</td></>}
             </tr>
           ))}
           {!items.length && <tr><td colSpan={5 + extra.length} className="p-4 text-center text-muted-foreground">No item details were saved with this document.</td></tr>}

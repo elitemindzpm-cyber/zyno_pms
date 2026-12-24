@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -214,7 +215,7 @@ function TransactionsPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="font-semibold text-sm">{voucher.voucher_no}</div>
-                        <div className="text-xs text-muted-foreground">{info.label} - {voucher.voucher_date || "Shared voucher"}</div>
+                        <div className="text-xs text-muted-foreground">{info.label} - {showDate(voucher.voucher_date || "Shared voucher")}</div>
                         {voucher.notes && <div className="text-xs text-muted-foreground mt-0.5 truncate">{voucher.notes}</div>}
                       </div>
                       <div className="text-right flex-shrink-0">

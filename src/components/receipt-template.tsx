@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Image, pdf } from '@react-pdf/renderer';
 import { getDocumentBranding, type DocumentBranding } from '@/lib/document-branding';
@@ -245,7 +246,7 @@ const ReceiptDocument = ({ data }: { data: ReceiptData }) => {
                 <Text style={[styles.cellSNo, styles.cellText]}>{item.sNo || idx + 1}</Text>
                 <Text style={[styles.cellDesc, styles.cellText]}>{item.description}</Text>
                 <Text style={[styles.cellCheque, styles.cellText]}>{item.chequeRef}</Text>
-                <Text style={[styles.cellMat, styles.cellText]}>{item.maturityDate}</Text>
+                <Text style={[styles.cellMat, styles.cellText]}>{showDate(item.maturityDate)}</Text>
                 <Text style={[styles.cellType, styles.cellText]}>{item.type}</Text>
                 <Text style={[styles.cellPeriod, styles.cellText]}>{periodStr}</Text>
                 <Text style={[styles.cellBank, styles.cellText]}>{item.bankName || '—'}</Text>

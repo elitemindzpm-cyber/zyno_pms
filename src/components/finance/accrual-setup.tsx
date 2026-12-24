@@ -32,7 +32,7 @@ import {
 import { toast } from "sonner";
 import { db } from "@/lib/db";
 import { FinCostCentersApi, type FinCostCenter } from "@/lib/db-finance";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 
@@ -900,7 +900,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
                               variant="ghost"
                               className="h-7 w-7 text-emerald-600 hover:text-emerald-700"
                               title="Approve Schedule"
-                              onClick={() => void handleApprove(s)}
+                              onClick={() => void runSave(() => handleApprove(s))}
                             >
                               <FileCheck className="h-3.5 w-3.5" />
                             </Button>
@@ -923,7 +923,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
                             variant="ghost"
                             className="h-7 w-7"
                             title={s.status === "ACTIVE" ? "Pause Schedule" : "Resume Schedule"}
-                            onClick={() => void handlePauseResume(s)}
+                            onClick={() => void runSave(() => handlePauseResume(s))}
                           >
                             {s.status === "ACTIVE" ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 text-emerald-600" />}
                           </Button>
@@ -1122,7 +1122,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
               Cancel
             </Button>
-            <Button onClick={() => void handleCreateSubmit()} disabled={creating || previewLines.length === 0}>
+            <Button onClick={() => void runSave(() => handleCreateSubmit())} disabled={creating || previewLines.length === 0}>
               {creating && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Save &amp; Submit for Approval
             </Button>
@@ -1218,7 +1218,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
                     <Button variant="outline" className="text-rose-600" onClick={() => setActionDialog({ mode: "reject", schedule: detailSchedule, reason: "" })}>
                       Reject
                     </Button>
-                    <Button onClick={() => void handleApprove(detailSchedule)}>
+                    <Button onClick={() => void runSave(() => handleApprove(detailSchedule))}>
                       <FileCheck className="h-4 w-4 mr-1.5" /> Approve Schedule
                     </Button>
                   </>
@@ -1355,7 +1355,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
 
               <DialogFooter>
                 <Button variant="outline" onClick={() => setEditSchedule(null)} disabled={savingEdit}>Cancel</Button>
-                <Button onClick={() => void handleSaveEdit()} disabled={savingEdit}>
+                <Button onClick={() => void runSave(() => handleSaveEdit())} disabled={savingEdit}>
                   {savingEdit && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                   Save Changes
                 </Button>
@@ -1391,7 +1391,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setActionDialog(null)} disabled={submittingAction}>Cancel</Button>
-                <Button variant="destructive" onClick={() => void handleConfirmRejectOrTerminate()} disabled={submittingAction}>
+                <Button variant="destructive" onClick={() => void runSave(() => handleConfirmRejectOrTerminate())} disabled={submittingAction}>
                   {submittingAction && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                   {actionDialog.mode === "reject" ? "Confirm Reject" : "Confirm Termination"}
                 </Button>
@@ -1511,7 +1511,7 @@ export function AccrualSetupSubModule({ role }: { role: "admin" | "prop-mgr" | "
               Close
             </Button>
             <Button
-              onClick={() => void handlePostDueSubmit()}
+              onClick={() => void runSave(() => handlePostDueSubmit())}
               disabled={postingDue || selectedDueCount === 0}
               className="bg-emerald-600 hover:bg-emerald-700 text-white"
             >

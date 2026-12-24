@@ -265,3 +265,81 @@ export async function ensureVendorLedgerTx(
     vendorId: vendor?.id ?? null,
   };
 }
+
+/** Splits what a payment screen sent into the voucher number (PV series only) and the bank's own reference. */
+export function paymentReferences(referenceNo: unknown, bankReference: unknown): { referenceNo: string | null; bankReference: string | null } {
+  const ref = String(referenceNo ?? '').trim();
+  const bank = String(bankReference ?? '').trim().slice(0, 100);
+  const isPv = /^PV-\d{4}-\d{6}$/i.test(ref);
+  return { referenceNo: isPv ? ref.toUpperCase() : null, bankReference: bank || (!isPv && ref ? ref.slice(0, 100) : null) };
+}
+
+/** "A, B, C" cut to what the column holds, ending in "+N more". The full list stays on the invoice lines. */
+export function fitNameList(value: unknown, max = 255): string | null {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  if (text.length <= max) return text;
+  const names = text.split(',').map((n) => n.trim()).filter(Boolean);
+  for (let keep = names.length - 1; keep > 0; keep -= 1) {
+    const short = `${names.slice(0, keep).join(', ')} +${names.length - keep} more`;
+    if (short.length <= max) return short;
+  }
+  return text.slice(0, max);
+}
+
+export const FIXED_ASSET_GL_CODE = '11100';
+
+/**
+ * The fixed asset account of an asset category ("Furniture", "HVAC", ...) under 11100 Fixed Assets Cost.
+ * The chart came with land only, so the group and each category's account are created on first use.
+ */
+export async function ensureFixedAssetLedgerTx(tx: any, category: unknown): Promise<{ code: string; name: string }> {
+  const name = String(category || '').trim().slice(0, 200) || 'Other Fixed Assets';
+  // Lock the fixed asset group so two bookings of a new category do not create two accounts.
+  await tx.$queryRaw`SELECT id FROM coa_gl WHERE code = '11000' FOR UPDATE`;
+  const accounts: any[] = await tx.fin_coa_accounts.findMany({ where: { account_code: { startsWith: FIXED_ASSET_GL_CODE } } });
+  const found = accounts.find((a) => a.account_level === 'SL' && a.is_active && String(a.account_name).trim().toLowerCase() === name.toLowerCase());
+  if (found) return { code: found.account_code, name: found.account_name };
+
+  let gl = await tx.coa_gl.findUnique({ where: { code: FIXED_ASSET_GL_CODE } });
+  if (!gl) {
+    const land = await tx.coa_gl.findUnique({ where: { code: '11000' } });
+    if (land) {
+      gl = await tx.coa_gl.create({
+        data: {
+          code: FIXED_ASSET_GL_CODE, name: 'Fixed Assets Cost', normal_balance: 'Debit',
+          class_id: land.class_id, group_id: land.group_id, type_id: land.type_id,
+          class_code: land.class_code, group_code: land.group_code, type_code: land.type_code,
+        },
+      });
+    }
+  }
+  let parent = accounts.find((a) => a.account_code === FIXED_ASSET_GL_CODE);
+  if (!parent) {
+    parent = await tx.fin_coa_accounts.create({
+      data: { account_code: FIXED_ASSET_GL_CODE, account_name: 'Fixed Assets Cost', account_type: 'Assets', group_name: 'Fixed Assets', class_name: 'Fixed Assets', account_level: 'GL' },
+    });
+  }
+  const code = nextChildLedgerCode(FIXED_ASSET_GL_CODE, accounts.map((a) => String(a.account_code)));
+  if (gl && !(await tx.coa_sl.findUnique({ where: { code } }))) {
+    await tx.coa_sl.create({
+      data: {
+        code, name, normal_balance: 'Debit', gl_id: gl.id, gl_code: gl.code,
+        class_id: gl.class_id, group_id: gl.group_id, type_id: gl.type_id,
+        class_code: gl.class_code, group_code: gl.group_code, type_code: gl.type_code,
+      },
+    });
+  }
+  await tx.fin_coa_accounts.create({
+    data: { account_code: code, account_name: name, account_type: 'Assets', parent_id: parent.id, parent_account_id: parent.id, group_name: 'Fixed Assets', class_name: 'Fixed Assets', account_level: 'SL' },
+  });
+  return { code, name };
+}
+
+/** 11100 with [11100001, 11100002] -> 11100003 */
+export function nextChildLedgerCode(parent: string, existing: string[]): string {
+  const max = existing
+    .filter((c) => c.startsWith(parent) && c.length === parent.length + 3)
+    .reduce((m, c) => Math.max(m, Number(c.slice(parent.length)) || 0), 0);
+  return `${parent}${String(max + 1).padStart(3, '0')}`;
+}

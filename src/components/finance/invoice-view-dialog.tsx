@@ -1,10 +1,13 @@
-import React, { useMemo } from "react";
+import { showDate } from "@/lib/date-utils";
+import React, { useMemo, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Printer, Download, Building2, Calendar, FileText, CheckCircle2, Clock, AlertTriangle, ShieldCheck } from "lucide-react";
 import type { ReceivableInvoice } from "@/lib/finance/finance-store";
-import { getDocumentBranding } from "@/lib/document-branding";
+import { getDocumentBranding, confirmedCompanyDetails } from "@/lib/document-branding";
+import { printElement } from "@/lib/print-element";
+import { toast } from "sonner";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
 
 interface InvoiceViewDialogProps {
@@ -60,16 +63,24 @@ function numberToWords(amount: number): string {
 }
 
 export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails }: InvoiceViewDialogProps) {
+  // Read again each time an invoice is opened, so a corrected address shows without reloading the page.
+  const branding = useMemo(() => getDocumentBranding(), [invoice?.invoice_no, open]);
+  const printRef = useRef<HTMLDivElement>(null);
   if (!invoice) return null;
 
-  const branding = useMemo(() => getDocumentBranding(), []);
+  const company = confirmedCompanyDetails(branding);
+  const registration = [company.crNumber && `CR No: ${company.crNumber}`, company.taxNumber && `Tax Reg: ${company.taxNumber}`].filter(Boolean).join(" • ");
+  const contact = [company.phone && `Tel: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(" • ");
+  // The customer sees what the charge is for, not the ledger code it is booked to ("41100 - Rental Revenue").
+  const chargeName = String(invoice.stream || "").replace(/^\s*\d{3,}\s*[-–—:]\s*/, "").trim() || "Rent";
   const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
 
   const isPaid = invoice.status === "Paid";
   const isOverdue = invoice.status === "Overdue";
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    const ok = await printElement(printRef.current, `Invoice ${invoice.invoice_no}`);
+    if (!ok) toast.error("The invoice could not be opened for printing.");
   };
 
   const handleDownloadCSV = () => {
@@ -80,10 +91,10 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
       ["Customer / Tenant", invoice.tenant],
       ["Property", invoice.property],
       ["Unit", invoice.unit],
-      ["Revenue Stream", invoice.stream],
+      ["Description", chargeName],
       ["Amount (QAR)", invoice.amount],
       ["Status", invoice.status],
-    ].map(e => e.join(",")).join("\n");
+    ].map(e => e.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -98,37 +109,6 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 border shadow-2xl rounded-xl">
-        <style dangerouslySetInnerHTML={{ __html: `
-          @media print {
-            @page {
-              size: A4 portrait;
-              margin: 10mm;
-            }
-            html, body {
-              overflow: visible !important;
-              height: auto !important;
-              background: #ffffff !important;
-            }
-            body * { visibility: hidden; }
-            #printable-invoice, #printable-invoice * { 
-              visibility: visible; 
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            #printable-invoice { 
-              position: absolute; 
-              left: 0; 
-              top: 0; 
-              width: 100%; 
-              padding: 0; 
-              margin: 0;
-              border: none !important;
-              box-shadow: none !important;
-              background: #ffffff !important;
-            }
-          }
-        `}} />
-
         {/* Action Bar Header */}
         <div className="flex flex-wrap items-center justify-between gap-y-2 px-4 sm:px-6 py-3.5 bg-muted/60 border-b">
           <div className="flex items-center gap-2">
@@ -149,7 +129,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
         </div>
 
         {/* Printable Invoice Document */}
-        <div id="printable-invoice" className="p-8 space-y-6 text-foreground bg-card">
+        <div id="printable-invoice" ref={printRef} className="p-8 space-y-6 text-foreground bg-card">
           {/* Official Letterhead Banner as on Receipts & Lease Contracts */}
           <div className="w-full rounded-lg overflow-hidden border border-border/40 shadow-xs max-h-24 sm:max-h-28 mb-3 bg-white flex items-center justify-center">
             <img
@@ -169,13 +149,14 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
               <p className="text-xs text-muted-foreground mt-1">
                 <span className="font-semibold text-foreground">{branding.legalEntityName || "ZYNO Property Management System"}</span> &bull; Real Estate Operations &amp; Asset Management
               </p>
-              <p className="text-xs text-muted-foreground">{branding.address || "-"}</p>
-              <p className="text-xs text-muted-foreground font-mono">
-                CR No: {branding.crNumber || "-"} &bull; Tax Reg: {branding.taxNumber || "-"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Tel: {branding.phone || "-"} &bull; Email: {branding.email || "-"}
-              </p>
+              {company.address && <p className="text-xs text-muted-foreground">{company.address}{company.poBox ? ` • P.O. Box ${company.poBox}` : ""}</p>}
+              {registration && <p className="text-xs text-muted-foreground font-mono">{registration}</p>}
+              {contact && <p className="text-xs text-muted-foreground">{contact}</p>}
+              {!company.address && (
+                <p data-print-hide className="text-[11px] text-amber-700 mt-1">
+                  Office address not set. Enter it in Admin &gt; Branding &gt; Registered Address and it will print here.
+                </p>
+              )}
             </div>
 
             <div className="sm:text-right">
@@ -184,8 +165,8 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
               </span>
               <p className="text-xl font-mono font-bold text-foreground">{invoice.invoice_no}</p>
               <div className="text-xs space-y-1 mt-2 text-muted-foreground font-medium">
-                <p>Issue Date: <span className="font-mono text-foreground font-semibold">{invoice.date}</span></p>
-                <p>Due Date: <span className="font-mono text-foreground font-semibold">{invoice.due_date}</span></p>
+                <p>Issue Date: <span className="font-mono text-foreground font-semibold">{showDate(invoice.date)}</span></p>
+                <p>Due Date: <span className="font-mono text-foreground font-semibold">{showDate(invoice.due_date)}</span></p>
                 <p>Payment Terms: <span className="text-foreground">Due Upon Receipt</span></p>
               </div>
             </div>
@@ -218,8 +199,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
               </span>
               <p className="font-semibold text-foreground">{invoice.property}</p>
               <p className="text-muted-foreground">Unit Reference: <strong className="font-mono text-primary">{invoice.unit}</strong></p>
-              <p className="text-muted-foreground">Revenue Stream: <span className="font-mono">{invoice.stream}</span></p>
-              <p className="text-muted-foreground">GL Account Code: <span className="font-mono font-bold text-foreground">{invoice.account_code || "41100"}</span></p>
+              <p className="text-muted-foreground">Charge: <span className="text-foreground">{chargeName}</span></p>
             </div>
           </div>
 
@@ -230,7 +210,6 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
                 <tr>
                   <th className="px-4 py-2.5 text-left">#</th>
                   <th className="px-4 py-2.5 text-left">Description</th>
-                  <th className="px-4 py-2.5 text-left">Account / Stream</th>
                   <th className="px-4 py-2.5 text-center">Period</th>
                   <th className="px-4 py-2.5 text-right">Amount (QAR)</th>
                 </tr>
@@ -239,13 +218,12 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
                 <tr className="hover:bg-muted/20">
                   <td className="px-4 py-3 font-mono text-muted-foreground">1</td>
                   <td className="px-4 py-3">
-                    <p className="font-semibold text-foreground">{invoice.stream.replace(/^\d+\s*[-–—]\s*/, "")}</p>
+                    <p className="font-semibold text-foreground">{chargeName}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Charges for {invoice.property} &bull; Unit {invoice.unit} &bull; Due: {invoice.due_date}
+                      Charges for {invoice.property} &bull; Unit {invoice.unit} &bull; Due: {showDate(invoice.due_date)}
                     </p>
                   </td>
-                  <td className="px-4 py-3 font-mono text-muted-foreground">{invoice.stream}</td>
-                  <td className="px-4 py-3 text-center text-muted-foreground">{invoice.date.slice(0, 7)}</td>
+                  <td className="px-4 py-3 text-center text-muted-foreground">{invoice.billingPeriod || invoice.date.slice(0, 7)}</td>
                   <td className="px-4 py-3 text-right font-mono font-bold text-foreground">
                     {invoice.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
@@ -253,17 +231,17 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
               </tbody>
               <tfoot className="bg-muted/40 font-semibold border-t">
                 <tr>
-                  <td colSpan={4} className="px-4 py-2 text-right text-muted-foreground">Subtotal:</td>
+                  <td colSpan={3} className="px-4 py-2 text-right text-muted-foreground">Subtotal:</td>
                   <td className="px-4 py-2 text-right font-mono">
                     {invoice.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} QAR
                   </td>
                 </tr>
                 <tr>
-                  <td colSpan={4} className="px-4 py-2 text-right text-muted-foreground">Tax / VAT (0%):</td>
+                  <td colSpan={3} className="px-4 py-2 text-right text-muted-foreground">Tax / VAT (0%):</td>
                   <td className="px-4 py-2 text-right font-mono">0.00 QAR</td>
                 </tr>
                 <tr className="border-t-2 border-primary/20 text-sm font-bold bg-primary/5">
-                  <td colSpan={4} className="px-4 py-3 text-right text-foreground">Total Payable Amount:</td>
+                  <td colSpan={3} className="px-4 py-3 text-right text-foreground">Total Payable Amount:</td>
                   <td className="px-4 py-3 text-right font-mono text-primary text-base">
                     {invoice.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} QAR
                   </td>
@@ -284,10 +262,19 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
               <span className="font-bold text-[10px] uppercase tracking-wider text-primary flex items-center gap-1">
                 <ShieldCheck className="h-3.5 w-3.5" /> Official Bank Remittance Details
               </span>
-              <p className="text-muted-foreground">Bank Name: <strong className="text-foreground">Commercial Bank of Qatar (CBQ) / Dukhan Bank</strong></p>
-              <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{branding.legalEntityName || "ZYNO Property Management System"}</strong></p>
-              <p className="text-muted-foreground font-mono">IBAN: <strong className="text-foreground">QA52 CBQA 0000 0000 1289 4012 34</strong></p>
-              <p className="text-muted-foreground font-mono">SWIFT Code: <strong className="text-foreground">CBQAQAQA</strong></p>
+              {branding.remittance?.iban ? (
+                <>
+                  {branding.remittance.bankName && <p className="text-muted-foreground">Bank Name: <strong className="text-foreground">{branding.remittance.bankName}</strong></p>}
+                  <p className="text-muted-foreground">Account Name: <strong className="text-foreground">{branding.remittance.accountName || branding.legalEntityName}</strong></p>
+                  <p className="text-muted-foreground font-mono">IBAN: <strong className="text-foreground">{branding.remittance.iban}</strong></p>
+                  {branding.remittance.swift && <p className="text-muted-foreground font-mono">SWIFT Code: <strong className="text-foreground">{branding.remittance.swift}</strong></p>}
+                </>
+              ) : (
+                <>
+                  <p className="text-muted-foreground">Please contact our accounts department for bank transfer details.</p>
+                  <p data-print-hide className="text-[11px] text-amber-700">Bank details not set. Enter them in Admin &gt; Branding and they will print here.</p>
+                </>
+              )}
               <p className="text-[10px] text-muted-foreground mt-1">Please quote invoice number <strong>{invoice.invoice_no}</strong> in payment remarks.</p>
             </div>
 

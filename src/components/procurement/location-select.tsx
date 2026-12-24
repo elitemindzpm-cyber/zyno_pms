@@ -11,6 +11,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 
 const STORES_KEY = "proc_stores";
 export const DEFAULT_STORE = "Main Facility Stores";
+/** A line with no property or named store is bought into stock: it lands in Stock in Hand, not on a building. */
+export const VIRTUAL_STORE = "Virtual Store (Stock in Hand)";
 const STORE_PREFIX = "Store: ";
 
 export function loadStores(): string[] {
@@ -71,7 +73,7 @@ export function LocationSelect({ propertyId = "", storeName = "", properties = [
       >
         <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Select warehouse / store" /></SelectTrigger>
         <SelectContent>
-          {!storesOnly && <SelectItem value={NONE}>Not specified</SelectItem>}
+          {!storesOnly && <SelectItem value={NONE}>{VIRTUAL_STORE}</SelectItem>}
           <SelectGroup>
             <SelectLabel className="text-[11px]">Warehouses / stores</SelectLabel>
             {shown.map((s) => <SelectItem key={s} value={`store:${s}`}>{s}</SelectItem>)}

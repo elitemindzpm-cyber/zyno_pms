@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { billingEndDate, isLeaseBillable } from "@/lib/lease-availability";
 import React, { useState, useMemo } from "react";
@@ -500,11 +501,11 @@ export function UnbilledUnitsReportSubModule() {
 
       const baseRent = Number(u.rent) || 0;
       const tenantName =
-        u.currentTenant || (isOccupied ? `Resident (${unitName})` : "Vacant — No Active Tenant");
+        u.currentTenant || (isOccupied ? "Tenant not recorded" : "Vacant — No Active Tenant");
       const matchedInv = findInvoiceForUnit(
         propName,
         unitName,
-        isOccupied ? tenantName : undefined,
+        isOccupied ? u.currentTenant || undefined : undefined,
       );
 
       let unbilledReason = "Invoice Not Generated for Period";
@@ -525,7 +526,7 @@ export function UnbilledUnitsReportSubModule() {
         property: propName,
         occupancyStatus: occStatus,
         tenantName,
-        contractNumber: isOccupied ? `CNT-${unitName.replace(/\W/g, "")}` : "—",
+        contractNumber: "—",
         leaseStartDate: "—",
         leaseEndDate: u.contractEndDate || "—",
         monthlyRent: baseRent,
@@ -677,8 +678,8 @@ export function UnbilledUnitsReportSubModule() {
         { header: "Occupancy Status", accessor: (r) => r.occupancyStatus, width: 16 },
         { header: "Tenant / Customer Name", accessor: (r) => r.tenantName, width: 28 },
         { header: "Lease / Contract #", accessor: (r) => r.contractNumber, width: 18 },
-        { header: "Lease Start Date", accessor: (r) => r.leaseStartDate, width: 15 },
-        { header: "Lease End Date", accessor: (r) => r.leaseEndDate, width: 15 },
+        { header: "Lease Start Date", accessor: (r) => showDate(r.leaseStartDate), width: 15 },
+        { header: "Lease End Date", accessor: (r) => showDate(r.leaseEndDate), width: 15 },
         { header: "Billing Period", accessor: () => effectivePeriod.label, width: 18 },
         { header: "Monthly Rent (QAR)", accessor: (r) => r.monthlyRent, width: 18 },
         { header: "Expected Billing (QAR)", accessor: (r) => r.expectedBillingAmount, width: 20 },
@@ -1095,7 +1096,7 @@ export function UnbilledUnitsReportSubModule() {
             <div className="text-right text-xs font-mono">
               <p className="font-bold">Billing Period: {effectivePeriod.label}</p>
               <p className="text-muted-foreground">
-                Generated: {new Date().toISOString().split("T")[0]}
+                Generated: {showDate(new Date())}
               </p>
               <p className="text-rose-600 font-bold">
                 Unbilled Units: {kpiStats.unbilledCount} (QAR{" "}
@@ -1105,7 +1106,7 @@ export function UnbilledUnitsReportSubModule() {
           </div>
         </div>
 
-        <div className="flex justify-end px-1 text-xs text-muted-foreground">
+        <div className="px-1 text-right text-xs text-muted-foreground">
             Showing <strong className="text-foreground">{filteredRows.length}</strong> unit records
             for{" "}
             <strong className="text-foreground">
@@ -1116,7 +1117,7 @@ export function UnbilledUnitsReportSubModule() {
 
         {/* Report Table */}
         <div className="min-w-0 border rounded-lg overflow-x-auto bg-card shadow-xs">
-          <Table className="min-w-[1400px]">
+          <Table className="min-w-[1080px]">
             <TableHeader>
               <TableRow className="bg-muted/50 text-xs">
                 <TableHead className="w-10 text-center font-bold">#</TableHead>
@@ -1164,7 +1165,7 @@ export function UnbilledUnitsReportSubModule() {
                         {idx + 1}
                       </TableCell>
                       <TableCell
-                        className="font-medium text-foreground max-w-[180px] truncate"
+                        className="font-medium text-foreground min-w-[130px] whitespace-normal break-words"
                         title={row.property}
                       >
                         {row.property}
@@ -1187,7 +1188,7 @@ export function UnbilledUnitsReportSubModule() {
                         </Badge>
                       </TableCell>
                       <TableCell
-                        className="font-semibold text-foreground max-w-[190px] truncate"
+                        className="font-semibold text-foreground min-w-[140px] whitespace-normal break-words"
                         title={row.tenantName}
                       >
                         {row.tenantName}
@@ -1196,7 +1197,7 @@ export function UnbilledUnitsReportSubModule() {
                         <div>{row.contractNumber}</div>
                         {(row.leaseStartDate !== "—" || row.leaseEndDate !== "—") && (
                           <div className="text-[10px] text-muted-foreground/80">
-                            {row.leaseStartDate} &rarr; {row.leaseEndDate}
+                            {showDate(row.leaseStartDate)} &rarr; {showDate(row.leaseEndDate)}
                           </div>
                         )}
                       </TableCell>
@@ -1223,7 +1224,7 @@ export function UnbilledUnitsReportSubModule() {
                         )}
                       </TableCell>
                       <TableCell
-                        className="text-muted-foreground max-w-[220px] truncate"
+                        className="text-muted-foreground min-w-[150px] whitespace-normal break-words"
                         title={row.unbilledReason}
                       >
                         {row.unbilledReason}

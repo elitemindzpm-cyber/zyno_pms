@@ -7,11 +7,16 @@ import prisma, { txn } from '../lib/prisma';
 import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/middleware';
 import { dbAllowed } from '../lib/db-policy';
 import { postManualVoucher, resolveUnitSl, assertPeriodOpen } from '../lib/finance-rpc';
+import { assertModulePeriodOpen } from '../lib/module-periods';
 import { money as money2 } from '../lib/money';
+import { apSettlement, grnSettlement } from '../lib/ap-settlement';
 import {
   ensureStockInventoryAccountTx,
   ensureVendorLedgerTx,
   buildVendorAllocationPlan,
+  paymentReferences,
+  fitNameList,
+  ensureFixedAssetLedgerTx,
 } from '../lib/vendor-ledger';
 import {
   createBankAccountWithCoa,
@@ -380,10 +385,11 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
     if (!v) return res.status(404).json({ error: 'Entry not found' });
     const lines = await prisma.$queryRaw<any[]>`
       SELECT l.id, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name, l.debit_amount, l.credit_amount,
-             l.description, l.property_id, p.title AS property_name
+             l.description, l.property_id, p.title AS property_name, u.unit_ref
         FROM fin_voucher_lines l
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
         LEFT JOIN properties p ON p.id = l.property_id
+        LEFT JOIN units u ON u.id = l.unit_id
        WHERE l.voucher_id = ${v.id}
        ORDER BY l.created_at, l.id`;
     const ap = await prisma.$queryRaw<any[]>`SELECT invoice_no, vendor, due_date, status, paid_amount FROM fin_ap_invoices WHERE voucher_number = ${v.voucher_number} LIMIT 1`;
@@ -396,7 +402,7 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
         lines: lines.map((l) => ({
           id: l.id, account_code: String(l.account_code || ''), account_name: l.account_name || '',
           debit: Number(l.debit_amount) || 0, credit: Number(l.credit_amount) || 0,
-          description: l.description || '', property_id: l.property_id || null, property_name: l.property_name || '',
+          description: l.description || '', property_id: l.property_id || null, property_name: l.property_name || '', unit_ref: l.unit_ref || '',
         })),
       },
     });
@@ -446,6 +452,7 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
     const rawLines: any[] = Array.isArray(b.lines) ? b.lines : [];
     const lines = rawLines
       .map((l) => ({
+        id: l.id ? String(l.id) : '',
         account_code: String(l.account_code || '').trim(),
         debit: money2(Number(l.debit) || 0), credit: money2(Number(l.credit) || 0),
         description: String(l.description || '').trim() || null,
@@ -474,16 +481,20 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
       const missing = codes.filter((c) => !byCode.has(c));
       if (missing.length) throw Object.assign(new Error(`Not active accounts in the chart of accounts: ${missing.join(', ')}`), { status: 400 });
 
-      const old = await tx.$queryRaw<any[]>`SELECT tenant_id, lease_id, unit_id, customer_id, cost_center_id, source_type, source_id, property_id FROM fin_voucher_lines WHERE voucher_id = ${v.id} LIMIT 1`;
+      const old = await tx.$queryRaw<any[]>`SELECT id, tenant_id, lease_id, unit_id, customer_id, cost_center_id, source_type, source_id, property_id FROM fin_voucher_lines WHERE voucher_id = ${v.id} ORDER BY created_at, id`;
       const keep = old[0] || {};
+      // Each line keeps its own unit, tenant and cost center; only a newly added line takes them from the first line.
+      const oldById = new Map(old.map((o) => [String(o.id), o]));
+      const dimsOf = (l: { id: string }) => oldById.get(l.id) || keep;
       const tenantId = keep.tenant_id || v.tenant_id;
       await tx.$executeRaw`DELETE FROM fin_voucher_lines WHERE voucher_id = ${v.id}`;
       for (const l of lines) {
         const acc = byCode.get(l.account_code);
+        const dim = dimsOf(l);
         await tx.$executeRaw`INSERT INTO fin_voucher_lines
           (id, voucher_id, account_id, account_code, account_name, debit_amount, credit_amount, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, source_type, source_id, created_at)
           VALUES (${randomUUID()}, ${v.id}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
-                  ${keep.lease_id ?? null}, ${l.property_id ?? keep.property_id ?? null}, ${keep.unit_id ?? null}, ${keep.customer_id ?? null}, ${keep.cost_center_id ?? null},
+                  ${dim.lease_id ?? null}, ${l.property_id ?? dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null},
                   ${keep.source_type ?? null}, ${keep.source_id ?? null}, NOW(6))`;
       }
       const narration = typeof b.description === 'string' && b.description.trim() ? b.description.trim() : v.description;
@@ -493,10 +504,11 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
         let n = 1;
         for (const l of lines) {
           const acc = byCode.get(l.account_code);
+          const dim = dimsOf(l);
           await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
             (id, event_id, line_number, account_id, account_code, account_name, debit, credit, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, metadata, created_at)
             VALUES (${randomUUID()}, ${v.accounting_event_id}, ${n++}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
-                    ${keep.lease_id ?? null}, ${l.property_id ?? keep.property_id ?? null}, ${keep.unit_id ?? null}, ${keep.customer_id ?? null}, ${keep.cost_center_id ?? null}, '{}', NOW(6))`;
+                    ${dim.lease_id ?? null}, ${l.property_id ?? dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null}, '{}', NOW(6))`;
         }
         await tx.$executeRaw`UPDATE fin_accounting_events SET event_date = ${newDate}, posting_date = ${newDate}, description = ${narration} WHERE id = ${v.accounting_event_id}`;
       }
@@ -1258,7 +1270,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
              COALESCE(l.description, v.description) AS description,
              l.debit_amount AS debit,
              l.credit_amount AS credit,
-             CASE WHEN EXISTS (SELECT 1 FROM employees emp WHERE emp.employee_id_code = cc.code) THEN 'Corporate Office / Head Office' ELSE COALESCE(p.title, cc.name) END AS property_name,
+             COALESCE(p.title, CASE WHEN cc.id IS NOT NULL THEN 'Corporate Office / Head Office' END) AS property_name,
              cc.name AS cost_center_name,
              u.unit_ref AS unit_ref,
              COALESCE(cu.display_name, cu.full_name) AS tenant_name
@@ -1416,7 +1428,9 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
         if (origin && origin !== 'RENT_INVOICE') continue;
         const ref = String(ev.reference_number || ev.id);
         // Already reversed by an earlier run (any vacate date).
-        const done = await tx.$queryRaw<any[]>`SELECT id FROM fin_accounting_events WHERE reference_number = ${`REV-${ref}`} AND status = 'POSTED' LIMIT 1`;
+        const reversalKey = `EVACATE|${lease.id}|${ev.id}`;
+        const done = await tx.$queryRaw<any[]>`SELECT id FROM fin_accounting_events
+          WHERE (idempotency_key = ${reversalKey} OR reference_number = ${`REV-${ref}`}) AND status = 'POSTED' LIMIT 1`;
         if (done.length) continue;
         const lines = await tx.$queryRaw<any[]>`SELECT credit FROM fin_accounting_event_lines WHERE event_id = ${ev.id} AND account_code = '41100001'`;
         const rent = money2(lines.reduce((s, l) => s + Number(l.credit || 0), 0));
@@ -1449,7 +1463,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
         await postManualVoucher({
           voucher_date: new Date().toISOString().slice(0, 10),
           voucher_type: 'Journal',
-          reference_no: `REV-${ref}`,
+          // No reference: it takes the next JV number, like every other journal. The invoice is named in the description.
           description: `Rent Invoice Reversal - ${ref} (Early tenant vacate effective ${vacate}; contractual expiry was ${leaseEnd})`,
           lines: [
             { account_code: debitCode, debit: amount, credit: 0, description: 'Unearned rent reversal' },
@@ -1462,7 +1476,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           source_type: 'EARLY_VACATE_REVERSAL',
           source_id: lease.id,
           created_by: userId,
-          idempotency_key: `EVACATE|${lease.id}|${ev.id}`,
+          idempotency_key: reversalKey,
         }, tx);
         count += 1;
         total = money2(total + amount);
@@ -1547,12 +1561,13 @@ router.get('/journals', async (req: Request, res: Response) => {
       SELECT v.id AS vid, v.voucher_number AS je_no, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS posting_date,
              v.reference_no AS reference, v.description AS narration, v.total_amount AS amount,
              l.id AS lid, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name,
-             l.debit_amount AS debit, l.credit_amount AS credit,
-             CASE WHEN EXISTS (SELECT 1 FROM employees emp WHERE emp.employee_id_code = cc.code) THEN 'Corporate Office / Head Office' ELSE COALESCE(p.title, cc.name) END AS property_name
+             l.debit_amount AS debit, l.credit_amount AS credit, v.source_type AS source_type, u.unit_ref AS unit_ref, cc.name AS cost_center_name,
+             COALESCE(p.title, CASE WHEN cc.id IS NOT NULL THEN 'Corporate Office / Head Office' END) AS property_name
         FROM fin_vouchers v
         JOIN fin_voucher_lines l ON l.voucher_id = v.id
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
         LEFT JOIN properties p ON p.id = l.property_id
+        LEFT JOIN units u ON u.id = l.unit_id
         LEFT JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id
        WHERE LOWER(v.status) = 'posted' AND LOWER(v.voucher_type) IN ('journal', 'jv', 'journal voucher')
        ORDER BY v.voucher_date DESC, v.created_at DESC, l.created_at ASC
@@ -1564,11 +1579,11 @@ router.get('/journals', async (req: Request, res: Response) => {
       let j = byVoucher.get(r.vid);
       if (!j) {
         j = { id: String(r.vid), je_no: r.je_no, posting_date: r.posting_date, reference: r.reference || r.je_no, narration: r.narration || '',
-          dr_account: '', dr_code: '', cr_account: '', cr_code: '', amount: Number(r.amount) || 0, status: 'Posted', lines: [] as any[] };
+          dr_account: '', dr_code: '', cr_account: '', cr_code: '', amount: Number(r.amount) || 0, status: 'Posted', source_type: r.source_type || undefined, lines: [] as any[] };
         byVoucher.set(r.vid, j);
       }
       const debit = Number(r.debit) || 0; const credit = Number(r.credit) || 0;
-      j.lines.push({ id: String(r.lid), type: debit > 0 ? 'DR' : 'CR', account: r.account_name || r.account_code, account_code: r.account_code, amount: debit > 0 ? debit : credit, property_name: r.property_name || '' });
+      j.lines.push({ id: String(r.lid), type: debit > 0 ? 'DR' : 'CR', account: r.account_name || r.account_code, account_code: r.account_code, amount: debit > 0 ? debit : credit, property_name: r.property_name || '', unit_ref: r.unit_ref || undefined, cost_center_name: r.cost_center_name || undefined });
       if (debit > 0 && !j.dr_code) { j.dr_code = r.account_code; j.dr_account = r.account_name || r.account_code; }
       if (credit > 0 && !j.cr_code) { j.cr_code = r.account_code; j.cr_account = r.account_name || r.account_code; }
     }
@@ -1802,7 +1817,9 @@ router.get('/petty-cash', async (req: Request, res: Response) => {
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view petty cash' });
     const rows = await prisma.$queryRaw<any[]>`
       SELECT l.id AS id, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS date, v.voucher_number AS voucher,
-             COALESCE(l.description, v.description) AS description, l.debit_amount AS debit, l.credit_amount AS credit
+             COALESCE(l.description, v.description) AS description, l.debit_amount AS debit, l.credit_amount AS credit,
+             (SELECT MAX(p.title) FROM fin_voucher_lines x JOIN properties p ON p.id = x.property_id WHERE x.voucher_id = v.id AND x.debit_amount > 0) AS property,
+             (SELECT MAX(c.name) FROM fin_voucher_lines x JOIN fin_cost_centers c ON c.id = x.cost_center_id WHERE x.voucher_id = v.id AND x.debit_amount > 0) AS cost_center
         FROM fin_voucher_lines l
         JOIN fin_vouchers v ON v.id = l.voucher_id
        WHERE LOWER(v.status) = 'posted' AND l.account_code = ${PETTY_CASH_CODE}
@@ -1813,7 +1830,7 @@ router.get('/petty-cash', async (req: Request, res: Response) => {
       balance += debit - credit;
       const text = String(r.description || '');
       const m = text.match(/^(.*?)\s*\|\s*Paid to:\s*(.*)$/i);
-      return { id: String(r.id), date: r.date, voucher: r.voucher, expense: m ? m[1] : text, paid_to: m ? m[2] : '', amount: credit > 0 ? credit : debit, kind: credit > 0 ? 'expense' : 'topup', balance };
+      return { id: String(r.id), date: r.date, voucher: r.voucher, expense: m ? m[1] : text, paid_to: m ? m[2] : '', amount: credit > 0 ? credit : debit, kind: credit > 0 ? 'expense' : 'topup', balance, property: r.property || null, cost_center: r.cost_center || null };
     });
     const spent = entries.filter((e) => e.kind === 'expense').reduce((a, e) => a + e.amount, 0);
     const funded = entries.filter((e) => e.kind === 'topup').reduce((a, e) => a + e.amount, 0);
@@ -1898,11 +1915,12 @@ function arRow(r: any) {
 function apRow(r: any) {
   let lines: any[] | undefined;
   try { lines = r.lines_json ? JSON.parse(r.lines_json) : undefined; } catch { lines = undefined; }
+  const settled = apSettlement({ total: r.amount, status: r.status, paidAmount: r.paid_amount, receiptsPaid: r.receipts_paid });
   return {
     id: String(r.id), invoice_no: r.invoice_no, vendor: r.vendor || '', date: dateOnly(r.invoice_date), voucher_date: dateOnly(r.voucher_date) || undefined,
     due_date: dateOnly(r.due_date), account: r.account || '', account_code: r.account_code, stream: r.stream || undefined,
-    amount: Number(r.amount) || 0, status: r.status, property: r.property || undefined, lines,
-    voucher_number: r.voucher_number || undefined,
+    amount: Number(r.amount) || 0, status: settled.status, paid_amount: settled.paid, property: r.property || undefined, lines,
+    voucher_number: r.voucher_number || undefined, payment_voucher_number: r.last_payment_voucher || r.payment_voucher_number || undefined,
   };
 }
 
@@ -2068,7 +2086,17 @@ router.get('/ap-invoices', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view payable invoices' });
-    const rows = await prisma.$queryRaw<any[]>`SELECT * FROM fin_ap_invoices ORDER BY invoice_date DESC, created_at DESC LIMIT 5001`;
+    // Paid so far also counts the supplier payments recorded against the invoice whose voucher is still in the ledger.
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT a.*, pay.receipts_paid, pay.last_payment_voucher
+        FROM fin_ap_invoices a
+        LEFT JOIN (SELECT r.tenant_id, r.invoice_number, LOWER(TRIM(r.vendor_name)) AS vendor_key,
+                          SUM(r.amount_paid) AS receipts_paid, MAX(r.voucher_number) AS last_payment_voucher
+                     FROM fin_payment_receipts r
+                    WHERE EXISTS (SELECT 1 FROM fin_vouchers v WHERE v.voucher_number = r.voucher_number AND LOWER(v.status) = 'posted')
+                    GROUP BY r.tenant_id, r.invoice_number, LOWER(TRIM(r.vendor_name))) pay
+          ON pay.tenant_id = a.tenant_id AND pay.invoice_number = a.invoice_no AND pay.vendor_key = LOWER(TRIM(a.vendor))
+       ORDER BY a.invoice_date DESC, a.created_at DESC LIMIT 5001`;
     const truncated = rows.length > 5000;
     const sliced = truncated ? rows.slice(0, 5000) : rows;
     res.json({ data: sliced.map(apRow), truncated, limit: 5000 });
@@ -2095,14 +2123,16 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
     const total = money2(debitLines.reduce((a, l) => a + l.debit, 0));
     if (!debitLines.length) return res.status(400).json({ error: 'The invoice needs at least one expense line with an account and amount' });
 
-    await txn(async (tx) => {
+    const voucherNumber = await txn(async (tx) => {
       const exists = await tx.$queryRaw<any[]>`SELECT id FROM fin_ap_invoices WHERE invoice_no = ${invoiceNo} LIMIT 1 FOR UPDATE`;
       if (exists.length) { const err: any = new Error(`Invoice ${invoiceNo} already exists`); err.status = 409; throw err; }
       // Credit the supplier's own ledger (21000xxx), so the supplier balance and its payments (which debit that
       // ledger) agree. Without a supplier name it falls back to the control account.
       const apLedger = String(b.vendor || '').trim() ? await ensureVendorLedgerTx(tx, { vendorName: String(b.vendor).trim() }) : null;
       const posted = await postManualVoucher({
-        voucher_date: date, voucher_type: 'Journal', reference_no: invoiceNo,
+        voucher_date: date, voucher_type: 'Journal',
+        // The supplier's own invoice number is not a voucher number: suppliers reuse numbers and it hid the document number.
+        number_series: 'PIV', source_type: 'AP_INVOICE',
         idempotency_key: `AP_CREATE|${invoiceNo}`,
         description: `Invoice ${invoiceNo} from ${b.vendor || ''}`.trim(),
         lines: [...debitLines, { account_code: apLedger?.code || AP_CONTROL_CODE, debit: 0, credit: total }],
@@ -2110,15 +2140,16 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
       }, tx);
       await tx.$executeRaw`INSERT INTO fin_ap_invoices
         (id, invoice_no, vendor, property, invoice_date, voucher_date, due_date, account, account_code, stream, amount, status, lines_json, voucher_number)
-        VALUES (${randomUUID()}, ${invoiceNo}, ${b.vendor || null}, ${b.property || null}, ${ymd(b.date) || date}, ${ymd(b.voucher_date)}, ${ymd(b.due_date)},
+        VALUES (${randomUUID()}, ${invoiceNo}, ${b.vendor || null}, ${fitNameList(b.property)}, ${ymd(b.date) || date}, ${ymd(b.voucher_date)}, ${ymd(b.due_date)},
                 ${b.account || null}, ${String(b.account_code || debitLines[0].account_code)}, ${b.stream || null}, ${total}, 'Unpaid',
                 ${Array.isArray(b.lines) && b.lines.length ? JSON.stringify(b.lines) : null}, ${posted?.[0]?.voucher_number ?? invoiceNo})`;
       // A new payable invoice starts as a DRAFT: it is in the ledger, and stays editable until it is posted (locked).
       if (posted?.[0]?.voucher_number) {
         await tx.$executeRaw`UPDATE fin_vouchers SET entry_state = 'DRAFT' WHERE voucher_number = ${posted[0].voucher_number}`;
       }
+      return posted?.[0]?.voucher_number ?? null;
     });
-    res.status(201).json({ data: { invoice_no: invoiceNo } });
+    res.status(201).json({ data: { invoice_no: invoiceNo, voucher_number: voucherNumber } });
   } catch (e: any) {
     if (e?.status) return res.status(e.status).json({ error: e.message });
     console.error('[ap-invoices:create]', e?.message); res.status(500).json({ error: 'Failed to create the invoice' });
@@ -2147,11 +2178,17 @@ router.post('/ap-invoices/:invoiceNo/pay', async (req: Request, res: Response) =
       if (amount > remaining + 0.005) { const err: any = new Error(`Payment amount (${amount}) exceeds remaining balance (${remaining})`); err.status = 400; throw err; }
       const newPaid = money2(currentPaid + amount);
       const newStatus = newPaid >= totalAmount - 0.005 ? 'Paid' : 'Partial';
+      // Debit the ledger this invoice was credited to (the supplier's own), so it leaves the supplier's balance.
+      const credited = await tx.$queryRaw<any[]>`
+        SELECT l.account_code FROM fin_voucher_lines l JOIN fin_vouchers v ON v.id = l.voucher_id
+         WHERE v.voucher_number = ${inv.voucher_number} AND l.credit_amount > 0 AND l.account_code LIKE '21000%' LIMIT 1`;
+      const payableCode = credited[0]?.account_code ? String(credited[0].account_code)
+        : String(inv.vendor || '').trim() ? (await ensureVendorLedgerTx(tx, { vendorName: String(inv.vendor).trim() })).code : AP_CONTROL_CODE;
       const posted = await postManualVoucher({
-        voucher_date: date, voucher_type: 'Payment', reference_no: `PAY-${invoiceNo}`,
+        voucher_date: date, voucher_type: 'Payment',
         idempotency_key: `AP_PAY|${invoiceNo}|${newPaid}`,
         description: `${inv.vendor || ''} — Settlement for Invoice ${invoiceNo}`.trim(),
-        lines: [{ account_code: AP_CONTROL_CODE, debit: amount, credit: 0 }, { account_code: bank, debit: 0, credit: amount }],
+        lines: [{ account_code: payableCode, debit: amount, credit: 0 }, { account_code: bank, debit: 0, credit: amount }],
         created_by: (req as any).user?.id ?? null,
       }, tx);
       await tx.$executeRaw`UPDATE fin_ap_invoices SET status = ${newStatus}, paid_amount = ${newPaid}, payment_voucher_number = ${posted?.[0]?.voucher_number ?? null} WHERE invoice_no = ${invoiceNo}`;
@@ -2274,6 +2311,7 @@ router.post('/payroll-runs', async (req: Request, res: Response) => {
     const total = hasComponents ? money2(basic + allowances + overtime - deductions) : money2(b.total_amount);
     if (!runId || total <= 0) return res.status(400).json({ error: 'payroll_run_id and a positive net total are required' });
     const date = ymd(b.date) || new Date().toISOString().slice(0, 10);
+    await assertModulePeriodOpen('HR', date);
 
     await txn(async (tx) => {
       const dup = await tx.$queryRaw<any[]>`SELECT id FROM fin_payroll_runs WHERE payroll_run_id = ${runId} LIMIT 1 FOR UPDATE`;
@@ -2780,7 +2818,7 @@ router.get('/vendors/ledgers', async (req: Request, res: Response) => {
     const [vendors, slRows, balanceRows] = await Promise.all([
       prisma.fin_vendors.findMany({ orderBy: { id: 'asc' } }),
       prisma.fin_coa_accounts.findMany({
-        where: { account_code: { startsWith: '210001' }, is_active: true },
+        where: { account_code: { startsWith: '21000', not: '21000' }, is_active: true },
         orderBy: { account_code: 'asc' },
       }),
       prisma.$queryRaw<Array<{ account_code: string; net_credit: any }>>`
@@ -2835,6 +2873,10 @@ router.post('/grn-post', async (req: Request, res: Response) => {
     if (!grnNumber || totalAmount <= 0) {
       return res.status(400).json({ error: 'grn_number and total_amount above zero are required' });
     }
+    // Services and labour on the GRN are an expense, not stock in hand.
+    const nonStock = Math.min(totalAmount, Math.max(0, money2(b.non_stock_amount)));
+    const stockValue = money2(totalAmount - nonStock);
+    await assertModulePeriodOpen('PROCUREMENT', grnDate);
 
     const result = await txn(async (tx) => {
       const stockCode = await ensureStockInventoryAccountTx(tx);
@@ -2853,12 +2895,18 @@ router.post('/grn-post', async (req: Request, res: Response) => {
         property_id: b.property_name ? String(b.property_name) : null,
         description: `GRN ${grnNumber} — ${vendorLedger.name}${poRef}`,
         lines: [
-          {
+          ...(stockValue > 0 ? [{
             account_code: stockCode,
-            debit: totalAmount,
+            debit: stockValue,
             credit: 0,
             description: `Inventory / Stock in Hand — ${grnNumber}${poRef}`,
-          },
+          }] : []),
+          ...(nonStock > 0 ? [{
+            account_code: '51004006',   // Cost of CMEP Materials, the same default as material issues
+            debit: nonStock,
+            credit: 0,
+            description: `Services / non-stock items — ${grnNumber}${poRef}`,
+          }] : []),
           {
             account_code: vendorLedger.code,
             debit: 0,
@@ -2882,6 +2930,57 @@ router.post('/grn-post', async (req: Request, res: Response) => {
     res.status(201).json({ data: result });
   } catch (e: any) { fail(res, 'grn:post', e, 'Failed to post GRN accounting entry'); }
 });
+
+// The fixed asset account of an asset category (created the first time the category is used).
+router.post('/asset-account', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'post asset entries')) return;
+    res.json({ data: await txn((tx) => ensureFixedAssetLedgerTx(tx, req.body?.category)) });
+  } catch (e: any) { fail(res, 'asset-account', e, 'Failed to find the asset account'); }
+});
+
+// Booking an asset: Dr the category's fixed asset account, Cr the supplier's own ledger.
+router.post('/asset-booking', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'post asset entries')) return;
+    const b = req.body || {};
+    const assetId = String(b.asset_id || '').trim();
+    const amount = money2(b.amount);
+    const date = ymd(b.date);
+    if (!assetId || !date || amount <= 0) return res.status(400).json({ error: 'The asset, its date and an amount above zero are required' });
+    const result = await txn(async (tx) => {
+      const asset = await ensureFixedAssetLedgerTx(tx, b.category);
+      const supplier = String(b.vendor_name || '').trim();
+      const credit = supplier ? await ensureVendorLedgerTx(tx, { vendorName: supplier }) : { code: AP_CONTROL_CODE };
+      const text = `Asset purchase: ${String(b.asset_name || '').trim()} (Tag: ${String(b.asset_code || '').trim()})`;
+      const posted = await postManualVoucher({
+        voucher_date: date, voucher_type: 'Journal', source_type: 'ASSET_PURCHASE', source_id: assetId,
+        idempotency_key: `ASSET_PURCHASE|${assetId}`, description: text,
+        property_id: b.property_id ? String(b.property_id) : null,
+        lines: [
+          { account_code: asset.code, debit: amount, credit: 0, description: text },
+          { account_code: credit.code, debit: 0, credit: amount, description: text },
+        ],
+        created_by: (req as any).user?.id ?? null,
+      }, tx);
+      return { voucher_number: posted?.[0]?.voucher_number ?? null, account_code: asset.code, account_name: asset.name };
+    });
+    res.status(201).json({ data: result });
+  } catch (e: any) { fail(res, 'asset-booking', e, 'Failed to post the asset to the ledger'); }
+});
+
+/** Invoices an earlier version generated from a GRN: the procurement copy and, with the same number, the finance one. */
+async function grnInvoiceCopies(tx: any, grnNumber: string, vendorName: string) {
+  const proc: any[] = await tx.$queryRaw`SELECT id, invoice_number, total_amount, amount, status FROM proc_ap_invoices WHERE grn_number = ${grnNumber}`;
+  const numbers = proc.map((p) => String(p.invoice_number || '')).filter(Boolean);
+  const fin: any[] = numbers.length ? await tx.$queryRaw`
+    SELECT id, invoice_no, amount, paid_amount, status FROM fin_ap_invoices
+     WHERE invoice_no IN (${Prisma.join(numbers)}) AND LOWER(TRIM(vendor)) = ${vendorName.trim().toLowerCase()}` : [];
+  return [
+    ...proc.map((p) => ({ source: 'proc' as const, id: String(p.id), total_amount: money2(p.total_amount ?? p.amount), paid_amount: 0, status: String(p.status || '') })),
+    ...fin.map((f) => ({ source: 'fin' as const, id: String(f.id), total_amount: money2(f.amount), paid_amount: money2(f.paid_amount), status: String(f.status || '') })),
+  ];
+}
 
 // List outstanding AP invoices / GRNs + current payable balance for a supplier.
 router.get('/vendor-open-items', async (req: Request, res: Response) => {
@@ -2914,7 +3013,7 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
 
     const vName = vendor?.name || vendorNameParam;
     const slRows = await prisma.fin_coa_accounts.findMany({
-      where: { account_code: { startsWith: '210001' }, is_active: true },
+      where: { account_code: { startsWith: '21000', not: '21000' }, is_active: true },
       orderBy: { account_code: 'asc' },
     });
     const matchedSl = slRows.find(
@@ -2922,7 +3021,7 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
     );
 
     const ledgerCode = matchedSl?.account_code || '21000';
-    const [grns, allInvoices, receipts, balRows] = await Promise.all([
+    const [grns, procInvoices, finInvoices, receipts, balRows] = await Promise.all([
       vendor ? prisma.proc_goods_receipts.findMany({
         where: { vendor_id: vendor.id, posting_status: 'POSTED', status: { in: ['APPROVED', 'CLOSED'] } },
         include: { proc_purchase_orders: { select: { doc_number: true } } },
@@ -2932,6 +3031,8 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
         where: { vendor_id: { in: vIdKeys } },
         orderBy: [{ invoice_date: 'asc' }, { created_at: 'asc' }],
       }),
+      // Invoices entered directly in Finance > Payable Invoices.
+      vName ? prisma.fin_ap_invoices.findMany({ where: { vendor: vName }, orderBy: [{ invoice_date: 'asc' }, { created_at: 'asc' }] }) : Promise.resolve([] as any[]),
       prisma.fin_payment_receipts.findMany({
         where: {
           OR: [
@@ -2947,15 +3048,6 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
         WHERE LOWER(v.status) = 'posted' AND l.account_code = ${ledgerCode}`,
     ]);
 
-    // Goods are paid against their GRN. Invoices once generated from a GRN are the same debt, so they are not listed again.
-    const grnNumbers = new Set(grns.map((g: any) => String(g.grn_number)));
-    const invoices = allInvoices.filter((i) => !i.grn_number || !grnNumbers.has(String(i.grn_number)));
-    const settledGrns = new Set(allInvoices.filter((i) => i.grn_number && i.status === 'PAID').map((i) => String(i.grn_number)));
-    const paidByGrn = new Map<string, number>();
-    for (const r of receipts) {
-      if (r.grn_number) paidByGrn.set(String(r.grn_number), money2((paidByGrn.get(String(r.grn_number)) || 0) + Number(r.amount_paid || 0)));
-    }
-
     const paidByInvoice = new Map<string, number>();
     let unallocatedPaid = 0;
     for (const r of receipts) {
@@ -2967,12 +3059,32 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
       }
     }
 
+    // Older invoices were saved twice (finance register + procurement copy). Show each once, from the finance register,
+    // with the PO / GRN reference of the copy.
+    const copyByNo = new Map(procInvoices.map((p) => [String(p.invoice_number || ''), p]));
+    const finNos = new Set(finInvoices.map((f: any) => String(f.invoice_no)));
+    const allInvoices: any[] = [
+      ...finInvoices.map((f: any) => ({
+        id: f.id, invoice_number: f.invoice_no, invoice_date: f.invoice_date, due_date: f.due_date, total_amount: f.amount,
+        amount: f.amount, paid_amount: f.paid_amount, status: f.status,
+        grn_number: copyByNo.get(String(f.invoice_no))?.grn_number, po_number: copyByNo.get(String(f.invoice_no))?.po_number,
+      })),
+      ...procInvoices.filter((p) => !finNos.has(String(p.invoice_number || ''))),
+    ].sort((a, b) => new Date(a.invoice_date || 0).getTime() - new Date(b.invoice_date || 0).getTime());
+
+    // Goods are paid against their GRN. Invoices once generated from a GRN are the same debt: they are not listed again,
+    // and a payment made on one of them counts for the GRN.
+    const grnNumbers = new Set(grns.map((g: any) => String(g.grn_number)));
+    const invoices = allInvoices.filter((i) => !i.grn_number || !grnNumbers.has(String(i.grn_number)));
+    const paidByGrn = new Map<string, number>();
+    for (const r of receipts) {
+      if (r.grn_number) paidByGrn.set(String(r.grn_number), money2((paidByGrn.get(String(r.grn_number)) || 0) + Number(r.amount_paid || 0)));
+    }
+
     const grnItems = grns.map((g: any) => {
       const totalAmt = money2(g.total_amount ?? 0);
-      const paidAmt = g.status === 'CLOSED' || settledGrns.has(String(g.grn_number))
-        ? totalAmt
-        : Math.min(totalAmt, paidByGrn.get(String(g.grn_number)) || 0);
-      const remainingAmt = Math.max(0, money2(totalAmt - paidAmt));
+      const { paid: paidAmt, remaining: remainingAmt } = grnSettlement(totalAmt, g.status, paidByGrn.get(String(g.grn_number)),
+        allInvoices.filter((i) => String(i.grn_number || '') === String(g.grn_number)));
       return {
         id: g.id,
         invoice_number: String(g.grn_number),
@@ -2990,10 +3102,9 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
     const invoiceItems = invoices.map((inv) => {
       const invNo = String(inv.invoice_number || inv.id);
       const totalAmt = money2(inv.total_amount ?? inv.amount ?? 0);
-      const paidAmt = inv.status === 'PAID'
-        ? totalAmt
-        : Math.min(totalAmt, paidByInvoice.get(invNo) || 0);
-      const remainingAmt = Math.max(0, money2(totalAmt - paidAmt));
+      const { paid: paidAmt, remaining: remainingAmt } = apSettlement({
+        total: totalAmt, status: inv.status, paidAmount: inv.paid_amount, receiptsPaid: paidByInvoice.get(invNo),
+      });
       return {
         id: inv.id,
         invoice_number: invNo,
@@ -3036,7 +3147,9 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
     const paymentDate = ymd(b.payment_date || b.date) || new Date().toISOString().slice(0, 10);
     const bankGlCode = String(b.bank_gl_code || DEFAULT_BANK_CODE).trim();
     const paymentMethod = String(b.payment_method || 'Bank Transfer').trim();
-    const referenceNo = b.reference_no ? String(b.reference_no).trim() : null;
+    // Every supplier payment is numbered PV-YYYY-NNNNNN, wherever it is made. Any other reference sent (a TXN- number,
+    // for example) is kept as the bank's / cash slip's own reference, never as the voucher number.
+    const { referenceNo, bankReference } = paymentReferences(b.reference_no, b.bank_reference);
     const propertyName = b.property_name ? String(b.property_name).trim() : null;
     const narration = b.narration ? String(b.narration).trim() : '';
     const rawAllocations: any[] = Array.isArray(b.allocations) ? b.allocations : [];
@@ -3060,9 +3173,12 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
       ].filter(Boolean)));
 
       // Load current invoice balances inside the locked transaction.
-      // Goods are paid against their GRN (proc_goods_receipts). Other bills are maintenance invoices (proc_ap_invoices)
-      // or manual finance AP invoices (fin_ap_invoices).
-      const sourceById = new Map<string, 'grn' | 'proc' | 'fin'>();
+      // Goods are paid against their GRN (proc_goods_receipts); its invoice copies, if any, are kept in step.
+      const grnIds = new Set<string>();
+      // An invoice is either a procurement invoice (proc_ap_invoices) or a manual finance AP invoice (fin_ap_invoices).
+      // Older finance invoices also have a procurement copy with the same number: the finance row is the one that counts,
+      // and the copy is kept in step with it.
+      const rowsById = new Map<string, { finId: string | null; procId: string | null; paid: number }>();
       const allocInputs = [];
       for (const raw of rawAllocations) {
         const payAmt = money2(raw?.amount);
@@ -3086,53 +3202,54 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
             throw Object.assign(new Error(`${grnNo} is not a posted receipt, so it cannot be paid`), { status: 409 });
           }
           const paidRows = await tx.$queryRaw<Array<{ paid: any }>>`
-            SELECT COALESCE(SUM(amount_paid), 0) AS paid FROM fin_payment_receipts WHERE grn_number = ${grnNo}`;
-          const settled = await tx.proc_ap_invoices.count({ where: { grn_number: grnNo, status: 'PAID' } });
+            SELECT COALESCE(SUM(r.amount_paid), 0) AS paid FROM fin_payment_receipts r
+             WHERE r.grn_number = ${grnNo}
+               AND EXISTS (SELECT 1 FROM fin_vouchers v WHERE v.voucher_number = r.voucher_number AND LOWER(v.status) = 'posted')`;
           const grnTotal = money2(g.total_amount ?? 0);
-          const grnPaid = g.status === 'CLOSED' || settled > 0 ? grnTotal : money2(paidRows[0]?.paid ?? 0);
-          sourceById.set(String(g.id), 'grn');
+          const settled = grnSettlement(grnTotal, g.status, paidRows[0]?.paid, await grnInvoiceCopies(tx, grnNo, vendorLedger.name));
+          grnIds.add(String(g.id));
           allocInputs.push({
             invoice_id: String(g.id),
             invoice_number: grnNo,
             grn_number: grnNo,
             po_number: g.po_number ? String(g.po_number) : null,
-            remaining: Math.max(0, money2(grnTotal - grnPaid)),
+            remaining: settled.remaining,
             amount: payAmt,
           });
           continue;
         }
 
-        const invRows = await tx.$queryRaw<any[]>`
-          SELECT id, invoice_number, grn_number, po_number, total_amount, amount, status
-          FROM proc_ap_invoices
-          WHERE ${invId ? Prisma.sql`id = ${invId}` : Prisma.sql`invoice_number = ${invNo}`}
-          LIMIT 1 FOR UPDATE`;
-        let inv: any = invRows[0];
-        let source: 'proc' | 'fin' = 'proc';
-        if (!inv) {
-          const finRows = await tx.$queryRaw<any[]>`
-            SELECT id, invoice_no AS invoice_number, NULL AS grn_number, NULL AS po_number, amount AS total_amount, amount, paid_amount, status
-            FROM fin_ap_invoices
-            WHERE ${invId ? Prisma.sql`id = ${invId}` : Prisma.sql`invoice_no = ${invNo}`}
-            LIMIT 1 FOR UPDATE`;
-          if (finRows.length) { inv = finRows[0]; source = 'fin'; }
+        const finBy = async (where: Prisma.Sql) => (await tx.$queryRaw<any[]>`
+          SELECT id, invoice_no, vendor, amount, paid_amount, status FROM fin_ap_invoices WHERE ${where} LIMIT 1 FOR UPDATE`)[0];
+        const procBy = async (where: Prisma.Sql) => (await tx.$queryRaw<any[]>`
+          SELECT id, invoice_number, grn_number, po_number, total_amount, amount, status FROM proc_ap_invoices WHERE ${where} LIMIT 1 FOR UPDATE`)[0];
+        const ofVendor = Prisma.sql`vendor_id IN (${Prisma.join(vKeys)})`;
+        let fin: any = invId ? await finBy(Prisma.sql`id = ${invId}`) : undefined;
+        let proc: any = invId && !fin ? await procBy(Prisma.sql`id = ${invId}`) : undefined;
+        const number = String(fin?.invoice_no || proc?.invoice_number || invNo);
+        if (!fin && number) {
+          const byNumber = await finBy(Prisma.sql`invoice_no = ${number}`);
+          // Two suppliers can use the same invoice number, so the finance row must be this supplier's.
+          if (byNumber && String(byNumber.vendor || '').trim().toLowerCase() === vendorLedger.name.trim().toLowerCase()) fin = byNumber;
         }
-        if (!inv) {
-          throw Object.assign(new Error(`Invoice ${invNo || invId} not found`), { status: 404 });
+        if (!proc && number) proc = await procBy(Prisma.sql`invoice_number = ${number} AND ${ofVendor}`);
+        if (!fin && !proc) {
+          throw Object.assign(new Error(`Invoice ${invNo || invId} not found for this supplier`), { status: 404 });
         }
-        sourceById.set(String(inv.id), source);
-        const totalAmt = money2(inv.total_amount ?? inv.amount ?? 0);
-        let alreadyPaid: number;
-        if (source === 'fin') {
-          alreadyPaid = String(inv.status).toLowerCase() === 'paid' ? totalAmt : money2(inv.paid_amount ?? 0);
-        } else {
-          const priorRows = await tx.$queryRaw<Array<{ paid: any }>>`
-            SELECT COALESCE(SUM(amount_paid), 0) AS paid
-            FROM fin_payment_receipts
-            WHERE invoice_number = ${String(inv.invoice_number)}`;
-          alreadyPaid = inv.status === 'PAID' ? totalAmt : money2(priorRows[0]?.paid ?? 0);
-        }
-        const remaining = Math.max(0, money2(totalAmt - alreadyPaid));
+        const inv = {
+          id: String(fin?.id || proc?.id), invoice_number: number,
+          grn_number: proc?.grn_number || null, po_number: proc?.po_number || null,
+          total_amount: fin ? fin.amount : (proc.total_amount ?? proc.amount ?? 0),
+        };
+        const priorRows = await tx.$queryRaw<Array<{ paid: any }>>`
+          SELECT COALESCE(SUM(r.amount_paid), 0) AS paid
+            FROM fin_payment_receipts r
+           WHERE r.invoice_number = ${number} AND (r.vendor_id IN (${Prisma.join(vKeys)}) OR r.vendor_name = ${vendorLedger.name})
+             AND EXISTS (SELECT 1 FROM fin_vouchers v WHERE v.voucher_number = r.voucher_number AND LOWER(v.status) = 'posted')`;
+        const { remaining, paid } = apSettlement({
+          total: inv.total_amount, status: fin ? fin.status : proc.status, paidAmount: fin?.paid_amount, receiptsPaid: priorRows[0]?.paid,
+        });
+        rowsById.set(inv.id, { finId: fin ? String(fin.id) : null, procId: proc ? String(proc.id) : null, paid });
         allocInputs.push({
           invoice_id: String(inv.id),
           invoice_number: String(inv.invoice_number),
@@ -3151,13 +3268,14 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
       const refLabel = plan.allocations.length > 0
         ? plan.allocations.map((a) => a.grn_number || a.invoice_number).join(', ')
         : 'Partial / On-Account';
-      const desc = narration || `Supplier Payment — ${vendorLedger.name} (${refLabel})`;
+      const desc = (narration || `Supplier Payment — ${vendorLedger.name} (${refLabel})`) + (bankReference ? ` | Ref: ${bankReference}` : '');
 
       const posted = await postManualVoucher({
         voucher_date: paymentDate,
         voucher_type: 'Payment',
         reference_no: referenceNo,
-        idempotency_key: b.idempotency_key ? String(b.idempotency_key) : undefined,
+        idempotency_key: b.idempotency_key ? String(b.idempotency_key)
+          : !referenceNo && b.reference_no ? `VPAY|${String(b.reference_no).trim()}` : undefined,
         source_type: 'VENDOR_PAYMENT',
         property_id: propertyName || null,
         description: desc,
@@ -3180,6 +3298,11 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
 
       const postInfo = posted?.[0];
       const voucherNumber = postInfo?.voucher_number || referenceNo || `PV-${Date.now()}`;
+      // The same request sent twice returns the voucher already posted; its invoices must not be settled a second time.
+      const settledBefore = await tx.fin_payment_receipts.findFirst({ where: { voucher_number: voucherNumber } });
+      if (settledBefore) {
+        throw Object.assign(new Error(`Payment ${voucherNumber} was already recorded. Refresh the list to see it.`), { status: 409 });
+      }
       const chequeNo = b.cheque_number ? String(b.cheque_number).trim().slice(0, 64) : '';
       if (chequeNo) {
         await tx.$executeRaw`UPDATE fin_vouchers SET cheque_number = ${chequeNo}, cheque_date = ${ymd(b.cheque_date) || paymentDate} WHERE voucher_number = ${voucherNumber}`;
@@ -3201,29 +3324,38 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
               amount_paid: alloc.amount,
               payment_date: new Date(`${paymentDate}T00:00:00.000Z`),
               payment_method: paymentMethod,
-              reference_no: referenceNo,
+              reference_no: bankReference || referenceNo,
               bank_account: bankGlCode,
               status: alloc.new_status === 'PAID' ? 'Settled' : 'Partial',
               remarks: desc,
             },
           });
           if (alloc.invoice_id) {
-            if (sourceById.get(alloc.invoice_id) === 'grn') {
-              // A fully paid receipt is closed; an invoice generated from it by an earlier version follows it.
+            if (grnIds.has(alloc.invoice_id)) {
+              // A fully paid receipt is closed; invoices generated from it by an earlier version follow it.
               if (alloc.new_status === 'PAID') {
                 await tx.proc_goods_receipts.update({ where: { id: alloc.invoice_id }, data: { status: 'CLOSED' } });
               }
-              await tx.proc_ap_invoices.updateMany({ where: { grn_number: alloc.grn_number }, data: { status: alloc.new_status } });
-            } else if (sourceById.get(alloc.invoice_id) === 'fin') {
+              for (const copy of await grnInvoiceCopies(tx, String(alloc.grn_number), vendorLedger.name)) {
+                if (copy.source === 'proc') {
+                  await tx.proc_ap_invoices.update({ where: { id: copy.id }, data: { status: alloc.new_status } });
+                } else {
+                  const paidNow = alloc.new_status === 'PAID' ? copy.total_amount : money2(Math.min(copy.total_amount, copy.paid_amount + alloc.amount));
+                  await tx.$executeRaw`UPDATE fin_ap_invoices SET paid_amount = ${paidNow}, status = ${alloc.new_status === 'PAID' ? 'Paid' : 'Partial'},
+                    payment_voucher_number = ${voucherNumber} WHERE id = ${copy.id}`;
+                }
+              }
+              continue;
+            }
+            const row = rowsById.get(alloc.invoice_id);
+            if (row?.finId) {
               await tx.$executeRaw`UPDATE fin_ap_invoices
-                SET paid_amount = paid_amount + ${alloc.amount},
-                    status = ${alloc.new_status === 'PAID' ? 'Paid' : 'Partial'}
-                WHERE id = ${alloc.invoice_id}`;
-            } else {
-              await tx.proc_ap_invoices.update({
-                where: { id: alloc.invoice_id },
-                data: { status: alloc.new_status },
-              });
+                SET paid_amount = ${money2(row.paid + alloc.amount)},
+                    status = ${alloc.new_status === 'PAID' ? 'Paid' : 'Partial'}, payment_voucher_number = ${voucherNumber}
+                WHERE id = ${row.finId}`;
+            }
+            if (row?.procId) {
+              await tx.proc_ap_invoices.update({ where: { id: row.procId }, data: { status: alloc.new_status } });
             }
           }
         }
@@ -3240,7 +3372,7 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
             amount_paid: plan.totalAmount,
             payment_date: new Date(`${paymentDate}T00:00:00.000Z`),
             payment_method: paymentMethod,
-            reference_no: referenceNo,
+            reference_no: bankReference || referenceNo,
             bank_account: bankGlCode,
             status: 'Partial',
             remarks: desc,
@@ -3270,6 +3402,11 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
             data: { status: 'CLOSED' },
           });
         }
+        // Same for invoices in the finance register, but only those credited to this supplier's ledger.
+        await tx.$executeRaw`UPDATE fin_ap_invoices a SET a.status = 'Paid', a.paid_amount = a.amount
+          WHERE a.status <> 'Paid' AND EXISTS (
+            SELECT 1 FROM fin_vouchers v JOIN fin_voucher_lines l ON l.voucher_id = v.id
+             WHERE v.voucher_number = a.voucher_number AND LOWER(v.status) = 'posted' AND l.account_code = ${vendorLedger.code} AND l.credit_amount > 0)`;
         closedAll = true;
       }
 

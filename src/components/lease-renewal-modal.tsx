@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Dialog,
@@ -543,7 +544,7 @@ export function LeaseRenewalModal({
             </div>
             <div className="flex items-center gap-1.5 text-indigo-100/90">
               <Calendar className="w-3.5 h-3.5 text-indigo-300" />
-              <span className="text-indigo-200">Expires: <strong className="text-white">{lease.endDate}</strong></span>
+              <span className="text-indigo-200">Expires: <strong className="text-white">{showDate(lease.endDate)}</strong></span>
             </div>
             <div className="flex items-center gap-1.5 text-indigo-100/90">
               <Banknote className="w-3.5 h-3.5 text-indigo-300" />

@@ -1,3 +1,5 @@
+import { runSave } from "@/lib/api-client";
+import { showDate } from "@/lib/date-utils";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { postVoucher } from "@/lib/finance/posting-engine";
@@ -1405,7 +1407,7 @@ export function DepositsGuarantees() {
                     )}
                     {paginated.map(d => (
                       <TableRow key={String(d.id)} className="hover:bg-muted/30">
-                        <TableCell className="font-mono text-xs text-muted-foreground">{d.settled_at ? d.settled_at.split("T")[0] : (d.lease_start_date || d.created_at || "2026-08-01")}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">{showDate(d.settled_at || d.lease_start_date || d.created_at) || "—"}</TableCell>
                         <TableCell className="text-xs font-medium">
                           <div className="flex items-center gap-1.5">
                             <span>{d.deposit_type}</span>
@@ -1485,7 +1487,7 @@ export function DepositsGuarantees() {
         onPaymentMethodChange={setSettlePaymentMethod}
         bankGlCode={settleBankGlCode}
         onBankGlCodeChange={setSettleBankGlCode}
-        onConfirm={confirmSettle}
+        onConfirm={() => void runSave(confirmSettle)}
         onCancel={() => setSettleTarget(null)}
         loading={settleLoading}
       />
@@ -1592,7 +1594,7 @@ export function DepositsGuarantees() {
             <Button variant="outline" onClick={() => setCollectOpen(false)} disabled={collectLoading}>Cancel</Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              onClick={handleCollectDeposit}
+              onClick={() => void runSave(handleCollectDeposit)}
               disabled={collectLoading || !collectLeaseId || !collectAmount}
             >
               {collectLoading ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />Posting…</> : <><ShieldCheck className="h-3.5 w-3.5" /> Collect &amp; Issue Receipt</>}
@@ -1836,7 +1838,7 @@ export function DepositsGuarantees() {
             </Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-              onClick={handleCollectHold}
+              onClick={() => void runSave(handleCollectHold)}
               disabled={holdLoading || !holdTenantName || !holdUnitRef || !holdAmount}
             >
               {holdLoading ? (

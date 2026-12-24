@@ -1,10 +1,11 @@
 // View / Edit / Print for manual Journal Vouchers and Payable Invoices, plus the Draft <-> Posted workflow.
 // A DRAFT entry is already in the ledger (it shows in the financials) and can be edited. POSTED locks it; it has to be
 // returned to Draft before it can be edited again. The server enforces all of this (/api/accounting/entry/...).
+import { showDate } from "@/lib/date-utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Eye, Pencil, Printer, Lock, Unlock, Plus, Trash2 } from "lucide-react";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +24,7 @@ type EntryLine = {
   description: string;
   property_id: string | null;
   property_name: string;
+  unit_ref?: string;
 };
 
 type EntryData = {
@@ -94,8 +96,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid 
 <table class="meta"><tr><td><b>Voucher #</b> ${esc(e.voucher_number)}</td><td><b>Date</b> ${esc(e.date)}</td></tr>
 <tr><td><b>Reference</b> ${esc(e.reference_no || "-")}</td><td>${e.ap_invoice ? `<b>Vendor</b> ${esc(e.ap_invoice.vendor)} &nbsp; <b>Due</b> ${esc(e.ap_invoice.due_date)}` : ""}</td></tr>
 <tr><td colspan="2"><b>Narration</b> ${esc(e.description)}</td></tr></table>
-<table><thead><tr><th>#</th><th>Account</th><th>Property</th><th>Description</th><th class="r">Debit (QAR)</th><th class="r">Credit (QAR)</th></tr></thead><tbody>
-${e.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.account_code)} - ${esc(l.account_name)}</td><td>${esc(l.property_name)}</td><td>${esc(l.description)}</td><td class="r">${l.debit ? fmt(l.debit) : ""}</td><td class="r">${l.credit ? fmt(l.credit) : ""}</td></tr>`).join("")}
+<table><thead><tr><th>#</th><th>Account</th><th>Property / Unit</th><th>Description</th><th class="r">Debit (QAR)</th><th class="r">Credit (QAR)</th></tr></thead><tbody>
+${e.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.account_code)} - ${esc(l.account_name)}</td><td>${esc([l.property_name, l.unit_ref].filter(Boolean).join(" / "))}</td><td>${esc(l.description)}</td><td class="r">${l.debit ? fmt(l.debit) : ""}</td><td class="r">${l.credit ? fmt(l.credit) : ""}</td></tr>`).join("")}
 <tr><th colspan="4">Total</th><th class="r">${fmt(totalDr)}</th><th class="r">${fmt(totalCr)}</th></tr></tbody></table>
 <div class="sig"><div>Prepared By</div><div>Checked By</div><div>Approved By</div></div>
 <script>window.onload=function(){window.print();}</script></body></html>`);
@@ -169,7 +171,7 @@ export function EntryVoucherDialog({
         body: JSON.stringify({
           date,
           description,
-          lines: lines.map((l) => ({ account_code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description, property_id: l.property_id })),
+          lines: lines.map((l) => ({ id: l.id, account_code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description, property_id: l.property_id })),
         }),
       } as any);
       toast.success(`${entry.voucher_number} saved`);
@@ -220,7 +222,7 @@ export function EntryVoucherDialog({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-[11px]">Transaction Date</Label>
-                {editing ? <Input type="date" className="h-8 text-xs" value={date} onChange={(e) => setDate(e.target.value)} /> : <div className="font-mono pt-1.5">{entry.date}</div>}
+                {editing ? <Input type="date" className="h-8 text-xs" value={date} onChange={(e) => setDate(e.target.value)} /> : <div className="font-mono pt-1.5">{showDate(entry.date)}</div>}
               </div>
               <div>
                 <Label className="text-[11px]">Reference</Label>
@@ -242,7 +244,7 @@ export function EntryVoucherDialog({
               <thead>
                 <tr className="bg-muted text-muted-foreground">
                   <th className="p-1.5 text-left">Account</th>
-                  <th className="p-1.5 text-left">Property</th>
+                  <th className="p-1.5 text-left">Property / Unit</th>
                   <th className="p-1.5 text-left">Description</th>
                   <th className="p-1.5 text-right w-32">Debit</th>
                   <th className="p-1.5 text-right w-32">Credit</th>
@@ -270,7 +272,7 @@ export function EntryVoucherDialog({
                         <span><span className="font-mono">{l.account_code}</span> - {l.account_name}</span>
                       )}
                     </td>
-                    <td className="p-1.5">{l.property_name || "—"}</td>
+                    <td className="p-1.5">{[l.property_name, l.unit_ref].filter(Boolean).join(" / ") || "—"}</td>
                     <td className="p-1.5">
                       {editing ? <Input className="h-7 text-xs" value={l.description} onChange={(e) => updateLine(i, { description: e.target.value })} /> : l.description}
                     </td>
@@ -343,7 +345,7 @@ export function EntryVoucherDialog({
               <Button size="sm" variant="outline" onClick={() => { setEditing(false); if (entry) { setDate(entry.date); setDescription(entry.description); setLines(entry.lines.map((l) => ({ ...l }))); } }}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={saving || !balanced} onClick={save}>{saving ? "Saving…" : "Save Draft"}</Button>
+              <Button size="sm" disabled={saving || !balanced} onClick={() => void runSave(save)}>{saving ? "Saving…" : "Save Draft"}</Button>
             </>
           )}
           {!editing && <Button size="sm" variant="outline" onClick={onClose}>Close</Button>}

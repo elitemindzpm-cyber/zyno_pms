@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
@@ -171,6 +172,15 @@ const leaseStatusColors: Record<string, string> = {
   Expired: "bg-red-100 text-red-700",
   "Legal Case": "bg-red-200 text-red-800",
 };
+
+/** The unit's own status decides whether it is vacant; "ACTIVE", "Occupied" and "Leased" all mean leased. */
+function unitLeaseLabel(unit: { status?: string | null; lease_status?: string | null }): string {
+  const status = String(unit.status || "").toLowerCase();
+  const lease = String(unit.lease_status || "");
+  if (status === "available" || status === "vacant") return "Vacant";
+  if (/^(active|occupied|leased)$/i.test(lease) || (!lease && status === "occupied")) return "Leased";
+  return lease || unit.status || "-";
+}
 
 const fallbackOptions = {
   furnishing: [
@@ -1020,11 +1030,11 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                         <td className="px-4 py-3">
                           <span
                             className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
-                              leaseStatusColors[unit.lease_status || ""] ||
+                              leaseStatusColors[unitLeaseLabel(unit)] ||
                               "bg-slate-100 text-slate-600"
                             }`}
                           >
-                            {unit.lease_status || unit.status || "-"}
+                            {unitLeaseLabel(unit)}
                           </span>
                         </td>
                         <td className="max-w-[150px] truncate px-4 py-3 text-xs">
@@ -1032,7 +1042,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                         </td>
                         <td className="px-4 py-3 text-xs whitespace-nowrap">
                           {unit.lease_status === "Vacant" || unit.status === "Available" ? "-" : (unit.contract_start_date
-                            ? `${unit.contract_start_date.slice(0, 10)} → ${unit.contract_end_date?.slice(0, 10) || "-"}`
+                            ? `${showDate(unit.contract_start_date)} → ${showDate(unit.contract_end_date) || "-"}`
                             : "-")}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs">
@@ -1208,7 +1218,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                   {(() => {
                     const isVacant = selectedUnit.lease_status === "Vacant" || selectedUnit.status === "Available";
                     const leaseDetails = [
-                      ["Lease Status", selectedUnit.lease_status],
+                      ["Lease Status", unitLeaseLabel(selectedUnit)],
                       ["Unit Status", selectedUnit.status],
                       ["Rent Frequency", selectedUnit.rent_frequency],
                       ["Base Rate", selectedUnit.price ? `QR ${selectedUnit.price.toLocaleString()}` : null],
@@ -1264,8 +1274,8 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                             {isVacant ? "Past Contract Period" : "Contract Period"}
                           </div>
                           <div className="mt-0.5 text-sm font-medium">
-                            {selectedUnit.contract_start_date.slice(0, 10)} →{" "}
-                            {selectedUnit.contract_end_date?.slice(0, 10) || "-"}
+                            {showDate(selectedUnit.contract_start_date)} →{" "}
+                            {showDate(selectedUnit.contract_end_date) || "-"}
                           </div>
                         </div>
                       )}

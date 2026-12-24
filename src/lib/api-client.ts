@@ -2,6 +2,8 @@
 // REST API client bridging frontend to PMS Express/Prisma backend
 // Drop-in companion to db.ts – replaces .from() data calls with fetch(/api/*)
 
+import { isSaveRequest } from './save-request';
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3002';
 
 // Auth lives in an httpOnly cookie set by the server, so the page never reads the JWT.
@@ -22,7 +24,49 @@ export function setTenantId(tenantId: string): void {
   currentTenantId = tenantId || DEFAULT_TENANT_ID;
 }
 
+// Saves in progress, for the full-page loader.
+let pendingSaves = 0;
+const saveListeners = new Set<() => void>();
+const changePendingSaves = (by: number) => { pendingSaves += by; saveListeners.forEach((fn) => fn()); };
+export const getPendingSaves = (): number => pendingSaves;
+export function subscribePendingSaves(fn: () => void): () => void {
+  saveListeners.add(fn);
+  return () => { saveListeners.delete(fn); };
+}
+
+/** A save that has not come back after this long no longer blocks the next one. */
+export const SAVE_ESCAPE_MS = 45_000;
+let saveStartedAt = 0;
+/**
+ * Runs a save button's handler with the loader on from the first click, including any look-ups before the save itself.
+ * A second click while one is running does nothing, so an entry cannot be sent twice.
+ */
+export async function runSave(handler: () => unknown): Promise<void> {
+  if (saveStartedAt && Date.now() - saveStartedAt < SAVE_ESCAPE_MS) return;
+  const startedAt = (saveStartedAt = Date.now());
+  changePendingSaves(1);
+  try {
+    await handler();
+  } finally {
+    if (saveStartedAt === startedAt) saveStartedAt = 0;
+    changePendingSaves(-1);
+  }
+}
+
 export async function request<T = any>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  if (!isSaveRequest(path, options.method)) return send<T>(path, options);
+  changePendingSaves(1);
+  try {
+    return await send<T>(path, options);
+  } finally {
+    changePendingSaves(-1);
+  }
+}
+
+async function send<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {

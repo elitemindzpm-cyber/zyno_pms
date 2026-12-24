@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
             <Badge className="bg-white/20 hover:bg-white/20 text-white border-0 text-xs px-3 py-1 font-semibold backdrop-blur-sm">
               <CheckCircle2 className="h-3.5 w-3.5 mr-1 text-emerald-200" /> {currentReceipt.status === "Partial" ? "Partial Disbursement" : "Settled & Posted"}
             </Badge>
-            <p className="text-[11px] text-emerald-100 mt-2">{currentReceipt.payment_date}</p>
+            <p className="text-[11px] text-emerald-100 mt-2">{showDate(currentReceipt.payment_date)}</p>
           </div>
         </div>
 

@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { DEFAULT_NATIONALITIES } from "@/lib/nationalities";
 import { HrmsMastersApi } from "@/lib/hrmsMastersService";
@@ -1832,7 +1833,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       if (isNaN(endTime)) return false;
       const todayTime = today instanceof Date ? today.getTime() : new Date().getTime();
       const days = Math.ceil((endTime - todayTime) / 86400000);
-      return days <= 77 && lease.status !== "closed";
+      // Closed leases are listed too (whatever their end date), so the Closed filter can find them.
+      return days <= 77 || leaseState(toLeaseFacts(lease), facts) === "CLOSED";
     });
 
     setRenewals((prev) => {
@@ -5497,6 +5499,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       pdcCount: num(v.pdcCount) || raw.pdcCount, rentPaymentGracePeriodDays: num(v.gracePeriodDays) || undefined, renewalNoticePeriodDays: num(v.noticePeriodDays) || undefined,
       startDate: v.startDate || raw.startDate, endDate: v.endDate || raw.endDate, leaseStartDate: v.startDate || raw.startDate, leaseEndDate: v.endDate || raw.endDate,
     };
+    // The deposit was corrected on this screen: what is still to collect follows the corrected amount.
+    if (raw.depositReceivedAmount > 0) overrides.depositBalanceDue = Math.max(0, overrides.securityDepositAmount - raw.depositReceivedAmount);
     for (const f of LEASE_WORDING_FIELDS) { overrides[f.key] = v[f.key]; overrides[f.keyAr] = v[f.keyAr]; }
     try {
       const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
@@ -15051,7 +15055,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     placeholder="Choose an active customer / lease..."
                     emptyText="No active leases available"
                     options={activeLeases.map(l => ({
-                      label: `${l.tenantName} — ${l.unit} (${l.property}) [${l.startDate} to ${l.endDate}]`,
+                      label: `${l.tenantName} — ${l.unit} (${l.property}) [${showDate(l.startDate)} to ${showDate(l.endDate)}]`,
                       value: l.id
                     }))}
                   />
@@ -15117,7 +15121,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold mb-0.5">Lease Tenure</span>
-                        <span className="font-mono text-foreground font-medium">{checkoutWorkflowLease.startDate} to {checkoutWorkflowLease.endDate}</span>
+                        <span className="font-mono text-foreground font-medium">{showDate(checkoutWorkflowLease.startDate)} to {showDate(checkoutWorkflowLease.endDate)}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold mb-0.5">Monthly Rent</span>
@@ -17488,7 +17492,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       return [
                         `${lease?.property || "Property"} / ${lease?.unit || "Unit"}`,
                         lease?.tenantName || "Tenant",
-                        `${lease?.startDate || "-"} to ${lease?.endDate || "-"}`,
+                        `${showDate(lease?.startDate) || "-"} to ${showDate(lease?.endDate) || "-"}`,
                         formatMoney(lease?.securityDeposit),
                         <StatusBadge key="status" value={lease?.status} />,
                         `Agreement: ${String(lease?.signedDocument || "-").split(/[?#]/)[0].split("/").pop() || "-"}; shared: ${lease?.sharedWithTenant ? "Yes" : "No"}`,
@@ -18012,7 +18016,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-100 dark:bg-blue-950/40 rounded-full px-2 py-0.5 w-fit">
                               ✉️ Notified
                             </span>
-                            <span className="text-[10px] text-muted-foreground">{lease?.startDate || "-"}</span>
+                            <span className="text-[10px] text-muted-foreground">{showDate(lease?.startDate || "-")}</span>
                           </div>
                         ),
                         handover ? (
@@ -18193,12 +18197,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
               // Status filter
               if (renewalStatusFilter !== "all") {
-                if (renewalStatusFilter === "expired" && status !== "expired") return false;
-                if (renewalStatusFilter === "awaiting_response" && status !== "awaiting_response") return false;
-                if (renewalStatusFilter === "under_discussion" && status !== "under_discussion") return false;
-                if (renewalStatusFilter === "renewal_confirmed" && status !== "renewal_confirmed") return false;
-                if (renewalStatusFilter === "non_renewal_confirmed" && status !== "non_renewal_confirmed") return false;
-                if (renewalStatusFilter === "renewal_declined" && status !== "renewal_declined") return false;
+                if (status !== renewalStatusFilter) return false;
               }
 
               // Date ranges
@@ -18421,6 +18420,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                             <option value="renewal_confirmed">Renewal Confirmed</option>
                             <option value="non_renewal_confirmed">Non-Renewal Confirmed</option>
                             <option value="renewal_declined">Renewal Declined</option>
+                            <option value="closed">Closed</option>
                           </select>
                         </div>
 
@@ -18511,10 +18511,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     rows={filteredList.map(({ renewal, lease }) => {
                       return [
                         lease ? `${lease.tenantName} / ${lease.unit}` : renewal.leaseId,
-                        lease?.endDate || renewal?.expiryDate || "-",
+                        showDate(lease?.endDate || renewal?.expiryDate) || "-",
                         renewal?.recipients || "-",
                         `${renewal?.proposedPeriod || ""}; ${formatMoney(renewal?.proposedRent)}; ${renewal?.revisedTerms || ""}`,
-                        renewal?.lastConfirmationDate || "-",
+                        showDate(renewal?.lastConfirmationDate) || "-",
                         renewal?.outstandingObligations || "-",
                         <StatusBadge key="status" value={renewal?.status} />,
                         <div key="actions" className="flex justify-end gap-2">

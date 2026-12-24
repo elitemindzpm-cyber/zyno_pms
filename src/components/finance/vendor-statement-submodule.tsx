@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { useState, useMemo, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,18 +10,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Users, Download, Printer, Building2, Search } from "lucide-react";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 import { FinVendorsApi } from "@/lib/db-finance";
+import { buildVendorStatementEvents, isSupplierLedger, type VendorStatementEvent } from "@/lib/finance/vendor-statement";
 import { toast } from "sonner";
 
-interface VendorLedgerRow {
-  id: string;
-  date: string;
-  refNo: string;
-  docType: "AP Invoice" | "GRN Accrual" | "Payment Voucher" | "Debit Note" | "Journal Entry";
-  property: string;
-  vendorName: string;
-  description: string;
-  debit: number; // Reduces payable (Payments / Debit Notes)
-  credit: number; // Increases payable (AP Invoices / GRNs)
+interface VendorLedgerRow extends VendorStatementEvent {
   runningBalance: number; // Positive = Net Payable owed to Vendor
 }
 
@@ -29,7 +22,7 @@ function norm(s?: string): string {
 }
 
 export function VendorStatementSubModule() {
-  const { payableInvoices, grnMappings, vouchers, allLedgerTransactions } = useFinanceStore();
+  const { payableInvoices, allLedgerTransactions } = useFinanceStore();
   const [dbVendors, setDbVendors] = useState<string[]>([]);
   const [selectedVendor, setSelectedVendor] = useState<string>("ALL");
   const [propertyFilter, setPropertyFilter] = useState<string>("ALL");
@@ -51,14 +44,11 @@ export function VendorStatementSubModule() {
     payableInvoices.forEach((inv) => {
       if (inv.vendor) set.add(inv.vendor.trim());
     });
-    grnMappings.forEach((g) => {
-      if (g.vendor) set.add(g.vendor.trim());
-    });
-    vouchers.forEach((v) => {
-      if (v.voucher_type === "Payment Voucher" && v.tenant_name) set.add(v.tenant_name.trim());
+    allLedgerTransactions.forEach((tx) => {
+      if (isSupplierLedger(tx.account_code) && tx.account_code.length > 5 && tx.account_code.startsWith("21000")) set.add(tx.account_name.trim());
     });
     return Array.from(set).filter(Boolean).sort();
-  }, [dbVendors, payableInvoices, grnMappings, vouchers]);
+  }, [dbVendors, payableInvoices, allLedgerTransactions]);
 
   const propertiesList = useMemo(() => {
     const set = new Set<string>();
@@ -68,153 +58,20 @@ export function VendorStatementSubModule() {
         if (l.property) set.add(l.property.trim());
       });
     });
-    grnMappings.forEach((g) => {
-      if (g.property) set.add(g.property.trim());
-    });
-    vouchers.forEach((v) => {
-      if (v.property_name) set.add(v.property_name.trim());
+    allLedgerTransactions.forEach((tx) => {
+      if (isSupplierLedger(tx.account_code) && tx.property_name) set.add(tx.property_name.trim());
     });
     return Array.from(set).filter(Boolean).sort();
-  }, [payableInvoices, grnMappings, vouchers]);
+  }, [payableInvoices, allLedgerTransactions]);
 
   // Build chronological vendor ledger lines with strict vendor & property isolation (zero data leakage)
   const { openingBalance, ledgerRows, totalInvoiced, totalPaid, closingBalance } = useMemo(() => {
     const rawEvents: Omit<VendorLedgerRow, "runningBalance">[] = [];
 
-    // 1. Payable Invoices (Credit to Vendor account = increases liability)
-    payableInvoices.forEach((inv) => {
-      const vName = (inv.vendor || "Unassigned Supplier").trim();
-      if (selectedVendor !== "ALL" && norm(vName) !== norm(selectedVendor)) return;
-
-      if (inv.lines && inv.lines.length > 0) {
-        inv.lines.forEach((ln, idx) => {
-          const prop = (ln.property || inv.property || "All / Corporate").trim();
-          if (propertyFilter !== "ALL" && norm(prop) !== norm(propertyFilter)) return;
-          const lineAmt = Number(ln.amount || 0);
-          if (lineAmt <= 0) return;
-
-          rawEvents.push({
-            id: `${inv.id}-ln-${idx}`,
-            date: inv.date,
-            refNo: inv.invoice_no,
-            docType: "AP Invoice",
-            property: prop,
-            vendorName: vName,
-            description: `${vName} — ${ln.account}${ln.description ? `: ${ln.description}` : ""}`,
-            debit: 0,
-            credit: lineAmt,
-          });
-        });
-      } else {
-        const prop = (inv.property || "All / Corporate").trim();
-        if (propertyFilter !== "ALL" && norm(prop) !== norm(propertyFilter)) return;
-        rawEvents.push({
-          id: inv.id,
-          date: inv.date,
-          refNo: inv.invoice_no,
-          docType: "AP Invoice",
-          property: prop,
-          vendorName: vName,
-          description: `${vName} — ${inv.account || "Vendor Bill"}`,
-          debit: 0,
-          credit: Number(inv.amount || 0),
-        });
-      }
-    });
-
-    // 2. GRN Cost Mappings posted directly to AP (if not already converted to a PayableInvoice)
-    const apInvoiceRefs = new Set(payableInvoices.map((i) => norm(i.invoice_no)));
-    grnMappings.forEach((grn) => {
-      if (apInvoiceRefs.has(norm(`AP-${grn.grn_no}`)) || apInvoiceRefs.has(norm(grn.grn_no))) return;
-      const vName = (grn.vendor || "Unassigned Supplier").trim();
-      if (selectedVendor !== "ALL" && norm(vName) !== norm(selectedVendor)) return;
-      const prop = (grn.property || "All / Corporate").trim();
-      if (propertyFilter !== "ALL" && norm(prop) !== norm(propertyFilter)) return;
-
-      rawEvents.push({
-        id: `grn-${grn.id}`,
-        date: (grn as any).date || startDate,
-        refNo: grn.grn_no,
-        docType: "GRN Accrual",
-        property: prop,
-        vendorName: vName,
-        description: `${vName} — ${grn.mapped_gl}: ${grn.description} (PO: ${grn.po_ref})`,
-        debit: 0,
-        credit: Number(grn.amount || 0),
-      });
-    });
-
-    // 3. Payment Vouchers settling Vendor Trade Payables (22100xxx / AP settlement)
-    vouchers
-      .filter((v) => v.voucher_type === "Payment Voucher")
-      .forEach((v) => {
-        // Resolve exact vendor either from v.tenant_name or from referenced AP invoice
-        const matchedInv = payableInvoices.find(
-          (inv) => inv.invoice_no && v.name?.toLowerCase().includes(inv.invoice_no.toLowerCase())
-        );
-        const vName = (v.tenant_name || matchedInv?.vendor || "").trim();
-        if (!vName && selectedVendor !== "ALL") return;
-        if (selectedVendor !== "ALL" && norm(vName) !== norm(selectedVendor)) return;
-
-        // If linked to a multi-line AP invoice and filtered by property, allocate payment proportionally to that property's share
-        if (matchedInv && matchedInv.lines && matchedInv.lines.length > 0 && propertyFilter !== "ALL") {
-          const propShare = matchedInv.lines
-            .filter((ln) => norm(ln.property || matchedInv.property) === norm(propertyFilter))
-            .reduce((s, ln) => s + Number(ln.amount || 0), 0);
-          if (propShare <= 0) return;
-          const totalInv = Number(matchedInv.amount || 0) || propShare;
-          const allocatedPay = Math.round(Number(v.amount || 0) * (propShare / totalInv) * 100) / 100;
-
-          rawEvents.push({
-            id: `${v.id}-${propertyFilter}`,
-            date: v.date,
-            refNo: v.voucher_no,
-            docType: "Payment Voucher",
-            property: propertyFilter,
-            vendorName: vName || "Vendor",
-            description: `${v.name} (Property Share: ${propertyFilter})`,
-            debit: allocatedPay,
-            credit: 0,
-          });
-          return;
-        }
-
-        const prop = (v.property_name || matchedInv?.property || "All / Corporate").trim();
-        if (propertyFilter !== "ALL" && norm(prop) !== norm(propertyFilter)) return;
-
-        rawEvents.push({
-          id: v.id,
-          date: v.date,
-          refNo: v.voucher_no,
-          docType: "Payment Voucher",
-          property: prop,
-          vendorName: vName || "Vendor",
-          description: v.name || `Vendor Settlement (${v.method || "Bank Transfer"})`,
-          debit: Number(v.amount || 0),
-          credit: 0,
-        });
-      });
-
-    // 4. Vendor Debit Notes / Journal adjustments on Trade Payables (21000xxx / legacy 22100xxx)
-    allLedgerTransactions.forEach((tx) => {
-      if (tx.source === "Payable Invoice" || tx.source === "GRN Cost Mapping" || tx.source === "Payment Voucher") return;
-      if (!tx.account_code.startsWith("21000") && !tx.account_code.startsWith("221")) return;
-      const vName = (tx.tenant_name || "").trim();
-      if (selectedVendor !== "ALL" && norm(vName) !== norm(selectedVendor)) return;
-      const prop = (tx.property_name || "All / Corporate").trim();
-      if (propertyFilter !== "ALL" && norm(prop) !== norm(propertyFilter)) return;
-
-      rawEvents.push({
-        id: `tx-ap-adj-${tx.id}`,
-        date: tx.date,
-        refNo: tx.reference,
-        docType: tx.source === "Debit Note" ? "Debit Note" : "Journal Entry",
-        property: prop,
-        vendorName: vName || "Vendor",
-        description: tx.description,
-        debit: Number(tx.debit || 0),
-        credit: Number(tx.credit || 0),
-      });
+    buildVendorStatementEvents(allLedgerTransactions, payableInvoices).forEach((ev) => {
+      if (selectedVendor !== "ALL" && norm(ev.vendorName) !== norm(selectedVendor)) return;
+      if (propertyFilter !== "ALL" && norm(ev.property) !== norm(propertyFilter)) return;
+      rawEvents.push(ev);
     });
 
     // Sort chronologically
@@ -236,6 +93,7 @@ export function VendorStatementSubModule() {
         const q = searchQuery.toLowerCase().trim();
         if (
           !ev.refNo.toLowerCase().includes(q) &&
+          !(ev.invoiceNo || "").toLowerCase().includes(q) &&
           !ev.description.toLowerCase().includes(q) &&
           !ev.property.toLowerCase().includes(q) &&
           !ev.vendorName.toLowerCase().includes(q)
@@ -263,12 +121,13 @@ export function VendorStatementSubModule() {
       totalPaid: Math.round(periodPaid * 100) / 100,
       closingBalance: Math.round(closeBal * 100) / 100,
     };
-  }, [payableInvoices, grnMappings, vouchers, allLedgerTransactions, selectedVendor, propertyFilter, startDate, endDate, searchQuery]);
+  }, [payableInvoices, allLedgerTransactions, selectedVendor, propertyFilter, startDate, endDate, searchQuery]);
 
   const handleExportCsv = () => {
     const headers = [
       "Date",
-      "Document Ref #",
+      "Document #",
+      "Supplier Invoice #",
       "Document Type",
       "Vendor",
       "Property",
@@ -280,6 +139,7 @@ export function VendorStatementSubModule() {
     const rows = ledgerRows.map((r) => [
       r.date,
       r.refNo,
+      `"${(r.invoiceNo || "").replace(/"/g, '""')}"`,
       r.docType,
       `"${r.vendorName.replace(/"/g, '""')}"`,
       `"${r.property.replace(/"/g, '""')}"`,
@@ -474,8 +334,8 @@ export function VendorStatementSubModule() {
 
               {ledgerRows.map((row) => (
                 <TableRow key={row.id} className="hover:bg-muted/30">
-                  <TableCell className="text-xs font-mono">{row.date}</TableCell>
-                  <TableCell className="text-xs font-mono font-semibold text-primary">{row.refNo}</TableCell>
+                  <TableCell className="text-xs font-mono">{showDate(row.date)}</TableCell>
+                  <TableCell className="text-xs font-mono font-semibold text-primary">{row.refNo}{row.invoiceNo && row.invoiceNo !== row.refNo ? <span className="block text-[10px] font-normal text-muted-foreground">Inv. {row.invoiceNo}</span> : null}</TableCell>
                   <TableCell>
                     <Badge
                       variant="outline"

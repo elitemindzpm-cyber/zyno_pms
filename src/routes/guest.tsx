@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -426,7 +427,7 @@ function GuestDashboard() {
                         </span>
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{document.name}</p>
-                          <p className="text-xs text-[#53615e]">{document.size} - {document.date}</p>
+                          <p className="text-xs text-[#53615e]">{document.size} - {showDate(document.date)}</p>
                         </div>
                       </div>
                       <Button size="sm" variant={document.action === "Sign" ? "default" : "outline"} className={document.action === "Sign" ? "bg-[#004d48] hover:bg-[#003f3b]" : ""}>
