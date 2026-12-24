@@ -5220,7 +5220,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       }
 
       // Loaded on demand so the lease contract and its letterhead image stay out of the leasing page bundle.
-      const { buildContractData, splitStreetValue } = await import("@/lib/qatar-lease-contract");
+      const { buildContractData, leaseDepositFacts, splitStreetValue } = await import("@/lib/qatar-lease-contract");
       // Landlord = the organisation, from Admin > Document Branding (not hardcoded).
       const { getDocumentBranding } = await import("@/lib/document-branding");
       const brand = getDocumentBranding();
@@ -5262,9 +5262,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         buildingNumber: propObj?.plot_building_no || propObj?.building_no || unitObj?.block_tower || unitObj?.building_no || (lease as any).buildingNumber || undefined,
         propertyUnitNumber: lease.unit,
         monthlyRent: Number(lease.monthlyRent) || 0,
-        // Exactly what was agreed on the lease. No fallback to a month's rent.
-        securityDepositAmount: Number(lease.securityDeposit) || 0,
-        electricityWaterDeposit: Number((lease as any).utilityDeposit) || 0,
+        // Clause 4: what was agreed on the lease and, for a renewal, the deposit already held. No fallback to a month's rent.
+        ...leaseDepositFacts(lease, leases),
         // Dates — use raw ISO strings so buildContractData can calculate month span
         startDate: lease.startDate,
         endDate: lease.endDate,
@@ -5285,23 +5284,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         parkingDetailsEn: lease.parkingDetails,
         specialConditionsEn: lease.specialConditions,
         noticePeriodDays: lease.noticePeriodDays,
-        // Deposit already held on this lease (collected, or carried from the lease it renews): printed from the
-        // system, never retyped. Only the shortfall is shown as still to collect.
-        ...(() => {
-          // Clause 4: what the lease holds. A collected lease holds all of it. A renewal carries the deposit of the
-          // lease it replaces and only the increase is still to be collected. A new, uncollected lease holds none.
-          const deposit = Number(lease.securityDeposit) || 0;
-          const prevRef = String((lease as any).previousLeaseId || "");
-          const prev = prevRef
-            ? leases.find((l: any) => String(l.id) === prevRef || String(l.reservationId) === prevRef || String(l.contractNumber) === prevRef)
-            : undefined;
-          if ((lease as any).depositCollected) return { depositReceivedAmount: deposit, depositBalanceDue: 0, depositAlreadyReceived: Boolean(prev) };
-          if (prev) {
-            const carried = Math.min(Number(prev.securityDeposit) || 0, deposit);
-            return { depositReceivedAmount: carried, depositBalanceDue: Math.max(0, deposit - carried), depositAlreadyReceived: true };
-          }
-          return { depositReceivedAmount: 0, depositBalanceDue: 0, depositAlreadyReceived: false };
-        })(),
         showAdditionalTerms: includeAdditionalTerms,
         // Date the contract is made, and the signing dates once the signatures workflow has recorded them.
         contractDate: (lease as any).createdAt || lease.startDate,
@@ -5324,6 +5306,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         zoneEn: txt(d.zoneEn), zoneAr: txt(d.zoneAr), streetNameEn: txt(d.streetNameEn), streetNameAr: txt(d.streetNameAr),
         streetNumber: txt(d.streetNumber), buildingNumber: txt(d.buildingNumber),
         monthlyRent: txt(d.monthlyRent), securityDeposit: txt(d.securityDepositAmount), utilityDeposit: txt(d.electricityWaterDeposit),
+        depositReceived: txt(contractRaw.depositReceivedAmount),
         pdcCount: String((Number(d.postDatedChequeCount) || 0) + 1),
         gracePeriodDays: txt(d.rentPaymentGracePeriodDays), noticePeriodDays: txt(d.renewalNoticePeriodDays),
         startDate: txt(contractRaw.startDate).slice(0, 10), endDate: txt(contractRaw.endDate).slice(0, 10),
@@ -5496,11 +5479,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       zoneEn: v.zoneEn, zoneAr: v.zoneAr, streetNameEn: v.streetNameEn, streetNameAr: v.streetNameAr,
       streetNumber: v.streetNumber, buildingNumber: v.buildingNumber,
       monthlyRent: num(v.monthlyRent), securityDepositAmount: num(v.securityDeposit), electricityWaterDeposit: num(v.utilityDeposit),
+      depositReceivedAmount: num(v.depositReceived),
       pdcCount: num(v.pdcCount) || raw.pdcCount, rentPaymentGracePeriodDays: num(v.gracePeriodDays) || undefined, renewalNoticePeriodDays: num(v.noticePeriodDays) || undefined,
       startDate: v.startDate || raw.startDate, endDate: v.endDate || raw.endDate, leaseStartDate: v.startDate || raw.startDate, leaseEndDate: v.endDate || raw.endDate,
     };
-    // The deposit was corrected on this screen: what is still to collect follows the corrected amount.
-    if (raw.depositReceivedAmount > 0) overrides.depositBalanceDue = Math.max(0, overrides.securityDepositAmount - raw.depositReceivedAmount);
     for (const f of LEASE_WORDING_FIELDS) { overrides[f.key] = v[f.key]; overrides[f.keyAr] = v[f.keyAr]; }
     try {
       const { printBilingualLeaseContract } = await import("@/lib/qatar-lease-contract");
@@ -10275,7 +10257,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               <div key={section.title} className="space-y-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{section.title}</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {section.fields.map((f) => (
+                  {section.fields.filter((f) => !f.renewalOnly || contractReview.raw?.isRenewal).map((f) => (
                     <Field key={f.k} label={f.required ? `${f.label} *` : f.label}>
                       <Input
                         type={f.type || "text"}
@@ -20068,7 +20050,7 @@ function DataTable({ columns, rows }: { columns: string[]; rows: React.ReactNode
 
 export default LeasingPage;
 /** Fields shown in the "Review Lease Contract Details" dialog (keys match the draft built in downloadLeaseAgreement). */
-const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: string; type?: string; rtl?: boolean; required?: boolean }[] }[] = [
+const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: string; type?: string; rtl?: boolean; required?: boolean; renewalOnly?: boolean }[] }[] = [
   { title: "Contract", fields: [
     { k: "contractNumber", label: "Contract No." },
     { k: "contractDate", label: "Contract date", type: "date" },
@@ -20109,6 +20091,7 @@ const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: str
     { k: "monthlyRent", label: "Monthly rent (QAR)", type: "number" },
     { k: "securityDeposit", label: "Security deposit (QAR)", type: "number" },
     { k: "utilityDeposit", label: "Electricity / water deposit (QAR)", type: "number" },
+    { k: "depositReceived", label: "Total deposit received (QAR) - this printout only", type: "number", renewalOnly: true },
     { k: "pdcCount", label: "Total cheques (1 current + rest postdated)", type: "number" },
     { k: "gracePeriodDays", label: "Rent grace period (days)", type: "number" },
     { k: "noticePeriodDays", label: "Renewal notice (days)", type: "number" },
