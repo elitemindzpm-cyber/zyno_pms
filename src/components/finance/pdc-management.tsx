@@ -907,8 +907,14 @@ export function PdcManagement() {
         finByCheque.set(chq, list);
       }
 
-      const isSameLogicalPdc = (existing: any, chq: string, uRef: string, amt: number, dateStr: string) => {
+      // The register holds the lease's database id or its number; compare on the number.
+      const leaseNoOf = (ref: any) => String(leaseLinkByKey.get(String(ref || ""))?.lease_number || ref || "").trim();
+      const isSameLogicalPdc = (existing: any, chq: string, uRef: string, amt: number, dateStr: string, leaseRef?: any) => {
         if (String(existing.cheque_number || "").trim() !== chq) return false;
+        // Two leases never share a cheque, even on one unit (a renewal can repeat the earlier lease's cheque numbers).
+        const leaseA = leaseNoOf(existing.lease_id);
+        const leaseB = leaseNoOf(leaseRef);
+        if (leaseA && leaseB && leaseA !== leaseB) return false;
         const exUnit = String(existing.unit_ref || "").trim();
         if (uRef && exUnit && exUnit !== "—") {
           return exUnit.toLowerCase() === uRef.toLowerCase();
@@ -971,7 +977,7 @@ export function PdcManagement() {
           matchedFinIds.push(Number(matchedFin.id));
           if (matchedFin.original_pdc_id == null && matchedFin.unit_id == null) {
             for (const c of finByCheque.get(chq) || []) {
-              if (!c._used && c.original_pdc_id == null && c.unit_id == null && Math.abs(Number(c.amount) - pAmt) < 0.01 && daysDiff(toYmd(c.cheque_date), pDate) <= 2) {
+              if (!c._used && c.original_pdc_id == null && c.unit_id == null && leaseNoOf(c.lease_id) === leaseNoOf(matchedFin.lease_id) && Math.abs(Number(c.amount) - pAmt) < 0.01 && daysDiff(toYmd(c.cheque_date), pDate) <= 2) {
                 c._used = true;
                 matchedFinIds.push(Number(c.id));
               }
@@ -1026,7 +1032,7 @@ export function PdcManagement() {
         if (!chq) continue;
 
         const existingMatch = Array.from(dbDataMap.values()).find(existing =>
-          isSameLogicalPdc(existing, chq, uRef, fAmt, fDate)
+          isSameLogicalPdc(existing, chq, uRef, fAmt, fDate, f._enriched_lease_id)
         );
         if (existingMatch) {
           f._used = true;

@@ -41,6 +41,13 @@ export const kvStore = {
   getItem(key: string): string | null {
     return cache.has(key) ? (cache.get(key) as string) : null;
   },
+  /** Reads one key from the server now, not from this page's copy, so a shared list can be merged before it is saved. */
+  async fetchItem(key: string): Promise<string | null> {
+    const res = await request<{ data: string | null }>(`/api/kv/${encodeURIComponent(key)}`);
+    return res.data ?? null;
+  },
+  /** Resolves once the saves already started have reached the API. */
+  flush: () => flushKv(),
   setItem(key: string, value: string): void {
     const v = String(value);
     cache.set(key, v);

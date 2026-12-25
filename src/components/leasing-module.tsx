@@ -10,6 +10,8 @@ import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { BulkPdcDepositModal } from "@/components/leasing/bulk-pdc-deposit-modal";
 import { VoucherApprovalModal } from "@/components/leasing/voucher-approval-modal";
 import { findUnitByName, updateUnitForLease } from "@/lib/unit-lookup";
+import { closeLeaseInDb, findLeaseRow } from "@/lib/lease-close";
+import { useSavedCases } from "@/hooks/use-saved-cases";
 import { RevenueRecognitionModal } from "@/components/leasing/revenue-recognition-modal";
 import { LeaseRenewalStepperModal, type RenewalSubmitData } from "@/components/lease-renewal-stepper-modal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -734,6 +736,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     } catch { }
     return [];
   });
+  // Every change to a check-out or settlement (started, inspected, paid) is saved. Only some were before, so an approved
+  // settlement was "pending approval" again after a reload.
+  useSavedCases("pms_checkout_cases_v3", checkouts);
+  useSavedCases("pms_settlement_cases_v3", settlements);
   const [busyAction, setBusyAction] = useState("");
 
   // ── Finance Staff from HRMS (for Cashier dropdown) ──────────────────
@@ -1949,9 +1955,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           }
         }
       });
-      if (changed) {
-        try { kvStore.setItem("pms_checkout_cases_v3", JSON.stringify(updated)); } catch { }
-      }
       return changed ? updated : prev;
     });
 
@@ -1965,35 +1968,37 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       leases.forEach((lease) => {
         const isEligible = lease.status === "closed" || lease.status === "checkout" || (lease as any).earlyVacate;
         if (isEligible) {
-          const exists = updated.some((s) => s.leaseId === lease.id);
+          const at = updated.findIndex((s) => s.leaseId === lease.id);
+          const exists = at >= 0;
+          // Drafts made earlier by this step carried an invented 6,500 deposit or 800 damages: put the lease's own back.
+          const cur = exists ? updated[at] : null;
+          const own = Number(lease.securityDeposit) || 0;
+          if (cur && cur.approval === "pending_approval" && cur.id === `set-${lease.id}`
+            && ((cur.depositReceived === 6500 && own !== 6500) || (cur.damages === 800 && cur.refundableBalance === Math.max(0, cur.depositReceived - 800)))) {
+            updated[at] = { ...cur, depositReceived: own, damages: 0, refundableBalance: own };
+            changed = true;
+          }
           if (!exists) {
-            const dep = Number(lease.securityDeposit) || 6500;
-            // Only closed/fully-settled leases have deductions; checkout-in-progress has none yet
-            const dmg = lease.status === "closed" ? 800 : 0;
-            const cln = lease.status === "closed" ? 0 : 0;
-            const totalDeductions = dmg + cln;
-            const refundable = Math.max(0, dep - totalDeductions);
+            // The deposit is the one on the lease, and nothing is deducted until someone enters it at the settlement.
+            const dep = Number(lease.securityDeposit) || 0;
             updated.push({
               id: `set-${lease.id}`,
               leaseId: lease.id,
               depositReceived: dep,
               outstandingRent: 0,
-              damages: dmg,
+              damages: 0,
               utilityCharges: 0,
-              cleaningCharges: cln,
+              cleaningCharges: 0,
               restorationCharges: 0,
               otherDeductions: 0,
-              refundableBalance: refundable,
-              approval: lease.status === "closed" ? "pending_approval" : "pending_approval",
+              refundableBalance: dep,
+              approval: "pending_approval",
               settlementMode: "DEDUCT_FROM_DEPOSIT",
             });
             changed = true;
           }
         }
       });
-      if (changed) {
-        try { kvStore.setItem("pms_settlement_cases_v3", JSON.stringify(updated)); } catch { }
-      }
       return changed ? updated : prev;
     });
   }, [leases]);
@@ -3298,7 +3303,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     if (options?.terminateLease) {
       const targetDisp = options.disposition || "Available";
-      persistLeaseClosed(lease, effectiveDate);
+      const closed = persistLeaseClosed(lease, effectiveDate);
       setLeases((items) =>
         items.map((item) =>
           item.id === lease.id
@@ -3316,16 +3321,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       if (!heldB) setUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
       if (!heldB) setRealUnits((items) => items.map((u) => (u.unit === lease.unit && (String((u as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase()) ? { ...u, status: targetDisp } : u)));
       // Exactly this lease's unit: "Flat02" exists in every property.
-      if (!heldB) void updateUnitForLease({
-        status: targetDisp,
-        lease_status: "VACANT",
-        current_tenant: null,
-        contract_no: null,
-        contract_start_date: null,
-        contract_end_date: null,
-        current_rent: null,
-        updated_at: new Date().toISOString(),
-      }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property });
+      if (!heldB) void closed.then((ok) => { if (ok) releaseUnitInDb(lease, targetDisp); });
     }
 
     recordAudit({
@@ -3388,12 +3384,10 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setMoveOutFixBusy(true);
     try {
       // Closes the lease (if it was still open) and saves the real move-out date, so billing and revenue stop there.
-      persistLeaseClosed(lease, date);
+      if (!(await persistLeaseClosed(lease, date))) return;
       setLeases((items) => items.map((item) => (item.id === lease.id ? { ...item, status: "closed" as LeaseStatus, actualVacateDate: date, plannedVacateDate: date, earlyVacate: true } : item)));
       setCheckouts((items) => {
-        const next = items.map((c) => (c.leaseId === lease.id ? { ...c, moveOutDate: date, inspectionDate: c.inspectionDate === c.moveOutDate ? date : c.inspectionDate } : c));
-        try { kvStore.setItem("pms_checkout_cases_v3", JSON.stringify(next)); } catch { /* local cache only */ }
-        return next;
+        return items.map((c) => (c.leaseId === lease.id ? { ...c, moveOutDate: date, inspectionDate: c.inspectionDate === c.moveOutDate ? date : c.inspectionDate } : c));
       });
       // Free the unit if it is still held by this lease, then reverse the rent billed after the move-out date.
       const reLetByOther = unitHeldByOtherLease(lease);
@@ -3401,10 +3395,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         const sameProp = (it: any) => String(it.property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase();
         setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProp(item) ? { ...item, status: "Available" as Unit["status"] } : item)));
         setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProp(item) ? { ...item, status: "Available" as Unit["status"] } : item)));
-        void updateUnitForLease({
-          status: "Available", lease_status: "VACANT", current_tenant: null, contract_no: null,
-          contract_start_date: null, contract_end_date: null, current_rent: null, updated_at: new Date().toISOString(),
-        }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property });
+        releaseUnitInDb(lease, "Available" as Unit["status"]);
       }
       const result = await releaseFuturePdcExposure(lease, date);
       window.dispatchEvent(new Event("pms_data_updated"));
@@ -3486,7 +3477,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const key = (v: unknown) => String(v || "").trim().toLowerCase();
     return leases.some((l, i) =>
       l.unit === unit.unit && key(l.property) === key(unit.property) &&
-      !(checkouts || []).some((c) => c.leaseId === l.id) && !(settlements || []).some((st) => st.leaseId === l.id) &&
+      !(checkouts || []).some((c) => c.leaseId === l.id && c.status === "ready_for_settlement") && !(settlements || []).some((st) => st.leaseId === l.id && st.approval === "paid") &&
       holdsUnit(facts[i], facts));
   }
 
@@ -4870,13 +4861,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     let persistLeaseId: string | null = null;
     let postingError: string | null = null;
     try {
+      const financeLease = await findLeaseRow(lease);
+      // Without the saved lease the whole collection used to be posted as one entry with no tenant, and its cheques
+      // never reached the register.
+      if (!financeLease?.customer_id || !financeLease.property_id || !financeLease.unit_id) {
+        toast.error(financeLease
+          ? "Nothing was posted: this lease has no customer, property or unit saved. Complete the lease first."
+          : "Nothing was posted: this lease is not saved in the database yet. Reload the page and try again.");
+        return;
+      }
       dbPostingStarted = true;
-      const leaseIdValue = String(lease.id);
-      const isLeaseUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leaseIdValue);
-      const leaseLookup = isLeaseUuid
-        ? db.from("leases").select("id, customer_id, property_id, unit_id").eq("id", leaseIdValue).maybeSingle()
-        : db.from("leases").select("id, customer_id, property_id, unit_id").eq("lease_number", leaseIdValue).maybeSingle();
-      const { data: financeLease } = await leaseLookup;
 
       if (financeLease?.id && financeLease.customer_id && financeLease.property_id && financeLease.unit_id) {
         persistLeaseId = String(financeLease.id);
@@ -6557,27 +6551,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   // A closed lease (terminated at move-out or settled) is saved as CLOSED, so after a reload it no longer
   // holds its unit and the unit can be leased again.
   // vacateDate: the day the tenant moved out. It is saved so the month they leave is billed up to that day.
-  function persistLeaseClosed(lease: Lease, vacateDate?: string) {
-    const num = String((lease as any).contractNumber || (lease as any).lease_number || "").trim();
-    const vacated = /^\d{4}-\d{2}-\d{2}/.test(String(vacateDate || "")) ? String(vacateDate).slice(0, 10) : undefined;
-    const stamp: Record<string, unknown> = {
-      lease_status: "CLOSED",
-      updated_at: new Date().toISOString(),
-      ...(vacated ? { actual_vacate_date: vacated } : {}),
-    };
-    const done = () => window.dispatchEvent(new Event("pms_data_updated"));
-    const failed = (msg: string) => {
-      console.warn("[persistLeaseClosed]", msg);
-      toast.error(`Lease for ${lease.unit} could not be closed in the database (${msg}). The unit may not be available for a new lease until it is.`);
-    };
-    void db.from("leases").update(stamp).eq("id", lease.id).select("id").then(({ data, error }: any) => {
-      if (!error && data && data.length > 0) return done();
-      if (!num) return failed(error?.message || "lease not found");
-      void db.from("leases").update(stamp).eq("lease_number", num).select("id").then(({ data: d2, error: e2 }: any) => {
-        if (e2 || !d2 || d2.length === 0) failed(e2?.message || "lease not found");
-        else done();
-      });
-    });
+  // Resolves true once the lease is closed in the database. The unit is released only after that, so a unit is never
+  // offered as available while its lease still runs and is billed.
+  async function persistLeaseClosed(lease: Lease, vacateDate?: string): Promise<boolean> {
+    const problem = await closeLeaseInDb(lease, vacateDate);
+    if (problem) {
+      console.warn("[persistLeaseClosed]", problem);
+      toast.error(`Lease for ${lease.unit} could not be closed in the database (${problem}). The unit was not released; please try again.`);
+      return false;
+    }
+    window.dispatchEvent(new Event("pms_data_updated"));
+    return true;
   }
 
   function approveSettlement(settlement: Settlement) {
@@ -6591,15 +6575,15 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const lease = leases.find((item) => item.id === settlement.leaseId);
     if (lease) {
       setLeases((items) => items.map((item) => (item.id === lease.id ? { ...item, status: "closed" } : item)));
-      persistLeaseClosed(lease);
+      const closed = persistLeaseClosed(lease);
       {
         // If the unit has already been re-let, settling the old deposit must not free it again.
-        const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.status !== "closed");
+        const reLetByOther = unitHeldByOtherLease(lease);
         if (!reLetByOther) {
           const disp = (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"];
           setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: disp } : item)));
           // Also release the unit in the database; otherwise it stays Occupied after a reload and cannot be re-let.
-          releaseUnitInDb(lease, disp);
+          void closed.then((ok) => { if (ok) releaseUnitInDb(lease, disp); });
         }
       }
     }
@@ -6954,7 +6938,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
 
     // 5. Close lease and update unit disposition
     if (lease) {
-      persistLeaseClosed(lease, earlyVacateDate || undefined);
+      const closed = persistLeaseClosed(lease, earlyVacateDate || undefined);
       setLeases((items) => items.map((item) => (
         item.id === lease.id
           ? {
@@ -6970,12 +6954,12 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       )));
       {
         // If the unit has already been re-let, settling the old deposit must not free it again.
-        const reLetByOther = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.status !== "closed");
+        const reLetByOther = unitHeldByOtherLease(lease);
         if (!reLetByOther) {
           const disp = (settlement.unitDisposition || "Vacant - Under Maintenance") as Unit["status"];
           setUnits((items) => items.map((item) => (item.unit === lease.unit ? { ...item, status: disp } : item)));
           // Also release the unit in the database; otherwise it stays Occupied after a reload and cannot be re-let.
-          releaseUnitInDb(lease, disp);
+          void closed.then((ok) => { if (ok) releaseUnitInDb(lease, disp); });
         }
       }
     }
@@ -7202,8 +7186,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       }),
       checkInRef: {
         condition: checkInForm.condition || handoverForm.unitCondition || "Good",
-        electricityMeter: checkInForm.electricityMeter || handoverForm.electricityMeterReading || "12450",
-        waterMeter: checkInForm.waterMeter || handoverForm.waterMeterReading || "840",
+        electricityMeter: checkInForm.electricityMeter || handoverForm.electricityMeterReading || "",
+        waterMeter: checkInForm.waterMeter || handoverForm.waterMeterReading || "",
         damages: checkInForm.damages || "None recorded",
         pendingMaintenance: checkInForm.pendingMaintenance || "None",
         photos: Number(checkInForm.photos) || Number(handoverForm.photosTaken) || 6,
@@ -7238,8 +7222,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         type: "check_in",
         date: lease.startDate || (today instanceof Date ? today.toISOString().split("T")[0] : ""),
         condition: checkInForm.condition,
-        electricityMeter: checkInForm.electricityMeter || "182167",
-        waterMeter: checkInForm.waterMeter || "149089",
+        electricityMeter: checkInForm.electricityMeter || "",
+        waterMeter: checkInForm.waterMeter || "",
         damages: checkInForm.damages || "None recorded",
         acknowledged: true,
         photos: Number(checkInForm.photos) || 8,
@@ -7304,8 +7288,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         fixturesCondition: checkInForm.fixturesCondition,
         wallFloorCeilingCondition: checkInForm.wallFloorCeilingCondition,
         acCondition: checkInForm.acCondition,
-        electricityMeter: checkInForm.electricityMeter || "182167",
-        waterMeter: checkInForm.waterMeter || "149089",
+        electricityMeter: checkInForm.electricityMeter || "",
+        waterMeter: checkInForm.waterMeter || "",
         damages: checkInForm.damages || "None recorded",
         pendingMaintenance: checkInForm.pendingMaintenance || "None",
         acknowledged: true,
@@ -7424,8 +7408,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         leaseId: lease.id,
         type: "check_out",
         condition: `${completeCheckoutForm.condition} | Handover: ${completeCheckoutForm.handoverConditionSummary || "Not recorded"} | Final: ${completeCheckoutForm.finalConditionSummary || "Not recorded"}`,
-        electricityMeter: completeCheckoutForm.electricityMeter || "182207",
-        waterMeter: completeCheckoutForm.waterMeter || "149129",
+        electricityMeter: completeCheckoutForm.electricityMeter || "",
+        waterMeter: completeCheckoutForm.waterMeter || "",
         damages: completeCheckoutForm.damages || "None",
         pendingMaintenance: `Missing items: ${completeCheckoutForm.missingItems || "None"}; checkout photos: ${completeCheckoutForm.checkoutPhotos || "None"}; report: ${completeCheckoutForm.checkoutReportFile || "Pending"}`,
         acknowledged: true,
@@ -7477,28 +7461,15 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     // The tenant has moved out: the lease itself is closed too, not only the unit. A lease left ACTIVE kept
     // blocking new leases on the released unit and kept being billed by the bulk invoice run.
     const vacatedOn = checkout.moveOutDate || today.toISOString().split("T")[0];
-    persistLeaseClosed(lease, vacatedOn);
+    const closedC = persistLeaseClosed(lease, vacatedOn);
     setLeases((items) => items.map((item) => (
       item.id === lease.id ? { ...item, status: "closed" as LeaseStatus, actualVacateDate: vacatedOn } : item
     )));
     const heldC = unitHeldByOtherLease(lease);
     if (!heldC) setUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
     if (!heldC) setRealUnits((items) => items.map((item) => (item.unit === lease.unit && sameProperty(item) ? { ...item, status: releasedStatus } : item)));
-    if (!heldC) void updateUnitForLease({
-      status: releasedStatus,
-      lease_status: "VACANT",
-      current_tenant: null,
-      contract_no: null,
-      contract_start_date: null,
-      contract_end_date: null,
-      current_rent: null,
-      updated_at: new Date().toISOString(),
-    }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property })
-      .then((ok) => {
-        if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
-        else window.dispatchEvent(new Event("pms_data_updated"));
-      });
-    toast.success(heldC ? `Check-out recorded. Unit ${lease.unit} stays occupied: a newer lease is open on it. Deposit settlement remains open.` : `Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
+    if (!heldC) void closedC.then((ok) => { if (ok) releaseUnitInDb(lease, releasedStatus); });
+    void closedC.then((ok) => { if (ok) toast.success(heldC ? `Check-out recorded. Unit ${lease.unit} stays occupied: a newer lease is open on it. Deposit settlement remains open.` : `Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`); });
 
     // Cancel any remaining unpresented PDCs at checkout completion
     if (completeCheckoutForm.cancelRemainingPdcs !== false) {
@@ -9733,7 +9704,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
               const isFree = (u: any) => ["available", "vacant"].includes(norm(u.status));
               const isLeased = (u: any) => leases.some((l) => norm(l.unit) === norm(u.unit) && norm(l.property) === norm(u.property) && l.status !== "closed" && l.status !== "checkout"
                 // A lease whose tenant has already moved out (move-out saved, check-out or deposit settlement started) no longer holds the unit.
-                && !((l as any).actualVacateDate || checkouts.some((c) => c.leaseId === l.id) || settlements.some((st) => st.leaseId === l.id)));
+                && !((l as any).actualVacateDate || checkouts.some((c) => c.leaseId === l.id && c.status === "ready_for_settlement") || settlements.some((st) => st.leaseId === l.id && st.approval === "paid")));
               const freeUnits = allUnits.filter((u: any) => isFree(u) && !isLeased(u));
               const propertyOptions = Array.from(new Set(freeUnits.map((u: any) => u.property).filter(Boolean))).sort().map((p: any) => ({ label: p, value: p }));
               const unitOptions = freeUnits
@@ -12584,14 +12555,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                               <span class="info-label-en" style="color: #1e40af;">⚡ Initial Electricity Meter Reading</span>
                               <span class="info-label-ar" style="color: #1e40af;">قراءة عداد الكهرباء الأولية</span>
                             </div>
-                            <span class="info-val" style="color: #1e3a8a; font-family: monospace; font-size: 10pt;">${selectedHandover?.electricityMeterReading || "12,450 kWh"}</span>
+                            <span class="info-val" style="color: #1e3a8a; font-family: monospace; font-size: 10pt;">${selectedHandover?.electricityMeterReading || "Not recorded"}</span>
                           </div>
                           <div class="info-card" style="background: #ecfeff; border-color: #a5f3fc;">
                             <div class="info-header-bilingual">
                               <span class="info-label-en" style="color: #0e7490;">💧 Initial Water Meter Reading</span>
                               <span class="info-label-ar" style="color: #0e7490;">قراءة عداد المياه الأولية</span>
                             </div>
-                            <span class="info-val" style="color: #155e75; font-family: monospace; font-size: 10pt;">${selectedHandover?.waterMeterReading || "840 m³"}</span>
+                            <span class="info-val" style="color: #155e75; font-family: monospace; font-size: 10pt;">${selectedHandover?.waterMeterReading || "Not recorded"}</span>
                           </div>
                         </div>
 

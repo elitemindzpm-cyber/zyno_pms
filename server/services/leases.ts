@@ -454,6 +454,32 @@ export async function calculateLateFee(leaseId: string, input: { due_date?: stri
 }
 
 /**
+ * A unit is not marked vacant while a lease still runs on it: the unit would be offered to a new tenant while the old
+ * lease stays active and billed. Units already vacant, and leases that ended or have a move-out date, are not affected.
+ */
+export async function assertUnitsHaveNoRunningLease(where: any, db: any = prisma): Promise<void> {
+  const units: any[] = await db.units.findMany({ where, select: { id: true, unit_ref: true, lease_status: true } });
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  for (const unit of units) {
+    if (String(unit.lease_status ?? '').toUpperCase() === 'VACANT') continue;
+    const running = await db.leases.findFirst({
+      where: {
+        unit_id: unit.id,
+        lease_status: { in: ACTIVE_LEASE_STATUSES },
+        commencement_date: { lte: today },
+        expiry_date: { gte: today },
+        actual_vacate_date: null,
+      },
+      select: { lease_number: true },
+    });
+    if (running) {
+      throw new HttpError(409, `Unit ${unit.unit_ref || ''} is still held by lease ${running.lease_number || ''}. Complete the check-out of that lease first.`);
+    }
+  }
+}
+
+/**
  * Terminates a lease: cancels unmatured PDCs, releases the unit, and settles the security deposit.
  *   applied  = min(deposit, damage + early-termination penalty)   -> income from the deposit
  *   excess   = deductions beyond the deposit                      -> billed to the tenant
