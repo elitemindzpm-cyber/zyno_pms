@@ -267,6 +267,8 @@ export async function createLease(input: Record<string, any>) {
       body.unit_id = body.unit_id || prev.unit_id;
       body.property_id = body.property_id || prev.property_id;
       body.customer_id = body.customer_id || prev.customer_id;
+      // The electricity / water deposit stays held for the tenant, so the renewal keeps it.
+      if (body.utility_deposit == null) body.utility_deposit = prev.utility_deposit;
     }
     if (body.customer_id) {
       const customer = await tx.customers.findUnique({ where: { id: body.customer_id } });

@@ -575,8 +575,17 @@ export function splitStreetValue(value: unknown): { name: string; number: string
 /**
  * The deposit figures clause 4 prints for a lease. A renewal keeps the deposit already held on the lease it replaces
  * (security plus electricity / water), so its contract states the total received.
+ * `register` is the deposit register (fin_deposits): an electricity / water deposit that was collected but never
+ * written on the lease is read from there. A renewal whose earlier deposit was never recorded gives 0 received, which
+ * the review dialog asks for.
  */
-export function leaseDepositFacts(lease: any, leases: any[]) {
+export function leaseDepositFacts(lease: any, leases: any[], register: any[] = []) {
+  const registered = (l: any, type: string) => register
+    .filter((r) => r?.lease_id && [l?.reservationId, l?.id].includes(r.lease_id) && String(r.deposit_type).toUpperCase() === type
+      && !/refund|cancel|void|revers|transfer/i.test(String(r.status || "")))
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const securityOf = (l: any) => Number(l?.securityDeposit) || registered(l, "SECURITY");
+  const utilityOf = (l: any) => Number(l?.utilityDeposit) || registered(l, "KAHRAMAA");
   const find = (l: any) => {
     const ref = String(l?.previousLeaseId || l?.renewalOf || "");
     return ref ? leases.find((x) => x !== l && [x.id, x.reservationId, x.contractNumber].some((k) => k && String(k) === ref)) : undefined;
@@ -585,16 +594,16 @@ export function leaseDepositFacts(lease: any, leases: any[]) {
   const prev = find(lease);
   // A renewal is saved without its electricity / water deposit, so take it from the nearest earlier lease that has one.
   let heldUtility = 0;
-  for (let l = prev, hop = 0; l && !heldUtility && hop < 12; l = find(l), hop++) heldUtility = Number(l.utilityDeposit) || 0;
-  const heldSecurity = Number(prev?.securityDeposit) || 0;
+  for (let l = prev, hop = 0; l && !heldUtility && hop < 12; l = find(l), hop++) heldUtility = utilityOf(l);
+  const heldSecurity = prev ? securityOf(prev) : 0;
 
-  const securityDepositAmount = Number(lease.securityDeposit) || heldSecurity;
-  const electricityWaterDeposit = Number(lease.utilityDeposit) || heldUtility;
+  const securityDepositAmount = securityOf(lease) || heldSecurity;
+  const electricityWaterDeposit = utilityOf(lease) || heldUtility;
   const depositReceivedAmount = !isRenewal
     ? 0
     : lease.depositCollected
       ? Math.max(securityDepositAmount, heldSecurity) + electricityWaterDeposit
-      : heldSecurity + heldUtility;
+      : heldSecurity > 0 ? heldSecurity + heldUtility : 0;
   return { isRenewal, securityDepositAmount, electricityWaterDeposit, depositReceivedAmount };
 }
 

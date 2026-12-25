@@ -65,3 +65,22 @@ test("no deposit, and a renewal whose earlier lease is not on file", () => {
   assert.match(clause({ ...term, monthlyRent: 5000, securityDeposit: 0 }).en!, /^No security deposit is payable/);
   assert.match(clause({ ...term, previousLeaseId: "gone", monthlyRent: 5000, securityDeposit: 5000 }).en!, /One month rent \(i\.e\. Qr 5000\/-\)/);
 });
+
+test("an electricity / water deposit found only in the deposit register is printed", () => {
+  const row = (lease_id: string, deposit_type: string, amount: string, status = "Active") => ({ lease_id, deposit_type, amount, status });
+  const fresh = { ...term, id: "N", reservationId: "uuid-n", monthlyRent: 5800, securityDeposit: 5800, utilityDeposit: 0 };
+  const facts = leaseDepositFacts(fresh, [], [row("uuid-n", "KAHRAMAA", "2000"), row("uuid-n", "KAHRAMAA", "500", "Refunded"), row("other", "KAHRAMAA", "900")]);
+  assert.equal(facts.electricityWaterDeposit, 2000);
+  const renewal = { ...term, id: "L-2", previousLeaseId: "uuid-1", monthlyRent: 5100, securityDeposit: 7500 };
+  const held = leaseDepositFacts(renewal, [{ ...old, securityDeposit: 0, utilityDeposit: 0 }], [row("uuid-1", "SECURITY", "7500"), row("uuid-1", "KAHRAMAA", "2000")]);
+  assert.equal(held.depositReceivedAmount, 9500);
+});
+
+test("a renewal whose earlier deposit was never recorded does not claim an amount received", () => {
+  const renewal = { ...term, id: "L-2", previousLeaseId: "uuid-1", monthlyRent: 5500, securityDeposit: 5700 };
+  const facts = leaseDepositFacts(renewal, [{ ...old, securityDeposit: 0, utilityDeposit: 0 }]);
+  assert.equal(facts.isRenewal, true);
+  assert.equal(facts.depositReceivedAmount, 0);
+  const entered = buildContractData({ ...renewal, ...facts, electricityWaterDeposit: 2000, depositReceivedAmount: 9500 });
+  assert.match(entered.depositClauseEn!, /One month rent for security deposit and Qr 2000\/- .*\(received Qr 9500\/- as deposit\)/);
+});

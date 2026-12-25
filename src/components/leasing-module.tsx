@@ -4994,7 +4994,11 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const rentAfter = includeRent || Boolean((lease as any).rentCollected);
       const collectionStatusAfter = depositAfter && rentAfter ? "collection_completed" : depositAfter ? "deposit_collected" : rentAfter ? "rent_collected" : null;
       if (collectionStatusAfter) {
-        const { error: statusErr } = await db.from("leases").update({ collection_status: collectionStatusAfter }).eq("id", persistLeaseId);
+        const { error: statusErr } = await db.from("leases").update({
+          collection_status: collectionStatusAfter,
+          // The electricity / water deposit collected here is also what the lease contract states.
+          ...(utilityAmt > 0 && !(Number((lease as any).utilityDeposit) > 0) ? { utility_deposit: utilityAmt } : {}),
+        }).eq("id", persistLeaseId);
         if (statusErr) {
           toast.error("Collection was posted, but its status did not save. Do not collect again until this is checked.");
         }
@@ -5077,7 +5081,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     if (isFullCollectionDone) {
       advanceLease(lease, "collection_completed", {
         collectionCompleted: true,
-        ...(includeDeposit ? { depositCollected: true, securityDeposit: depAmt || lease.securityDeposit } : {}),
+        ...(includeDeposit ? { depositCollected: true, securityDeposit: depAmt || lease.securityDeposit, utilityDeposit: Number((lease as any).utilityDeposit) || utilityAmt } : {}),
         ...(includeRent ? { rentCollected: true } : {}),
         pdcCount: nextPdcs.length > 0 ? nextPdcs.length : (Number(collectForm.pdcCount) || lease.pdcCount || 12),
         startDate: collectForm.startDate || lease.startDate,
@@ -5090,7 +5094,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           item.id === lease.id
             ? ({
               ...item,
-              ...(includeDeposit ? { depositCollected: true, securityDeposit: depAmt || item.securityDeposit } : {}),
+              ...(includeDeposit ? { depositCollected: true, securityDeposit: depAmt || item.securityDeposit, utilityDeposit: Number((item as any).utilityDeposit) || utilityAmt } : {}),
               ...(includeRent ? { rentCollected: true } : {}),
             } as any)
             : item
@@ -5219,6 +5223,23 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         console.warn("[downloadLeaseAgreement] unit/property lookup failed", e);
       }
 
+      // Deposits actually collected, by lease (this lease and the ones it renews).
+      let depositRegister: any[] = [];
+      try {
+        const ids: string[] = [];
+        for (let l: any = lease; l && ids.length < 12;) {
+          const id = String(l.reservationId || "");
+          if (!id || ids.includes(id)) break;
+          ids.push(id);
+          const ref = String(l.previousLeaseId || l.renewalOf || "");
+          l = ref ? leases.find((x: any) => [x.id, x.reservationId, x.contractNumber].some((k) => k && String(k) === ref)) : null;
+        }
+        const { data: rows } = ids.length ? await db.from("fin_deposits").select("*").in("lease_id", ids) : { data: [] };
+        depositRegister = Array.isArray(rows) ? rows : [];
+      } catch (e) {
+        console.warn("[downloadLeaseAgreement] deposit register lookup failed", e);
+      }
+
       // Loaded on demand so the lease contract and its letterhead image stay out of the leasing page bundle.
       const { buildContractData, leaseDepositFacts, splitStreetValue } = await import("@/lib/qatar-lease-contract");
       // Landlord = the organisation, from Admin > Document Branding (not hardcoded).
@@ -5263,7 +5284,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         propertyUnitNumber: lease.unit,
         monthlyRent: Number(lease.monthlyRent) || 0,
         // Clause 4: what was agreed on the lease and, for a renewal, the deposit already held. No fallback to a month's rent.
-        ...leaseDepositFacts(lease, leases),
+        ...leaseDepositFacts(lease, leases, depositRegister),
         // Dates — use raw ISO strings so buildContractData can calculate month span
         startDate: lease.startDate,
         endDate: lease.endDate,
@@ -5306,7 +5327,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         zoneEn: txt(d.zoneEn), zoneAr: txt(d.zoneAr), streetNameEn: txt(d.streetNameEn), streetNameAr: txt(d.streetNameAr),
         streetNumber: txt(d.streetNumber), buildingNumber: txt(d.buildingNumber),
         monthlyRent: txt(d.monthlyRent), securityDeposit: txt(d.securityDepositAmount), utilityDeposit: txt(d.electricityWaterDeposit),
-        depositReceived: txt(contractRaw.depositReceivedAmount),
+        // Left blank when a renewal's earlier deposit was never recorded, so it has to be entered.
+        depositReceived: contractRaw.depositReceivedAmount > 0 ? txt(contractRaw.depositReceivedAmount) : "",
         pdcCount: String((Number(d.postDatedChequeCount) || 0) + 1),
         gracePeriodDays: txt(d.rentPaymentGracePeriodDays), noticePeriodDays: txt(d.renewalNoticePeriodDays),
         startDate: txt(contractRaw.startDate).slice(0, 10), endDate: txt(contractRaw.endDate).slice(0, 10),
@@ -5458,7 +5480,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
   // Generates the printout from the lease data plus whatever was corrected in the review dialog.
   async function printContractFromReview() {
     if (!contractReview) return;
-    const missing = CONTRACT_REVIEW_SECTIONS.flatMap((sec) => sec.fields).filter((f) => f.required && !String(contractReview.draft[f.k] ?? "").trim());
+    const missing = CONTRACT_REVIEW_SECTIONS.flatMap((sec) => sec.fields).filter((f) => f.required && (!f.renewalOnly || contractReview.raw?.isRenewal) && !String(contractReview.draft[f.k] ?? "").trim());
     if (missing.length) {
       toast.error(`Enter ${missing.map((f) => f.label).join(", ")} before generating the contract.`);
       return;
@@ -20091,7 +20113,7 @@ const CONTRACT_REVIEW_SECTIONS: { title: string; fields: { k: string; label: str
     { k: "monthlyRent", label: "Monthly rent (QAR)", type: "number" },
     { k: "securityDeposit", label: "Security deposit (QAR)", type: "number" },
     { k: "utilityDeposit", label: "Electricity / water deposit (QAR)", type: "number" },
-    { k: "depositReceived", label: "Total deposit received (QAR) - this printout only", type: "number", renewalOnly: true },
+    { k: "depositReceived", label: "Total deposit received (QAR, 0 if none) - this printout only", type: "number", renewalOnly: true, required: true },
     { k: "pdcCount", label: "Total cheques (1 current + rest postdated)", type: "number" },
     { k: "gracePeriodDays", label: "Rent grace period (days)", type: "number" },
     { k: "noticePeriodDays", label: "Renewal notice (days)", type: "number" },
