@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import React, { useState, useMemo, useEffect } from "react";
 import { ageingApi, request as apiRequest } from "@/lib/api-client";
@@ -1903,7 +1904,7 @@ export function CustomerStatementSubModule({
                   <p className="text-lg font-bold font-mono text-foreground">
                     QAR {summary.openingBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
-                  <p className="text-[10px] text-muted-foreground">Prior to {fromDate}</p>
+                  <p className="text-[10px] text-muted-foreground">Prior to {showDate(fromDate)}</p>
                 </CardContent>
               </Card>
 

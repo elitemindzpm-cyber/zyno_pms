@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Dialog,
@@ -1703,7 +1704,7 @@ ${renewalNotes}` : renewalNotes,
                         <div className="space-y-1 text-muted-foreground">
                           <p><strong className="text-foreground">Cheque Schedule:</strong> {pdcCheques.length} Cheques ({formatMoney(totalPdcScheduleValue)})</p>
                           <p><strong className="text-foreground">Bank:</strong> {pdcBank}</p>
-                          <p><strong className="text-foreground">Series:</strong> {startingChequeNo} → Maturity: {firstChequeDate}</p>
+                          <p><strong className="text-foreground">Series:</strong> {startingChequeNo} → Maturity: {showDate(firstChequeDate)}</p>
                           <p>
                             <strong className="text-foreground">Scanned Attachments:</strong>{" "}
                             {pdcBatchFile ? (
@@ -1765,7 +1766,7 @@ ${renewalNotes}` : renewalNotes,
                     You are confirming that <strong>{oldLease?.tenantName}</strong> will vacate unit <strong>{oldLease?.unit}</strong> on or before <strong>{nonRenewalVacateDate}</strong>.
                   </p>
                   <div className="space-y-1 text-xs">
-                    <p><strong>Move-Out Inspection Date:</strong> {nonRenewalInspectionDate}</p>
+                    <p><strong>Move-Out Inspection Date:</strong> {showDate(nonRenewalInspectionDate)}</p>
                     <p><strong>Reason:</strong> {nonRenewalReason}</p>
                     {nonRenewalNotes && <p><strong>Notes:</strong> {nonRenewalNotes}</p>}
                   </div>

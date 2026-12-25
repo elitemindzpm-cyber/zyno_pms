@@ -309,7 +309,7 @@ export function VendorStatementSubModule() {
             </TableHeader>
             <TableBody>
               <TableRow className="bg-muted/20 font-medium">
-                <TableCell className="text-xs font-mono">{startDate}</TableCell>
+                <TableCell className="text-xs font-mono">{showDate(startDate)}</TableCell>
                 <TableCell className="text-xs font-mono">OPEN-BAL</TableCell>
                 <TableCell>
                   <Badge variant="outline" className="text-[10px]">

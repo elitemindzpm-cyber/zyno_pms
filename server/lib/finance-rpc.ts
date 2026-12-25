@@ -586,7 +586,9 @@ export interface ManualVoucherInput {
   voucher_type?: 'Journal' | 'Receipt' | 'Payment' | 'Contra';
   reference_no?: string | null;
   description?: string | null;
-  lines: Array<{ account_code: string; debit?: number; credit?: number; description?: string | null; property_id?: string | null; cost_center_id?: string | null }>;
+  lines: Array<{ account_code: string; debit?: number; credit?: number; description?: string | null; property_id?: string | null; cost_center_id?: string | null;
+    /** Unit, customer and lease of this line; the voucher's own are used when a line names none. */
+    unit_id?: string | null; customer_id?: string | null; lease_id?: string | null }>;
   /** Takes the next number of this series (e.g. PIV-2026-000001) as the voucher number. Ignored when reference_no is given. */
   number_series?: string | null;
   property_id?: string | null;
@@ -612,6 +614,9 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
     description: l.description ? String(l.description) : null,
     property_id: l.property_id ? String(l.property_id).trim() : null,
     cost_center_id: l.cost_center_id ? String(l.cost_center_id).trim() : null,
+    unit_id: l.unit_id ? String(l.unit_id).trim() : null,
+    customer_id: l.customer_id ? String(l.customer_id).trim() : null,
+    lease_id: l.lease_id ? String(l.lease_id).trim() : null,
   })).filter((l) => l.account_code && (l.debit > 0 || l.credit > 0));
   if (lines.length < 2) throw new HttpError(400, 'A voucher needs at least two accounting lines.');
   if (lines.some((l) => l.debit > 0 && l.credit > 0)) throw new HttpError(400, 'A line cannot have both a debit and a credit.');
@@ -704,7 +709,8 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
     let dimCustomerId = input.customer_id || input.tenant_id || null;
     let dimLeaseId = input.lease_id || null;
     let dimPropId: string | null = null;
-    if (!dimUnitId && !dimLeaseId && !dimCustomerId && lines.some((l) => l.account_code.startsWith('12413'))) {
+    const lineNamesParty = lines.some((l) => l.unit_id || l.customer_id || l.lease_id);
+    if (!dimUnitId && !dimLeaseId && !dimCustomerId && !lineNamesParty && lines.some((l) => l.account_code.startsWith('12413'))) {
       const text = [input.description, ...lines.map((l) => l.description)].filter(Boolean).join(' ');
       const code = (text.match(/\b([A-Z]{2}\d{2}-[A-Z0-9]+)\b/i) || [])[1];
       if (code) {
@@ -742,8 +748,8 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
       await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
         (id, event_id, line_number, account_code, account_name, debit, credit, description, property_id, cost_center_id, unit_id, customer_id, tenant_id, lease_id)
         VALUES (${randomUUID()}, ${eventId}, ${n}, ${l.account_code}, ${names.get(l.account_code) || null}, ${l.debit}, ${l.credit},
-                ${l.description}, ${linePropId}, ${lineCostCenterId}, ${dimUnitId}, ${dimCustomerId},
-                ${orgId()}, ${dimLeaseId})`;
+                ${l.description}, ${linePropId}, ${lineCostCenterId}, ${l.unit_id ?? dimUnitId}, ${l.customer_id ?? dimCustomerId},
+                ${orgId()}, ${l.lease_id ?? dimLeaseId})`;
     }
 
     return postAccountingEvent(eventId, tx);

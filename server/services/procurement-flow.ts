@@ -4,11 +4,12 @@
 import { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { money } from '../lib/money';
+import { currentTenantId } from '../lib/tenant-context';
 import { postManualVoucher } from '../lib/finance-rpc';
 import { assertModulePeriodOpen } from '../lib/module-periods';
 import { ensureStockInventoryAccountTx, ensureVendorLedgerTx } from '../lib/vendor-ledger';
 import {
-  qty, outstandingQty, shippableQty, receiptError, lineItemType, requestLines, storeRemark, shipmentLines, legacyOrderLines, findOrderLine, type ShipmentLine,
+  storeList, storeNumber, receiptRemarks, qty, outstandingQty, shippableQty, receiptError, lineItemType, requestLines, storeRemark, shipmentLines, legacyOrderLines, findOrderLine, type ShipmentLine,
 } from '../lib/procurement-qty';
 
 const text = (v: unknown): string | null => { const s = String(v ?? '').trim(); return s || null; };
@@ -21,7 +22,7 @@ const ASSET_CODE = /^(AST|FUR|APP)-/;
 const asDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** Next document number, taken inside the transaction so a failed save does not use one up. */
-async function nextNumberTx(tx: any, type: 'PO' | 'SH' | 'GRN'): Promise<string> {
+async function nextNumberTx(tx: any, type: 'PO' | 'SH'): Promise<string> {
   const now = new Date();
   const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
   await tx.$executeRaw`INSERT INTO proc_document_sequences (document_type, prefix, current_number, padding_length, fiscal_year)
@@ -29,6 +30,26 @@ async function nextNumberTx(tx: any, type: 'PO' | 'SH' | 'GRN'): Promise<string>
   const rows = await tx.$queryRaw`SELECT prefix, current_number, padding_length FROM proc_document_sequences
     WHERE document_type = ${type} AND fiscal_year = ${year}`;
   return `${rows[0].prefix || type}-${year}-${String(Number(rows[0].current_number)).padStart(Number(rows[0].padding_length) || 6, '0')}`;
+}
+
+/** Next receipt number of a store: GRN-<year>/<store>/<number>, each store counting from 1. */
+async function nextGrnNumberTx(tx: any, warehouse: string): Promise<string> {
+  const org = currentTenantId() ?? process.env.DEFAULT_TENANT_ID ?? 'a0000000-0000-0000-0000-000000000001';
+  const rows = await tx.$queryRaw`SELECT v FROM app_kv_store WHERE tenant_id = ${org} AND k = 'proc_stores' FOR UPDATE`;
+  const stores = storeList(rows[0]?.v);
+  if (!storeNumber(stores, warehouse)) {
+    // Received into a store that is not on the list yet: add it, so it has a number from now on.
+    stores.push(warehouse);
+    await tx.$executeRaw`INSERT INTO app_kv_store (tenant_id, k, v) VALUES (${org}, 'proc_stores', ${JSON.stringify(stores)}) ON DUPLICATE KEY UPDATE v = VALUES(v)`;
+  }
+  const store = storeNumber(stores, warehouse);
+  const now = new Date();
+  const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const series = `GRN/${store}`;
+  await tx.$executeRaw`INSERT INTO proc_document_sequences (document_type, prefix, current_number, padding_length, fiscal_year)
+    VALUES (${series}, 'GRN', 1, 5, ${year}) ON DUPLICATE KEY UPDATE current_number = current_number + 1`;
+  const seq = await tx.$queryRaw`SELECT current_number FROM proc_document_sequences WHERE document_type = ${series} AND fiscal_year = ${year}`;
+  return `GRN-${year}/${store}/${String(Number(seq[0].current_number)).padStart(5, '0')}`;
 }
 
 /** Locks the order so two people cannot ship or receive the same quantity at once. */
@@ -265,13 +286,13 @@ export async function receiveGoods(b: any, userId: string | null) {
     }
     if (!received.some((r) => r.accepted > 0)) throw new HttpError(400, 'Enter an accepted quantity for at least one item');
 
-    const grnNumber = await nextNumberTx(tx, 'GRN');
+    const grnNumber = await nextGrnNumberTx(tx, warehouse);
     const total = money(received.reduce((s, r) => s + r.amount, 0));
     const grn = await tx.proc_goods_receipts.create({
       data: {
         grn_number: grnNumber, purchase_order_id: po.id, shipment_id: shipment?.id ?? null, vendor_id: po.vendor_id, grn_date: asDate(day),
         warehouse_name: warehouse, receiving_location: text(b.receiving_location), status: 'APPROVED', posting_status: total > 0 ? 'POSTED' : 'UNPOSTED',
-        subtotal: total, total_amount: total, remarks: text(b.remarks),
+        subtotal: total, total_amount: total, remarks: receiptRemarks(b.delivery_note_number, b.supplier_invoice_number, b.remarks),
       },
     });
     await tx.proc_grn_lines.createMany({

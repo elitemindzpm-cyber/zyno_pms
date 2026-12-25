@@ -23,6 +23,7 @@ import {
   updateBankAccountWithCoa,
   syncBankAccountsToCoa,
 } from '../services/bank-accounts';
+import { buildBalanceSheet, describeAccounts } from '../lib/financial-statements';
 import accrualsRouter from './accruals';
 
 const router = Router();
@@ -385,11 +386,12 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
     if (!v) return res.status(404).json({ error: 'Entry not found' });
     const lines = await prisma.$queryRaw<any[]>`
       SELECT l.id, l.account_code, COALESCE(c.account_name, l.account_name) AS account_name, l.debit_amount, l.credit_amount,
-             l.description, l.property_id, p.title AS property_name, u.unit_ref
+             l.description, l.property_id, p.title AS property_name, l.unit_id, u.unit_ref, l.cost_center_id, cc.name AS cost_center_name
         FROM fin_voucher_lines l
         LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
         LEFT JOIN properties p ON p.id = l.property_id
         LEFT JOIN units u ON u.id = l.unit_id
+        LEFT JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id
        WHERE l.voucher_id = ${v.id}
        ORDER BY l.created_at, l.id`;
     const ap = await prisma.$queryRaw<any[]>`SELECT invoice_no, vendor, due_date, status, paid_amount FROM fin_ap_invoices WHERE voucher_number = ${v.voucher_number} LIMIT 1`;
@@ -402,7 +404,8 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
         lines: lines.map((l) => ({
           id: l.id, account_code: String(l.account_code || ''), account_name: l.account_name || '',
           debit: Number(l.debit_amount) || 0, credit: Number(l.credit_amount) || 0,
-          description: l.description || '', property_id: l.property_id || null, property_name: l.property_name || '', unit_ref: l.unit_ref || '',
+          description: l.description || '', property_id: l.property_id || null, property_name: l.property_name || '', unit_id: l.unit_id || null, unit_ref: l.unit_ref || '',
+          cost_center_id: l.cost_center_id ? String(l.cost_center_id) : null, cost_center_name: l.cost_center_name || '',
         })),
       },
     });
@@ -441,6 +444,13 @@ router.post('/entry/:key/state', async (req: Request, res: Response) => {
   }
 });
 
+/** Property, unit and cost center of an edited line: only the ones the request names, with null for "none". */
+function sentDimensions(l: any): { property_id?: string | null; unit_id?: string | null; cost_center_id?: string | null } {
+  const out: { property_id?: string | null; unit_id?: string | null; cost_center_id?: string | null } = {};
+  for (const k of ['property_id', 'unit_id', 'cost_center_id'] as const) if (l[k] !== undefined) out[k] = l[k] ? String(l[k]) : null;
+  return out;
+}
+
 // Edit a DRAFT entry: date, narration and lines are replaced in the voucher and its accounting event together.
 router.put('/entry/:key', async (req: Request, res: Response) => {
   try {
@@ -456,7 +466,8 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
         account_code: String(l.account_code || '').trim(),
         debit: money2(Number(l.debit) || 0), credit: money2(Number(l.credit) || 0),
         description: String(l.description || '').trim() || null,
-        property_id: l.property_id ? String(l.property_id) : null,
+        // A dimension sent with the line replaces the stored one (null clears it); one that is not sent is kept.
+        ...sentDimensions(l),
       }))
       .filter((l) => l.account_code && (l.debit > 0 || l.credit > 0));
     if (lines.some((l) => l.debit > 0 && l.credit > 0)) return res.status(400).json({ error: 'A line is either a debit or a credit, not both' });
@@ -485,7 +496,27 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
       const keep = old[0] || {};
       // Each line keeps its own unit, tenant and cost center; only a newly added line takes them from the first line.
       const oldById = new Map(old.map((o) => [String(o.id), o]));
-      const dimsOf = (l: { id: string }) => oldById.get(l.id) || keep;
+      const dimsOf = (l: (typeof lines)[number]) => {
+        const dim = { ...(oldById.get(l.id) || keep) };
+        if (l.property_id !== undefined) dim.property_id = l.property_id;
+        if (l.unit_id !== undefined) dim.unit_id = l.unit_id;
+        if (l.cost_center_id !== undefined) dim.cost_center_id = l.cost_center_id;
+        return dim;
+      };
+      const idsOf = (k: 'property_id' | 'unit_id' | 'cost_center_id') => Array.from(new Set(lines.map((l) => dimsOf(l)[k]).filter(Boolean).map(String)));
+      const [propIds, unitIds, ccIds] = [idsOf('property_id'), idsOf('unit_id'), idsOf('cost_center_id')];
+      const props = propIds.length ? await tx.$queryRaw<any[]>`SELECT id, title FROM properties WHERE id IN (${Prisma.join(propIds)})` : [];
+      const unitRows = unitIds.length ? await tx.$queryRaw<any[]>`SELECT id, property_id FROM units WHERE id IN (${Prisma.join(unitIds)})` : [];
+      const ccs = ccIds.length ? await tx.$queryRaw<any[]>`SELECT id FROM fin_cost_centers WHERE CAST(id AS CHAR) IN (${Prisma.join(ccIds)})` : [];
+      const propTitle = new Map(props.map((p) => [String(p.id), String(p.title || '')]));
+      const unitProp = new Map(unitRows.map((u) => [String(u.id), String(u.property_id || '')]));
+      const ccKnown = new Set(ccs.map((c) => String(c.id)));
+      for (const l of lines) {
+        const dim = dimsOf(l);
+        if (l.property_id && !propTitle.has(l.property_id)) throw Object.assign(new Error('A line names a property that does not exist'), { status: 400 });
+        if (l.cost_center_id && !ccKnown.has(l.cost_center_id)) throw Object.assign(new Error('A line names a cost center that does not exist'), { status: 400 });
+        if (l.unit_id && unitProp.get(l.unit_id) !== String(dim.property_id || '')) throw Object.assign(new Error('The unit on a line is not in the property chosen for it'), { status: 400 });
+      }
       const tenantId = keep.tenant_id || v.tenant_id;
       await tx.$executeRaw`DELETE FROM fin_voucher_lines WHERE voucher_id = ${v.id}`;
       for (const l of lines) {
@@ -494,7 +525,7 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
         await tx.$executeRaw`INSERT INTO fin_voucher_lines
           (id, voucher_id, account_id, account_code, account_name, debit_amount, credit_amount, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, source_type, source_id, created_at)
           VALUES (${randomUUID()}, ${v.id}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
-                  ${dim.lease_id ?? null}, ${l.property_id ?? dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null},
+                  ${dim.lease_id ?? null}, ${dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null},
                   ${keep.source_type ?? null}, ${keep.source_id ?? null}, NOW(6))`;
       }
       const narration = typeof b.description === 'string' && b.description.trim() ? b.description.trim() : v.description;
@@ -508,17 +539,31 @@ router.put('/entry/:key', async (req: Request, res: Response) => {
           await tx.$executeRaw`INSERT INTO fin_accounting_event_lines
             (id, event_id, line_number, account_id, account_code, account_name, debit, credit, description, tenant_id, lease_id, property_id, unit_id, customer_id, cost_center_id, metadata, created_at)
             VALUES (${randomUUID()}, ${v.accounting_event_id}, ${n++}, ${acc.id}, ${l.account_code}, ${acc.account_name}, ${l.debit}, ${l.credit}, ${l.description}, ${tenantId},
-                    ${dim.lease_id ?? null}, ${l.property_id ?? dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null}, '{}', NOW(6))`;
+                    ${dim.lease_id ?? null}, ${dim.property_id ?? null}, ${dim.unit_id ?? null}, ${dim.customer_id ?? null}, ${dim.cost_center_id ?? null}, '{}', NOW(6))`;
         }
         await tx.$executeRaw`UPDATE fin_accounting_events SET event_date = ${newDate}, posting_date = ${newDate}, description = ${narration} WHERE id = ${v.accounting_event_id}`;
+        // Reports fall back to the entry's own property and unit when a line has none, so they must not keep the old ones.
+        const common = (k: 'property_id' | 'unit_id') => { const all = Array.from(new Set(lines.map((l) => dimsOf(l)[k] || null))); return all.length === 1 ? all[0] : null; };
+        if (lines.some((l) => l.property_id !== undefined || l.unit_id !== undefined)) {
+          await tx.$executeRaw`UPDATE fin_accounting_events SET property_id = ${common('property_id')}, unit_id = ${common('unit_id')} WHERE id = ${v.accounting_event_id}`;
+        }
       }
       if (ap[0]) {
         const expense = lines.filter((l) => l.debit > 0);
-        const apLines = expense.map((l) => ({ account: `${l.account_code} - ${byCode.get(l.account_code)?.account_name || ''}`, account_code: l.account_code, amount: l.debit, description: l.description || '' }));
+        const apLines = expense.map((l) => {
+          const dim = dimsOf(l);
+          return {
+            account: `${l.account_code} - ${byCode.get(l.account_code)?.account_name || ''}`, account_code: l.account_code, amount: l.debit, description: l.description || '',
+            property: propTitle.get(String(dim.property_id || '')) || 'Al Ameen Real Estate Head Office',
+            ...(dim.property_id ? { property_id: String(dim.property_id) } : {}),
+            ...(dim.cost_center_id ? { cost_center_id: String(dim.cost_center_id) } : {}),
+          };
+        });
+        const apProperty = fitNameList(Array.from(new Set(apLines.map((l) => l.property))).join(', '));
         const dueDate = typeof b.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.due_date) ? b.due_date : null;
         await tx.$executeRaw`UPDATE fin_ap_invoices SET amount = ${totalDr}, voucher_date = ${newDate}, invoice_date = ${newDate},
             account_code = ${expense[0].account_code}, account = ${apLines.length > 1 ? `Multi-Line (${apLines.length} items)` : apLines[0].account},
-            lines_json = ${JSON.stringify(apLines)}, due_date = COALESCE(${dueDate}, due_date), updated_at = NOW(6)
+            property = ${apProperty}, lines_json = ${JSON.stringify(apLines)}, due_date = COALESCE(${dueDate}, due_date), updated_at = NOW(6)
           WHERE id = ${ap[0].id}`;
       }
       await tx.security_audit_logs.create({
@@ -1201,6 +1246,39 @@ const VOUCHER_SOURCE_LABEL: Record<string, string> = {
 // Employee expenses: posted expense lines charged to an employee's cost center (cost center code = employee code).
 // Used by the Employee Expense Report, so the company's total spend on each employee (air tickets, residence permit
 // renewals, ...) is read from the ledger, not rebuilt in the browser.
+// Expenses charged to each company vehicle (a cost center under Fleet & Transport), from posted ledger lines.
+router.get('/vehicle-expenses', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view vehicle expenses' });
+    const from = isoDate(req.query.from);
+    const to = isoDate(req.query.to);
+    const vehicles = await prisma.$queryRaw<any[]>`SELECT id, code, name FROM fin_cost_centers WHERE manager = 'Fleet & Transport' ORDER BY code`;
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT l.id, DATE_FORMAT(v.voucher_date, '%Y-%m-%d') AS date, l.cost_center_id AS vehicle_id, l.account_code,
+             COALESCE(c.account_name, l.account_name) AS account_name, v.voucher_number AS reference, v.voucher_type,
+             (SELECT MAX(a.vendor) FROM fin_ap_invoices a WHERE a.voucher_number = v.voucher_number) AS vendor,
+             COALESCE(l.description, v.description) AS description, l.debit_amount AS debit, l.credit_amount AS credit
+        FROM fin_voucher_lines l
+        JOIN fin_vouchers v ON v.id = l.voucher_id
+        JOIN fin_cost_centers cc ON CAST(cc.id AS CHAR) = l.cost_center_id AND cc.manager = 'Fleet & Transport'
+        LEFT JOIN fin_coa_accounts c ON c.account_code = l.account_code
+       WHERE LOWER(v.status) = 'posted'
+         AND l.account_code LIKE '5%'
+         AND (${from} IS NULL OR v.voucher_date >= ${from})
+         AND (${to} IS NULL OR v.voucher_date <= ${to})
+       ORDER BY v.voucher_date DESC, l.created_at ASC`;
+    res.json({
+      vehicles: vehicles.map((v) => ({ id: String(v.id), code: String(v.code), name: String(v.name || v.code) })),
+      data: rows.map((r) => ({
+        id: String(r.id), date: r.date, vehicle_id: String(r.vehicle_id), account_code: r.account_code, account_name: r.account_name || r.account_code,
+        reference: r.reference, voucher_type: r.voucher_type, vendor: r.vendor || '', description: r.description || '',
+        amount: money2((Number(r.debit) || 0) - (Number(r.credit) || 0)),
+      })),
+    });
+  } catch (e: any) { fail(res, 'vehicle-expenses', e, 'Failed to load vehicle expenses'); }
+});
+
 router.get('/employee-expenses', async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
@@ -1268,6 +1346,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
              v.voucher_number AS reference,
              v.voucher_type AS voucher_type,
              COALESCE(l.description, v.description) AS description,
+             v.description AS narration,
              l.debit_amount AS debit,
              l.credit_amount AS credit,
              COALESCE(p.title, CASE WHEN cc.id IS NOT NULL THEN 'Corporate Office / Head Office' END) AS property_name,
@@ -1299,6 +1378,7 @@ router.get('/general-ledger', async (req: Request, res: Response) => {
       reference: r.reference,
       source: VOUCHER_SOURCE_LABEL[String(r.voucher_type || '').toLowerCase()] || r.voucher_type || 'Journal Voucher',
       description: r.description || '',
+      narration: r.narration || '',
       debit: Number(r.debit) || 0,
       credit: Number(r.credit) || 0,
       property_name: r.property_name || '',
@@ -1646,13 +1726,12 @@ router.get('/trial-balance', async (req: Request, res: Response) => {
        GROUP BY l.account_code
        ORDER BY l.account_code`;
     const rollup = await buildRollup();
-    const coaNames = await prisma.$queryRaw<any[]>`SELECT account_code, account_name FROM fin_coa_accounts`;
-    const nameOf = new Map(coaNames.map((r) => [String(r.account_code), String(r.account_name)]));
-    const data = applyRollup(rows.map((r) => ({
+    const coa = await prisma.$queryRaw<any[]>`SELECT account_code, account_name, group_name FROM fin_coa_accounts`;
+    const data = describeAccounts(applyRollup(rows.map((r) => ({
       code: String(r.code), name: String(r.name || r.code),
       type: TB_TYPE[String(r.type || '').toLowerCase()] || 'Assets',
       debit: Number(r.debit) || 0, credit: Number(r.credit) || 0, balance: 0,
-    })), rollup).map((r) => ({ ...r, name: nameOf.get(r.code) || r.name, balance: r.debit - r.credit }));
+    })), rollup), coa).map((r) => ({ ...r, balance: r.debit - r.credit }));
     const totalDebit = data.reduce((a, r) => a + r.debit, 0);
     const totalCredit = data.reduce((a, r) => a + r.credit, 0);
     res.json({ data, totals: { debit: totalDebit, credit: totalCredit, balanced: Math.abs(totalDebit - totalCredit) < 0.01 } });
@@ -1733,49 +1812,8 @@ router.get('/balance-sheet', async (req: Request, res: Response) => {
     const role = (req as any).user?.role as string | undefined;
     if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view the balance sheet' });
     const accounts = await accountTotals(null);
-    let bankCashAssets = 0, pdcInHandAssets = 0, arReceivablesAssets = 0, legalReceivablesAssets = 0, fixedAssets = 0, totalAssets = 0;
-    let apLiabilities = 0, securityDepositLiabilities = 0, pdcCustomerLiabilities = 0, totalLiabilities = 0, ownerCapital = 0, bankOverdraft = 0, customerAdvances = 0;
-    for (const a of accounts) {
-      if (a.type === 'Assets') {
-        const net = a.debit - a.credit;
-        // An asset account with a credit balance (for example an overdrawn bank account) is a liability, not a
-        // negative asset: it is shown on the liabilities side, the same way the Trial Balance shows it as a credit.
-        if (net < -0.005) {
-          // A tenant receivable with a credit balance is money received in advance; any other asset with a credit
-          // balance (an overdrawn bank account) is an overdraft.
-          if (a.code.startsWith('124')) customerAdvances += -net; else bankOverdraft += -net;
-          totalLiabilities += -net;
-          continue;
-        }
-        totalAssets += net;
-        if (a.code.startsWith('121') || a.code.startsWith('12000') || a.code === '10000') bankCashAssets += net;
-        else if (a.code.startsWith('129')) pdcInHandAssets += net;
-        else if (a.code.startsWith('12411')) legalReceivablesAssets += net;
-        else if (a.code.startsWith('124') || a.code.startsWith('123')) arReceivablesAssets += net;
-        else if (a.code.startsWith('13')) fixedAssets += net;
-        else bankCashAssets += net;
-      } else if (a.type === 'Liabilities') {
-        const net = a.credit - a.debit;
-        totalLiabilities += net;
-        if (a.code.startsWith('221')) apLiabilities += net;
-        else if (a.code.startsWith('214')) pdcCustomerLiabilities += net;
-        else if (a.code.startsWith('215') || a.code.startsWith('211') || a.code.startsWith('213')) securityDepositLiabilities += net;
-        else apLiabilities += net;
-      } else if (a.type === 'Capital') {
-        ownerCapital += a.credit - a.debit;
-      }
-    }
-    const netProfit = buildProfitLoss(accounts).netProfit;
-    const totalEquity = ownerCapital + netProfit;
-    const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
-    res.json({
-      data: {
-        bankCashAssets, pdcInHandAssets, arReceivablesAssets, legalReceivablesAssets, fixedAssets, totalAssets,
-        apLiabilities, securityDepositLiabilities, pdcCustomerLiabilities, bankOverdraft, customerAdvances, totalLiabilities,
-        ownerCapital, retainedNetProfit: netProfit, totalEquity, totalLiabilitiesAndEquity,
-        isBalanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.01,
-      },
-    });
+    const coa = await prisma.$queryRaw<any[]>`SELECT account_code, account_name, group_name FROM fin_coa_accounts`;
+    res.json({ data: buildBalanceSheet(describeAccounts(accounts, coa), buildProfitLoss(accounts).netProfit) });
   } catch (e: any) { console.error('[balance-sheet]', e?.message); res.status(500).json({ error: 'Failed to load the balance sheet' }); }
 });
 

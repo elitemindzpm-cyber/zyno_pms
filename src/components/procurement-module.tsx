@@ -28,7 +28,9 @@ import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describe
 import { FinVendorsApi, type FinVendor } from "@/lib/db-finance";
 import { nextProcurementDocumentNumber } from "@/lib/procurement/numbering";
 import { ApInvoicesApi, type ProcApInvoice } from "@/lib/proc-invoices-api";
-import { LocationSelect, VIRTUAL_STORE, storeOf, loadStores } from "@/components/procurement/location-select";
+import { getDocumentBranding } from "@/lib/document-branding";
+import { parseReceiptRemarks } from "@/lib/procurement/receipt-remarks";
+import { LocationSelect, VIRTUAL_STORE, storeLabel, storeOf, loadStores } from "@/components/procurement/location-select";
 import { ItemsCell, ItemsTable, type DocItem } from "@/components/procurement/document-items";
 import {
   type CatalogItem,
@@ -858,6 +860,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   const [viewPo, setViewPo] = useState<PurchaseOrder | null>(null);
   const [viewShipment, setViewShipment] = useState<any | null>(null);
   const [viewGrn, setViewGrn] = useState<GoodsReceipt | null>(null);
+  const noGrnFilter = { search: "", vendor: "all", store: "all", payment: "all", from: "", to: "" };
+  const [grnFilter, setGrnFilter] = useState(noGrnFilter);
 
   // Helper to create a new default line item
   function createDefaultLineItem(propertyId = "", unitId = ""): ProcLineItem {
@@ -937,6 +941,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     grnDate: string;
     warehouseName: string;
     receivingLocation: string;
+    supplierInvoice: string;
+    deliveryNote: string;
     remarks: string;
     lines: ReceiveLineItem[];
   }>({
@@ -944,6 +950,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     shipmentId: "",
     warehouseName: "",
     receivingLocation: "",
+    supplierInvoice: "",
+    deliveryNote: "",
     remarks: "",
     lines: [],
   });
@@ -1221,7 +1229,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       return lines.map(l => ({
         key: l.id, name: l.item_name || l.description || "Item", code: l.item_code, uom: l.uom || "Nos", rate: Number(l.unit_rate) || 0,
         location: placeOf(storeOf(l.remarks), l.property_id, l.unit_id), quantity: Number(l.quantity) || 0,
-        extra: { Accepted: Number(l.accepted_quantity) || 0, Rejected: Number(l.rejected_quantity) || 0, Balance: owed(l) },
+        extra: { "Balance to receive": owed(l) },
       }));
     }
     // Orders issued before items were saved: show what their request asked for.
@@ -1254,6 +1262,29 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   }
   /** One line naming every place a document's items go to. */
   const placesOf = (items: DocItem[]) => Array.from(new Set(items.map(i => i.location))).join(", ") || "Not specified";
+
+  /** Delivery note, supplier invoice and free-text remarks of a receipt. An invoice linked to the GRN later is used too. */
+  function grnRefs(g: GoodsReceipt) {
+    const own = parseReceiptRemarks(g.remarks);
+    const linked = apInvoices.filter(i => i.grn_number === g.grn_number).map(i => i.invoice_number);
+    return { ...own, supplierInvoice: Array.from(new Set([own.supplierInvoice, ...linked].filter(Boolean))).join(", ") };
+  }
+  const grnVouchers = (g: GoodsReceipt) => Array.from(new Set(grnReceipts.filter(x => x.grn_number === g.grn_number).map(x => String(x.voucher_number || "")).filter(Boolean)));
+
+  const visibleGrns = grns.filter(g => {
+    const f = grnFilter;
+    if (f.vendor !== "all" && String(g.vendor_id) !== f.vendor) return false;
+    if (f.store !== "all" && g.warehouse_name !== f.store) return false;
+    if (f.payment !== "all" && grnPayment(g).label !== f.payment) return false;
+    if (f.from && g.grn_date < f.from) return false;
+    if (f.to && g.grn_date > f.to) return false;
+    const words = f.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const refs = grnRefs(g);
+    const text = [g.grn_number, pos.find(p => p.id === g.purchase_order_id)?.doc_number, getVendorName(g.vendor_id), g.warehouse_name, showDate(g.grn_date),
+      refs.supplierInvoice, refs.deliveryNote, refs.remarks, ...grnItems(g).flatMap(i => [i.name, i.code])].join(" ").toLowerCase();
+    return words.every(w => text.includes(w));
+  });
 
   /** Payment made against a GRN through Payment Vouchers. */
   function grnPayment(g: GoodsReceipt) {
@@ -1517,6 +1548,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       shipmentId: chosen,
       warehouseName: lines.map(l => storeOf(l.remarks)).find(Boolean) || loadStores()[0],
       receivingLocation: "",
+      supplierInvoice: "",
+      deliveryNote: "",
       remarks: `Inward for PO ${po.doc_number}`,
       lines: receiveLines(po, chosen),
     });
@@ -1536,6 +1569,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           grn_date: receiveForm.grnDate,
           warehouse_name: receiveForm.warehouseName,
           receiving_location: receiveForm.receivingLocation,
+          supplier_invoice_number: receiveForm.supplierInvoice,
+          delivery_note_number: receiveForm.deliveryNote,
           remarks: receiveForm.remarks,
           lines: receiveForm.lines.map(l => ({ po_line_id: l.poLineId, accepted: Number(l.acceptedQty) || 0, rejected: Number(l.rejectedQty) || 0 })),
         }),
@@ -1595,16 +1630,37 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setShowShipmentModal(true);
   }
 
-  function printGrn(grn: GoodsReceipt) {
-    const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-    const po = pos.find((p) => p.id === grn.purchase_order_id);
-    const rows = grnItems(grn).map((l) => `<tr><td>${esc(l.name)}${l.code ? `<br><small>${esc(l.code)}</small>` : ""}</td><td>${esc(l.location)}</td><td class="n">${esc(l.extra?.Ordered ?? l.quantity)} ${esc(l.uom)}</td><td class="n">${esc(l.extra?.Delivered ?? l.quantity)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${l.rate.toLocaleString()}</td><td class="n">${(l.quantity * l.rate).toLocaleString()}</td></tr>`).join("");
+  /** Opens a printable document with the company letterhead. */
+  function printDocument(title: string, details: Array<[string, unknown]>, table: string, after: string, signatures: string[]) {
+    const b = getDocumentBranding();
     const w = window.open("", "_blank", "width=900,height=700");
-    if (!w) { toast.error("Allow pop-ups to print the GRN"); return; }
-    w.document.write(`<!doctype html><html><head><title>${esc(grn.grn_number)}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h1{font-size:18px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.n{text-align:right}.sig{display:flex;justify-content:space-between;margin-top:48px}</style></head><body><h1>Goods Receipt Note ${esc(grn.grn_number)}</h1><div>Date: ${esc(grn.grn_date)} &nbsp; PO: ${esc(po?.doc_number)} &nbsp; Vendor: ${esc(getVendorName(grn.vendor_id))} &nbsp; Warehouse: ${esc(grn.warehouse_name)} &nbsp; Status: ${esc(grn.status)}</div><table><thead><tr><th>Item</th><th>Property / Store</th><th>Ordered</th><th>Delivered</th><th>Accepted</th><th>Rate (QAR)</th><th>Value (QAR)</th></tr></thead><tbody>${rows}</tbody></table><p><b>Total accepted value: QAR ${Number(grn.total_amount || 0).toLocaleString()}</b></p><div class="sig"><span>Received by: ________________</span><span>Approved by: ________________</span></div></body></html>`);
+    if (!w) { toast.error(`Allow pop-ups to print ${title}`); return; }
+    const letterhead = b.headerImageUrl ? `<img src="${esc(b.headerImageUrl)}" alt="" style="max-width:100%;max-height:120px">`
+      : `<h2>${esc(b.companyName)}</h2><div>${esc([b.address, b.phone, b.email].filter(Boolean).join(" | "))}</div>`;
+    w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h1{font-size:18px;margin:16px 0 8px}h2{font-size:16px;margin:0}dl{display:grid;grid-template-columns:repeat(2,130px 1fr);gap:4px 8px;margin:0}dt{font-weight:bold}dd{margin:0}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.n{text-align:right}.sig{display:flex;justify-content:space-between;margin-top:56px}.sig div{border-top:1px solid #333;width:28%;text-align:center;padding-top:4px}</style></head><body>${letterhead}<h1>${esc(title)}</h1><dl>${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v || "-")}</dd>`).join("")}</dl>${table}${after}<div class="sig">${signatures.map(x => `<div>${esc(x)}</div>`).join("")}</div><script>window.onload=function(){window.print();}</script></body></html>`);
     w.document.close();
-    w.focus();
-    w.print();
+  }
+
+  function printGrn(grn: GoodsReceipt) {
+    const refs = grnRefs(grn);
+    const rows = grnItems(grn).map((l) => `<tr><td>${esc(l.name)}${l.code ? `<br><small>${esc(l.code)}</small>` : ""}</td><td>${esc(l.location)}</td><td class="n">${esc(l.extra?.Ordered ?? l.quantity)} ${esc(l.uom)}</td><td class="n">${esc(l.extra?.Delivered ?? l.quantity)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${l.rate.toLocaleString()}</td><td class="n">${(l.quantity * l.rate).toLocaleString()}</td></tr>`).join("");
+    printDocument(`Goods Receipt Note ${grn.grn_number}`, [
+      ["GRN Date", showDate(grn.grn_date)], ["Purchase Order", pos.find((p) => p.id === grn.purchase_order_id)?.doc_number],
+      ["Vendor", getVendorName(grn.vendor_id)], ["Store", grn.warehouse_name ? storeLabel(grn.warehouse_name) : ""],
+      ["Supplier Invoice", refs.supplierInvoice], ["Delivery Note", refs.deliveryNote], ["Remarks", refs.remarks], ["Status", grn.status],
+    ], `<table><thead><tr><th>Item</th><th>Property / Store</th><th>Ordered</th><th>Delivered</th><th>Accepted</th><th>Rate (QAR)</th><th>Value (QAR)</th></tr></thead><tbody>${rows}</tbody></table>`,
+    `<p><b>Total accepted value: QAR ${Number(grn.total_amount || 0).toLocaleString()}</b></p>`, ["Received by", "Checked by", "Store keeper"]);
+  }
+
+  function printPo(po: PurchaseOrder) {
+    const items = poItems(po);
+    const rows = items.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}${l.code ? `<br><small>${esc(l.code)}</small>` : ""}</td><td>${esc(l.location)}</td><td class="n">${esc(l.quantity)} ${esc(l.uom)}</td><td class="n">${qar(l.rate)}</td><td class="n">${qar(l.quantity * l.rate)}</td></tr>`).join("");
+    printDocument(`Purchase Order ${po.doc_number}`, [
+      ["PO Date", showDate(po.po_date)], ["Vendor", getVendorName(po.vendor_id)],
+      ["Purchase Request", requestOf(po)?.doc_number || "Direct order"], ["Deliver to", placesOf(items)],
+      ["Payment Terms", po.payment_terms], ["Delivery Terms", po.delivery_terms], ["Remarks", po.remarks], ["Status", po.status],
+    ], `<table><thead><tr><th>#</th><th>Item</th><th>Property / Store</th><th>Quantity</th><th>Rate (QAR)</th><th>Amount (QAR)</th></tr></thead><tbody>${rows}<tr><th colspan="5">Total</th><th class="n">${qar(Number(po.total_amount || 0))}</th></tr></tbody></table>`,
+    "", ["Prepared by", "Approved by", "Vendor acceptance"]);
   }
 
   async function handleSaveShipment() {
@@ -1993,7 +2049,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           </TableCell>
                           <TableCell className="font-semibold text-foreground text-xs">{getVendorName(po.vendor_id)}</TableCell>
                           <TableCell>
-                            <ItemsCell items={poItems(po)} quantityOf={i => i.extra ? `${i.extra.Accepted}/${i.quantity} ${i.uom}` : `${i.quantity} ${i.uom}`} />
+                            <ItemsCell items={poItems(po)} />
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex flex-col items-end gap-1">
@@ -2024,6 +2080,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <div className="flex justify-end gap-1.5 items-center flex-wrap">
                               <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-primary border-primary/40 hover:bg-primary/10" onClick={() => setViewPo(po)}>
                                 <Eye className="h-3 w-3" /> View
+                              </Button>
+                              <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => printPo(po)}>
+                                <Printer className="h-3 w-3" /> Print
                               </Button>
                               {po.status === "DRAFT" && (
                                 <Button
@@ -2084,24 +2143,64 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         {/* ── TAB 3: GRN / RECEIVING ─────────────────────────────────────────── */}
         {activeTab === "receiving" && (
           <div className="space-y-4">
+            {grns.length > 0 && (
+              <div className="grid grid-cols-2 md:grid-cols-7 gap-2 p-3 rounded-lg border bg-muted/20 text-xs">
+                <div className="col-span-2 relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input className="h-8 pl-8 text-xs bg-background" aria-label="Search GRNs" placeholder="GRN, PO, vendor, invoice, delivery note, item..." value={grnFilter.search} onChange={e => setGrnFilter({ ...grnFilter, search: e.target.value })} />
+                </div>
+                <Select value={grnFilter.vendor} onValueChange={v => setGrnFilter({ ...grnFilter, vendor: v })}>
+                  <SelectTrigger className="h-8 text-xs bg-background" aria-label="Vendor"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All vendors</SelectItem>
+                    {Array.from(new Set(grns.map(g => String(g.vendor_id || "")).filter(Boolean))).map(v => <SelectItem key={v} value={v}>{getVendorName(Number(v))}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={grnFilter.store} onValueChange={v => setGrnFilter({ ...grnFilter, store: v })}>
+                  <SelectTrigger className="h-8 text-xs bg-background" aria-label="Store"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All stores</SelectItem>
+                    {Array.from(new Set(grns.map(g => g.warehouse_name || "").filter(Boolean))).map(v => <SelectItem key={v} value={v}>{storeLabel(v)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={grnFilter.payment} onValueChange={v => setGrnFilter({ ...grnFilter, payment: v })}>
+                  <SelectTrigger className="h-8 text-xs bg-background" aria-label="Payment"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Any payment status</SelectItem>
+                    {["Unpaid", "Partly paid", "Paid"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Input type="date" className="h-8 text-xs bg-background" aria-label="From date" title="From date" value={grnFilter.from} onChange={e => setGrnFilter({ ...grnFilter, from: e.target.value })} />
+                <Input type="date" className="h-8 text-xs bg-background" aria-label="To date" title="To date" value={grnFilter.to} onChange={e => setGrnFilter({ ...grnFilter, to: e.target.value })} />
+                <div className="col-span-2 md:col-span-7 flex items-center gap-2 text-[11px] text-muted-foreground">
+                  Showing {visibleGrns.length} of {grns.length}
+                  {JSON.stringify(grnFilter) !== JSON.stringify(noGrnFilter) && <button type="button" className="underline hover:text-foreground" onClick={() => setGrnFilter(noGrnFilter)}>Clear filters</button>}
+                </div>
+              </div>
+            )}
             {grns.length === 0 ? (
               <EmptyState text="No Goods Receipt Notes posted yet. Receive items from the Purchase Orders tab." />
+            ) : visibleGrns.length === 0 ? (
+              <EmptyState text="No GRN matches these filters." />
             ) : (
-              <div className="border rounded-lg overflow-hidden bg-card">
+              <div className="border rounded-lg overflow-x-auto bg-card">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/50 text-xs">
                       <TableHead className="font-bold">GRN # &amp; PO Reference</TableHead>
-                      <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
-                      <TableHead className="font-bold">Vendor &amp; Receipt Date</TableHead>
-                      <TableHead className="font-bold">Warehouse / Dock</TableHead>
+                      <TableHead className="font-bold">GRN Date</TableHead>
+                      <TableHead className="font-bold">Vendor</TableHead>
+                      <TableHead className="font-bold">Supplier Invoice #</TableHead>
+                      <TableHead className="font-bold">Delivery Note #</TableHead>
+                      <TableHead className="font-bold">Store / Dock</TableHead>
                       <TableHead className="font-bold text-right">Accepted Total &amp; Status</TableHead>
                       <TableHead className="font-bold">Payment</TableHead>
                       <TableHead className="font-bold text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {grns.map(g => {
+                    {visibleGrns.map(g => {
+                      const refs = grnRefs(g);
                       const po = pos.find(p => p.id === g.purchase_order_id);
                       return (
                         <TableRow key={g.id} className="text-xs hover:bg-muted/30">
@@ -2113,18 +2212,13 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               </span>
                             </div>
                           </TableCell>
-                          <TableCell>
-                            <ItemsCell items={grnItems(g)} quantityOf={i => i.extra ? `${i.quantity}/${i.extra.Ordered} ${i.uom}` : `${i.quantity} ${i.uom}`} />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-semibold text-foreground text-xs truncate max-w-[160px]">{getVendorName(g.vendor_id)}</span>
-                              <span className="text-muted-foreground text-[11px]">{showDate(g.grn_date)}</span>
-                            </div>
-                          </TableCell>
+                          <TableCell className="font-mono whitespace-nowrap">{showDate(g.grn_date)}</TableCell>
+                          <TableCell className="font-semibold">{getVendorName(g.vendor_id)}</TableCell>
+                          <TableCell className="font-mono">{refs.supplierInvoice || "—"}</TableCell>
+                          <TableCell className="font-mono">{refs.deliveryNote || "—"}</TableCell>
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
-                              <span className="font-medium text-foreground text-xs">{g.warehouse_name || "—"}</span>
+                              <span className="font-medium text-foreground text-xs">{g.warehouse_name ? storeLabel(g.warehouse_name) : "—"}</span>
                               <span className="text-muted-foreground text-[11px]">{g.receiving_location || ""}</span>
                             </div>
                           </TableCell>
@@ -2213,7 +2307,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       jobCardIssues.map((iss) => (
                         <TableRow key={iss.id} className="text-xs hover:bg-muted/30">
                           <TableCell className="font-mono font-bold text-primary">{iss.issueNo}</TableCell>
-                          <TableCell className="font-mono">{iss.issueDate}</TableCell>
+                          <TableCell className="font-mono">{showDate(iss.issueDate)}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="font-mono text-xs border-amber-500/40 bg-amber-500/10 text-amber-800">
                               {iss.jobCardNo}
@@ -2294,7 +2388,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <TableCell className="font-mono font-bold text-primary">{r.rfx_number}</TableCell>
                       <TableCell className="font-semibold">{r.title}</TableCell>
                       <TableCell><Badge variant="outline">{r.rfx_type}</Badge></TableCell>
-                      <TableCell>{r.closing_date}</TableCell>
+                      <TableCell>{showDate(r.closing_date)}</TableCell>
                       <TableCell><Badge variant="default">{r.status}</Badge></TableCell>
                     </TableRow>
                   ))}
@@ -4184,6 +4278,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   placeholder="Dock 1 / Inward Storage"
                 />
               </Field>
+              <Field label="Supplier Invoice No. (optional)">
+                <Input className="h-9 text-xs" maxLength={80} value={receiveForm.supplierInvoice} onChange={e => setReceiveForm({ ...receiveForm, supplierInvoice: e.target.value })} />
+              </Field>
+              <Field label="Delivery Note No. (optional)">
+                <Input className="h-9 text-xs" maxLength={80} value={receiveForm.deliveryNote} onChange={e => setReceiveForm({ ...receiveForm, deliveryNote: e.target.value })} />
+              </Field>
               <Field label="Inward Inspection Remarks">
                 <Input
                   className="h-9 text-xs"
@@ -4885,7 +4985,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <h4 className="font-bold text-foreground flex items-center gap-1.5">
                     <ClipboardList className="h-3.5 w-3.5 text-cyan-600" /> Ordered Deliverables &amp; Property/Unit Allocation
                   </h4>
-                  <ItemsTable items={poItems(viewPo)} quantityLabel="Ordered" extra={poLines.some(l => l.purchase_order_id === viewPo.id) ? ["Accepted", "Rejected", "Balance"] : []} />
+                  <ItemsTable items={poItems(viewPo)} quantityLabel="Ordered" extra={poLines.some(l => l.purchase_order_id === viewPo.id) ? ["Balance to receive"] : []} />
                 </div>
 
                 {/* Traceability & 3-Way Match Chain */}
@@ -4902,7 +5002,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     </div>
                     <div className="p-2 rounded bg-background border">
                       <span className="text-[9px] text-muted-foreground uppercase font-bold block">GRN Receiving</span>
-                      <span className="font-mono text-emerald-600 font-semibold">{grns.filter(g => g.purchase_order_id === viewPo.id).map(g => g.grn_number).join(", ") || "—"}</span>
+                      <span className="font-mono text-emerald-600 font-semibold">{grns.filter(g => g.purchase_order_id === viewPo.id).map(g => (
+                        <button key={g.id} type="button" className="block underline-offset-2 hover:underline" onClick={() => { setViewPo(null); setViewGrn(g); }}>{g.grn_number}</button>
+                      ))}{!grns.some(g => g.purchase_order_id === viewPo.id) && "—"}</span>
                     </div>
                     <div className="p-2 rounded bg-background border">
                       <span className="text-[9px] text-muted-foreground uppercase font-bold block">Payment</span>
@@ -4969,7 +5071,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     </>
                   )}
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setViewPo(null)}>Close</Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" className="gap-1" onClick={() => printPo(viewPo)}><Printer className="h-3.5 w-3.5" /> Print PO</Button>
+                  <Button variant="outline" size="sm" onClick={() => setViewPo(null)}>Close</Button>
+                </div>
               </DialogFooter>
             </>
           )}
@@ -5115,20 +5220,34 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border bg-muted/20">
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Warehouse &amp; Dock</span>
-                    <p className="font-semibold text-foreground mt-0.5">{viewGrn.warehouse_name}</p>
+                    <p className="font-semibold text-foreground mt-0.5">{viewGrn.warehouse_name ? storeLabel(viewGrn.warehouse_name) : "—"}</p>
                     <p className="text-[10px] text-muted-foreground">{viewGrn.receiving_location || ""}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Linked Purchase Order</span>
                     {(() => {
                       const po = pos.find(p => p.id === viewGrn.purchase_order_id);
-                      return <p className="font-mono font-bold text-primary mt-0.5">{po?.doc_number || "—"}</p>;
+                      if (!po) return <p className="mt-0.5">—</p>;
+                      return (
+                        <>
+                          <button type="button" className="block font-mono font-bold text-primary mt-0.5 hover:underline" onClick={() => { setViewGrn(null); setViewPo(po); }}>{po.doc_number}</button>
+                          <p className="text-[10px] text-muted-foreground">Request: {requestOf(po)?.doc_number || "Direct order"}</p>
+                        </>
+                      );
                     })()}
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Payment</span>
                     <div className="mt-0.5"><PaymentBadge grn={viewGrn} /></div>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Paid in Finance &gt; Payment Voucher</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{grnVouchers(viewGrn).length ? `Vouchers: ${grnVouchers(viewGrn).join(", ")}` : "Paid in Finance > Payment Voucher"}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Supplier Invoice</span>
+                    <p className="font-mono font-semibold mt-0.5">{grnRefs(viewGrn).supplierInvoice || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Delivery Note</span>
+                    <p className="font-mono font-semibold mt-0.5">{grnRefs(viewGrn).deliveryNote || "—"}</p>
                   </div>
                 </div>
 
@@ -5140,7 +5259,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <ItemsTable items={grnItems(viewGrn)} quantityLabel="Accepted" extra={grnLines.some(l => l.goods_receipt_id === viewGrn.id) ? ["Ordered", "Delivered", "Rejected"] : []} />
                 </div>
 
-                {viewGrn.remarks && <p className="p-3 border rounded-lg bg-muted/10 text-foreground">{viewGrn.remarks}</p>}
+                {grnRefs(viewGrn).remarks && <p className="p-3 border rounded-lg bg-muted/10 text-foreground whitespace-pre-line">{grnRefs(viewGrn).remarks}</p>}
               </div>
 
               <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
@@ -5334,6 +5453,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div className="space-y-1.5"><Label className="text-xs font-semibold">{label}</Label>{children}</div>;
 }
+
+const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+const qar = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function EmptyState({ text }: { text: string }) {
   return <div className="border border-dashed rounded-lg p-10 text-center text-sm text-muted-foreground">{text}</div>;

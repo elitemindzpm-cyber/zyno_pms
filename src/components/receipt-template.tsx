@@ -201,7 +201,7 @@ const ReceiptDocument = ({ data }: { data: ReceiptData }) => {
           </View>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>COLLECTION DATE:</Text>
-            <Text style={styles.metaValue}>{data.collection_date}</Text>
+            <Text style={styles.metaValue}>{showDate(data.collection_date)}</Text>
           </View>
         </View>
 

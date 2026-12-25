@@ -24,6 +24,12 @@ export function loadStores(): string[] {
   return [DEFAULT_STORE, ...saved.filter((s) => s && s !== DEFAULT_STORE)];
 }
 
+/** "01 - Main Facility Stores": a store's number is its place in the list, and appears in its GRN numbers. */
+export function storeLabel(name: string, stores = loadStores()): string {
+  const at = stores.findIndex((s) => s.toLowerCase() === name.trim().toLowerCase());
+  return at < 0 ? name : `${String(at + 1).padStart(2, "0")} - ${name}`;
+}
+
 /** Store named on an order or receipt line. The server writes it to the line remarks as "Store: <name>". */
 export function storeOf(remarks?: string | null): string {
   const r = String(remarks || "");
@@ -76,7 +82,7 @@ export function LocationSelect({ propertyId = "", storeName = "", properties = [
           {!storesOnly && <SelectItem value={NONE}>{VIRTUAL_STORE}</SelectItem>}
           <SelectGroup>
             <SelectLabel className="text-[11px]">Warehouses / stores</SelectLabel>
-            {shown.map((s) => <SelectItem key={s} value={`store:${s}`}>{s}</SelectItem>)}
+            {shown.map((s) => <SelectItem key={s} value={`store:${s}`}>{storeLabel(s, stores)}</SelectItem>)}
             <SelectItem value={ADD}><span className="flex items-center gap-1.5 text-primary"><Plus className="h-3 w-3" /> Add warehouse / store</span></SelectItem>
           </SelectGroup>
           {!storesOnly && (

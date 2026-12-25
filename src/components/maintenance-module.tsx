@@ -2312,7 +2312,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                           <span className="text-[10px] text-muted-foreground">{wo.assigneeType === "in_house" ? "In-House Staff" : "3rd-Party Vendor"}</span>
                         </div>
                       </TableCell>
-                      <TableCell>{wo.scheduledDate}</TableCell>
+                      <TableCell>{showDate(wo.scheduledDate)}</TableCell>
                       <TableCell className="text-right font-mono font-bold">QAR {wo.totalCost.toLocaleString()}</TableCell>
                       <TableCell>
                         <Select
@@ -2405,7 +2405,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                         </div>
                       </TableCell>
                       <TableCell><Badge variant="secondary" className="text-[10px]">{ppm.frequency}</Badge></TableCell>
-                      <TableCell className="font-semibold text-orange-600">{ppm.nextDueDate}</TableCell>
+                      <TableCell className="font-semibold text-orange-600">{showDate(ppm.nextDueDate)}</TableCell>
                       <TableCell>{ppm.assignedVendorName || "In-House Team"}</TableCell>
                       <TableCell className="text-right font-mono font-bold">QAR {ppm.estimatedCost.toLocaleString()}</TableCell>
                       <TableCell className="text-muted-foreground">{ppm.checklist.length} checklist checkpoints</TableCell>
@@ -3716,7 +3716,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                   </div>
                   <div>
                     <span className="block text-[10px] uppercase font-semibold">Scheduled Date</span>
-                    <span className="font-medium text-foreground">{selectedWoForDetail.scheduledDate}</span>
+                    <span className="font-medium text-foreground">{showDate(selectedWoForDetail.scheduledDate)}</span>
                   </div>
                   <div>
                     <span className="block text-[10px] uppercase font-semibold">Labor + Spares</span>
