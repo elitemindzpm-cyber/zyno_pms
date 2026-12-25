@@ -1,5 +1,6 @@
 // server/routes/accounting.ts
 // Finance / GL / Accounting Events endpoints
+import { creditsByInvoice, isRentInvoiceEvent, takeCredit } from '../lib/vacate-reversal';
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -1496,16 +1497,21 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
     const userId = (req as any).user?.id ?? null;
     const result = await txn(async (tx) => {
       const events = await tx.$queryRaw<any[]>`
-        SELECT id, reference_number, posting_date, metadata FROM fin_accounting_events
+        SELECT id, reference_number, posting_date, metadata, source_type, reversed_by_event_id FROM fin_accounting_events
          WHERE lease_id = ${lease.id} AND status = 'POSTED' ORDER BY posting_date ASC`;
+      const refs = events.map((ev) => String(ev.reference_number || '')).filter(Boolean);
+      const notes = refs.length
+        ? await tx.$queryRaw<any[]>`SELECT linked_invoice, amount FROM fin_credit_debit_notes
+            WHERE note_type = 'CREDIT' AND status = 'POSTED' AND linked_invoice IN (${Prisma.join(refs)})`
+        : [];
+      const credited = creditsByInvoice(notes);
       const vacateMs = new Date(vacate).getTime();
       let count = 0;
       let total = 0;
       for (const ev of events) {
         let meta: any = {};
         try { meta = typeof ev.metadata === 'string' ? JSON.parse(ev.metadata || '{}') : (ev.metadata || {}); } catch { meta = {}; }
-        const origin = String(meta.accounting_origin || '');
-        if (origin && origin !== 'RENT_INVOICE') continue;
+        if (!isRentInvoiceEvent(ev, meta)) continue;
         const ref = String(ev.reference_number || ev.id);
         // Already reversed by an earlier run (any vacate date).
         const reversalKey = `EVACATE|${lease.id}|${ev.id}`;
@@ -1538,7 +1544,8 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           if (new Date(ev.posting_date).getTime() <= vacateMs) continue;
           amount = rent;
         }
-        amount = money2(amount);
+        // Rent already given back by a credit note is not reversed a second time.
+        amount = takeCredit(credited, ref, amount);
         if (amount <= 0) continue;
         await postManualVoucher({
           voucher_date: new Date().toISOString().slice(0, 10),
