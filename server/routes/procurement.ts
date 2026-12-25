@@ -2,6 +2,9 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/middleware';
+import { dbAllowed } from '../lib/db-policy';
+import { sendDbError } from '../lib/errors';
+import { createPurchaseOrder, createShipment, receiveGoods } from '../services/procurement-flow';
 
 const router = Router();
 router.use(tenantMiddleware);
@@ -64,6 +67,33 @@ router.get('/goods-receipts', async (req: Request, res: Response) => {
     ]);
     res.json(paginatedResponse(data, total, page, limit));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Purchase cycle actions ───────────────────────────────────────────────────────
+const mayWrite = (req: Request, res: Response, tables: string[], what: string) => {
+  const role = (req as any).user?.role as string | undefined;
+  if (tables.every((t) => dbAllowed(role, t, 'write'))) return true;
+  res.status(403).json({ error: `Not authorized to ${what}` });
+  return false;
+};
+
+router.post('/orders', async (req: Request, res: Response) => {
+  if (!mayWrite(req, res, ['proc_purchase_orders'], 'issue purchase orders')) return;
+  try { res.status(201).json({ data: await createPurchaseOrder(req.body || {}) }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:order'); }
+});
+
+router.post('/shipments', async (req: Request, res: Response) => {
+  if (!mayWrite(req, res, ['proc_shipments'], 'record shipments')) return;
+  try { res.status(201).json({ data: await createShipment(req.body || {}) }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:shipment'); }
+});
+
+// A receipt also posts to the ledger, so it needs posting rights as well (the same rule the ledger already applies).
+router.post('/receipts', async (req: Request, res: Response) => {
+  if (!mayWrite(req, res, ['proc_goods_receipts', 'fin_vouchers'], 'receive goods and post them to the ledger')) return;
+  try { res.status(201).json({ data: await receiveGoods(req.body || {}, (req as any).user?.id ?? null) }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:receipt'); }
 });
 
 export default router;

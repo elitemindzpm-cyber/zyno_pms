@@ -20,3 +20,15 @@ export function apSettlement(inv: { total: unknown; status?: unknown; paidAmount
   const remaining = Math.max(0, round2(total - paid));
   return { paid, remaining, status: total > 0 && remaining <= 0.005 ? 'Paid' : paid > 0.005 ? 'Partial' : 'Unpaid' };
 }
+
+/**
+ * How much of a goods receipt has been paid. Payments are made against the GRN, but an earlier version also generated
+ * invoices from it, so a payment recorded on one of those is a payment of the GRN. They are the same money: the highest
+ * figure counts, never the sum.
+ */
+export function grnSettlement(total: unknown, grnStatus: unknown, receiptsPaid: unknown,
+  invoices: Array<{ status?: unknown; paid_amount?: unknown }> = []) {
+  const settled = String(grnStatus ?? '').toUpperCase() === 'CLOSED' || invoices.some((i) => String(i.status ?? '').trim().toLowerCase() === 'paid');
+  const onInvoices = Math.max(0, ...invoices.map((i) => round2(i.paid_amount)));
+  return apSettlement({ total, status: settled ? 'Paid' : '', paidAmount: onInvoices, receiptsPaid });
+}

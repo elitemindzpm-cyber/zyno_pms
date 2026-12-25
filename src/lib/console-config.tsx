@@ -448,13 +448,12 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
             ],
           },
           {
-            group: "Approvals & Invoices",
+            group: "Approvals",
             icon: <CreditCard className="h-3.5 w-3.5" />,
             color: "text-emerald-500",
             bg: "bg-emerald-500/10",
             items: [
               { to: "/prop-mgr/procurement", search: { tab: "inbox" }, label: "Approval Inbox", icon: <Inbox className="h-3.5 w-3.5" /> },
-              { to: "/prop-mgr/procurement", search: { tab: "invoices" }, label: "Payable Invoices", icon: <CreditCard className="h-3.5 w-3.5" /> },
             ],
           },
           {
@@ -790,13 +789,12 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
             ],
           },
           {
-            group: "Approvals & Invoices",
+            group: "Approvals",
             icon: <CreditCard className="h-3.5 w-3.5" />,
             color: "text-emerald-500",
             bg: "bg-emerald-500/10",
             items: [
               { to: "/admin/procurement", search: { tab: "inbox" }, label: "Approval Inbox", icon: <Inbox className="h-3.5 w-3.5" /> },
-              { to: "/admin/procurement", search: { tab: "invoices" }, label: "Payable Invoices", icon: <CreditCard className="h-3.5 w-3.5" /> },
             ],
           },
           {

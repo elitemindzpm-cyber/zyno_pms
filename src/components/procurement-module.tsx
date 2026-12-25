@@ -1,5 +1,4 @@
 import { showDate } from "@/lib/date-utils";
-import { procLineType } from "@/lib/procurement/line-type";
 import { kvStore } from "@/lib/kv-store";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -28,9 +27,9 @@ import { request as apiRequest } from "@/lib/api-client";
 import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describeSchedule, newSplit, scheduleAmounts, scheduleError, totalPercent, type PaymentSplit } from "@/lib/payment-schedule";
 import { FinVendorsApi, type FinVendor } from "@/lib/db-finance";
 import { nextProcurementDocumentNumber } from "@/lib/procurement/numbering";
-import { ApInvoicesApi, type ProcApInvoice, type PaymentReceipt } from "@/lib/proc-invoices-api";
-import { PaymentReceiptDialog } from "@/components/payment-receipt-dialog";
-import { ProformaInvoiceDialog } from "@/components/proforma-invoice-dialog";
+import { ApInvoicesApi, type ProcApInvoice } from "@/lib/proc-invoices-api";
+import { LocationSelect, VIRTUAL_STORE, storeOf, loadStores } from "@/components/procurement/location-select";
+import { ItemsCell, ItemsTable, type DocItem } from "@/components/procurement/document-items";
 import {
   type CatalogItem,
   type ItemType,
@@ -64,6 +63,7 @@ type PurchaseOrder = {
   doc_number: string;
   po_date: string;
   vendor_id: number;
+  purchase_request_id?: string | null;
   status: string;
   posting_status: string;
   property_id?: string | null;
@@ -82,6 +82,7 @@ type PurchaseOrder = {
 type PurchaseOrderLine = {
   id: string;
   purchase_order_id: string;
+  source_pr_line_id?: string | null;
   line_no: number;
   item_name: string;
   description?: string | null;
@@ -103,6 +104,7 @@ type GoodsReceipt = {
   id: string;
   grn_number: string;
   purchase_order_id: string;
+  shipment_id?: string | null;
   vendor_id?: number | null;
   grn_date: string;
   warehouse_name?: string | null;
@@ -141,9 +143,12 @@ export type ProcLineItem = {
   description: string;
   propertyId: string;
   unitId: string;
+  /** Warehouse / local store, when the goods are not for a property. */
+  storeName?: string;
   quantity: number;
   maxQuantity?: number;
-  prLineId?: string;
+  /** Position of the source line on the purchase request (1-based). */
+  prLineNo?: number;
   unitRate: number;
   lineTotal: number;
   itemType: ItemType;
@@ -168,9 +173,8 @@ const PROC_NAV = [
     { key: "rfx", label: "RFX / Tenders", icon: Database },
     { key: "quotations", label: "Quotations", icon: Star },
   ]},
-  { group: "Approvals & Invoices", icon: Inbox, color: "text-amber-400", items: [
+  { group: "Approvals", icon: Inbox, color: "text-amber-400", items: [
     { key: "inbox", label: "Approval Inbox", icon: Inbox },
-    { key: "invoices", label: "Payable Invoices", icon: DollarSign },
   ]},
   { group: "Control Tower", icon: BarChart3, color: "text-rose-400", items: [
     { key: "dashboard", label: "Procurement Analytics", icon: BarChart3 },
@@ -668,13 +672,12 @@ function BulkCatalogImportModal({
 
 // ── Main Procurement Module Component ─────────────────────────────────────────
 
-/** A line with no property is bought into the store: it lands in Stock in Hand, not on a building. */
-const VIRTUAL_STORE = "Virtual Store (Stock in Hand)";
-
 export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "finance" | "cashier" }) {
   const routerState = useRouterState();
   const searchParams = new URLSearchParams(routerState.location.search);
-  const activeTab = searchParams.get("tab") || "requests";
+  // Payable Invoices was removed from Procurement (goods are paid against their GRN); old links open the GRNs.
+  const tabParam = searchParams.get("tab") || "requests";
+  const activeTab = tabParam === "invoices" ? "receiving" : tabParam;
   // Maintenance and store staff raise requisitions without seeing what items cost.
   const canSeePrices = role === "admin" || role === "finance";
 
@@ -692,6 +695,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   const [shipments, setShipments] = useState<any[]>([]);
   const [inventoryParts, setInventoryParts] = useState<any[]>([]);
   const [apInvoices, setApInvoices] = useState<ProcApInvoice[]>([]);
+  const [prLineRows, setPrLineRows] = useState<any[]>([]);
+  const [grnReceipts, setGrnReceipts] = useState<any[]>([]);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
 
   // UI modal states
@@ -741,8 +746,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   };
   const [showBulkCatalogModal, setShowBulkCatalogModal] = useState(false);
   const [showShipmentModal, setShowShipmentModal] = useState(false);
-  const [showReceiptModal, setShowReceiptModal] = useState(false);
-  const [selectedReceipt, setSelectedReceipt] = useState<PaymentReceipt | null>(null);
   const [selectedPOForReceive, setSelectedPOForReceive] = useState<PurchaseOrder | null>(null);
   const [selectedShipment, setSelectedShipment] = useState<any | null>(null);
   const [selectedAssetDetail, setSelectedAssetDetail] = useState<any | null>(null);
@@ -850,34 +853,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setShowIssueToJobCardModal(false);
   }
 
-  // Detail View Dialog States for PR, PO, Shipment, GRN, AP Invoice
+  // Detail View Dialog States for PR, PO, Shipment, GRN
   const [viewPr, setViewPr] = useState<PurchaseRequest | null>(null);
   const [viewPo, setViewPo] = useState<PurchaseOrder | null>(null);
   const [viewShipment, setViewShipment] = useState<any | null>(null);
   const [viewGrn, setViewGrn] = useState<GoodsReceipt | null>(null);
-  const [viewInvoice, setViewInvoice] = useState<ProcApInvoice | null>(null);
-
-  // Dedicated Payment Settlement Dialog State
-  const [paymentTargetInvoice, setPaymentTargetInvoice] = useState<ProcApInvoice | null>(null);
-  const [procPayStep, setProcPayStep] = useState<number>(1);
-  const [paymentForm, setPaymentForm] = useState({
-    paymentDate: new Date().toISOString().slice(0, 10),
-    paymentMethod: "Bank Wire / QNB Corporate Electronic",
-    disbursingBank: "Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)",
-    transactionReference: "",
-    beneficiaryAccount: "QA91QNBA99887766554433",
-    cashCustodian: "Main Office Cashier Desk",
-    cashReceiptNo: "",
-    receiverName: "",
-    receiverContact: "",
-    chequeNumber: "",
-    chequeDueDate: new Date().toISOString().slice(0, 10),
-    creditCardAuth: "",
-    remarks: "",
-    paymentAmount: 0 as number,
-    applyAdvance: false,
-    advanceAmount: 0 as number,
-  });
 
   // Helper to create a new default line item
   function createDefaultLineItem(propertyId = "", unitId = ""): ProcLineItem {
@@ -908,8 +888,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     description: string;
     propertyId?: string;
     unitId?: string;
+    location: string;
     orderedQty: number;
     prevReceivedQty: number;
+    /** Most that can be received now: the order balance, or what is left on the chosen shipment. */
+    maxQty: number;
     acceptedQty: number;
     rejectedQty: number;
     unitRate: number;
@@ -950,6 +933,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   });
 
   const [receiveForm, setReceiveForm] = useState<{
+    shipmentId: string;
     grnDate: string;
     warehouseName: string;
     receivingLocation: string;
@@ -957,8 +941,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     lines: ReceiveLineItem[];
   }>({
     grnDate: new Date().toISOString().slice(0, 10),
-    warehouseName: "Main Facility Stores",
-    receivingLocation: "Dock 1",
+    shipmentId: "",
+    warehouseName: "",
+    receivingLocation: "",
     remarks: "",
     lines: [],
   });
@@ -1075,7 +1060,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setLoading(true);
     try {
       const [
-        pRes, uRes, vRes, prRes, poRes, polRes, grnRes, grnlRes, rfxRes, vqRes, shRes, invRes, apInvRes, catRes
+        pRes, uRes, vRes, prRes, poRes, polRes, grnRes, grnlRes, rfxRes, vqRes, shRes, invRes, apInvRes, catRes, prlRes, rcptRes
       ] = await Promise.all([
         fetchProperties().catch(() => []),
         fetchUnits().catch(() => []),
@@ -1091,7 +1076,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         db.from("inventory_parts").select("*"),
         ApInvoicesApi.fetchAll().catch(() => []),
         loadCatalogItems().catch(() => defaultCatalogItems),
+        db.from("proc_purchase_request_lines").select("*"),
+        db.from("fin_payment_receipts").select("*"),
       ]);
+      const failed = [prRes, poRes, polRes, grnRes, grnlRes, shRes].find((x: any) => x?.error);
+      if (failed) toast.error("Some procurement records could not be loaded. Refresh, or sign in again.");
+      const day = (v: any) => String(v || "").slice(0, 10);
 
       // Normalize shipments to decode extra metadata stored in remarks or fallback columns
       const normalizedShipments = (shRes.data || []).map((s: any) => {
@@ -1105,12 +1095,13 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         }
         return {
           ...s,
-          carrier_name: s.carrier_name || s.shipping_mode || meta.carrier_name || "DHL Global Forwarding",
+          carrier_name: s.carrier_name || s.shipping_mode || meta.carrier_name || "",
           tracking_number: s.tracking_number || meta.tracking_number || "",
-          origin_country: s.origin_country || meta.origin_country || "Qatar",
-          destination_port: s.destination_port || s.destination_city || meta.destination_port || "Hamad Port / Doha Logistics Village",
-          incoterm: s.incoterm || meta.incoterm || "DAP",
-          estimated_arrival: s.estimated_arrival || s.expected_arrival_date || meta.estimated_arrival || "",
+          origin_country: s.origin_country || meta.origin_country || "",
+          destination_port: s.destination_port || s.destination_city || meta.destination_port || "",
+          incoterm: s.incoterm || meta.incoterm || "",
+          estimated_arrival: day(s.estimated_arrival || s.expected_arrival_date || meta.estimated_arrival),
+          lines: Array.isArray(meta.lines) ? meta.lines : [],
           customs_declaration_no: s.customs_declaration_no || meta.customs_declaration_no || "",
           in_transit_value: s.in_transit_value ?? meta.in_transit_value ?? 0,
         };
@@ -1119,10 +1110,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       setProperties(pRes || []);
       setUnits(uRes || []);
       setVendors(vRes || []);
-      setPrs(prRes.data || []);
-      setPos(poRes.data || []);
+      setPrs((prRes.data || []).map((x: any) => ({ ...x, request_date: day(x.request_date) })));
+      setPrLineRows(prlRes.data || []);
+      setGrnReceipts((rcptRes.data || []).filter((x: any) => x.grn_number));
+      setPos((poRes.data || []).map((x: any) => ({ ...x, po_date: day(x.po_date) })));
       setPoLines(polRes.data || []);
-      setGrns(grnRes.data || []);
+      setGrns((grnRes.data || []).map((x: any) => ({ ...x, grn_date: day(x.grn_date) })));
       setGrnLines(grnlRes.data || []);
       setRfxList(rfxRes.data || []);
       setQuoteList(vqRes.data || []);
@@ -1167,6 +1160,118 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     return u ? (u.unit_ref || `Unit ${u.id}`) : unitId;
   }
 
+  /** Where a line goes: its store, or its property and unit. */
+  function placeOf(store?: string | null, propertyId?: string | null, unitId?: string | null) {
+    if (store) return store;
+    return unitId ? `${getPropertyName(propertyId)} · Unit ${getUnitRef(unitId)}` : getPropertyName(propertyId);
+  }
+
+  const round4 = (v: number) => Math.round(v * 10000) / 10000;
+  const isDead = (status: string) => ["CANCELLED", "REJECTED"].includes(status);
+
+  function requestOf(po: PurchaseOrder) {
+    return prs.find(p => p.id === po.purchase_request_id) || prs.find(p => po.remarks?.includes(p.doc_number));
+  }
+  function ordersOf(pr: PurchaseRequest) {
+    return pos.filter(p => p.purchase_request_id === pr.id || (!p.purchase_request_id && p.remarks?.includes(pr.doc_number)));
+  }
+
+  /** Request lines with the quantity already ordered and what is left to order. */
+  function requestBalance(pr: PurchaseRequest) {
+    const orders = ordersOf(pr).filter(p => !isDead(p.status));
+    // Orders issued before items were saved have no lines; such an order covered its whole request.
+    const coveredWhole = orders.some(p => !poLines.some(l => l.purchase_order_id === p.id));
+    const live = new Set(orders.map(p => p.id));
+    return parsePrLines(pr).map((l, i) => {
+      const row = prLineRows.find(x => x.purchase_request_id === pr.id && Number(x.line_no) === i + 1);
+      const ordered = coveredWhole ? Number(l.quantity) : row
+        ? poLines.filter(x => x.source_pr_line_id === row.id && live.has(x.purchase_order_id)).reduce((t, x) => t + Number(x.quantity || 0), 0)
+        : 0;
+      return { ...l, prLineNo: i + 1, ordered: round4(ordered), left: Math.max(0, round4(Number(l.quantity) - ordered)) };
+    });
+  }
+
+  /** Quantity delivered (accepted + rejected) per order line against one shipment. */
+  function deliveredOn(shipmentId: string, poLineId: string) {
+    const ids = new Set(grns.filter(g => g.shipment_id === shipmentId && !isDead(g.status)).map(g => g.id));
+    return round4(grnLines.filter(l => ids.has(l.goods_receipt_id) && l.purchase_order_line_id === poLineId).reduce((t, l) => t + Number(l.received_quantity || 0), 0));
+  }
+  const openShipments = (poId: string) => shipments.filter(x => x.purchase_order_id === poId && x.status === "APPROVED" && x.lines.length > 0);
+  const owed = (l: PurchaseOrderLine) => Math.max(0, round4(Number(l.quantity || 0) - Number(l.accepted_quantity || 0)));
+  /** What can still be shipped: the order balance less what is on the way. */
+  function shippable(l: PurchaseOrderLine) {
+    const onTheWay = openShipments(l.purchase_order_id).reduce((t, x) => {
+      const sl = x.lines.find((y: any) => y.po_line_id === l.id);
+      return sl ? t + Math.max(0, Number(sl.quantity) - deliveredOn(x.id, l.id)) : t;
+    }, 0);
+    return Math.max(0, round4(owed(l) - onTheWay));
+  }
+  const canShip = (po: PurchaseOrder) => po.status === "APPROVED" && poLinesFor(po).some(l => shippable(l) > 0);
+
+  function prItems(pr: PurchaseRequest): DocItem[] {
+    return requestBalance(pr).map((l, i) => ({
+      key: l.id || String(i), name: l.itemName || l.description, code: l.itemCode, uom: l.uom || "Nos", rate: Number(l.unitRate) || 0,
+      location: placeOf(l.storeName, l.propertyId || pr.property_id, l.unitId), quantity: Number(l.quantity) || 0, extra: { Ordered: l.ordered, "Left to order": l.left },
+    }));
+  }
+  function poItems(po?: PurchaseOrder | null): DocItem[] {
+    if (!po) return [];
+    const lines = poLines.filter(l => l.purchase_order_id === po.id);
+    if (lines.length) {
+      return lines.map(l => ({
+        key: l.id, name: l.item_name || l.description || "Item", code: l.item_code, uom: l.uom || "Nos", rate: Number(l.unit_rate) || 0,
+        location: placeOf(storeOf(l.remarks), l.property_id, l.unit_id), quantity: Number(l.quantity) || 0,
+        extra: { Accepted: Number(l.accepted_quantity) || 0, Rejected: Number(l.rejected_quantity) || 0, Balance: owed(l) },
+      }));
+    }
+    // Orders issued before items were saved: show what their request asked for.
+    const pr = requestOf(po);
+    return pr ? prItems(pr).map(i => ({ ...i, extra: undefined })) : [];
+  }
+  function shipmentItems(sh: any): DocItem[] {
+    const po = pos.find(p => p.id === sh.purchase_order_id);
+    if (!sh.lines?.length) return poItems(po).map(i => ({ ...i, extra: undefined }));
+    return sh.lines.map((x: any) => {
+      const l = poLines.find(y => y.id === x.po_line_id);
+      return {
+        key: x.po_line_id, name: x.item_name, code: x.item_code, uom: x.uom || "Nos", rate: Number(l?.unit_rate) || 0,
+        location: placeOf(storeOf(l?.remarks), l?.property_id, l?.unit_id), quantity: Number(x.quantity) || 0,
+        extra: { Ordered: Number(l?.quantity) || 0, Delivered: deliveredOn(sh.id, x.po_line_id) },
+      };
+    });
+  }
+  function grnItems(g: GoodsReceipt): DocItem[] {
+    const lines = grnLines.filter(l => l.goods_receipt_id === g.id);
+    if (!lines.length) return poItems(pos.find(p => p.id === g.purchase_order_id)).map(i => ({ ...i, extra: undefined }));
+    return lines.map(l => {
+      const pl = poLines.find(x => x.id === l.purchase_order_line_id);
+      return {
+        key: l.id, name: l.item_name || l.description, code: l.item_code, uom: l.uom || "Nos", rate: Number(l.unit_rate) || 0,
+        location: placeOf(storeOf(pl?.remarks), pl?.property_id, pl?.unit_id), quantity: Number(l.accepted_quantity) || 0,
+        extra: { Ordered: Number(l.ordered_quantity) || 0, Delivered: Number(l.received_quantity) || 0, Rejected: Number(l.rejected_quantity) || 0 },
+      };
+    });
+  }
+  /** One line naming every place a document's items go to. */
+  const placesOf = (items: DocItem[]) => Array.from(new Set(items.map(i => i.location))).join(", ") || "Not specified";
+
+  /** Payment made against a GRN through Payment Vouchers. */
+  function grnPayment(g: GoodsReceipt) {
+    const total = Number(g.total_amount) || 0;
+    const settled = g.status === "CLOSED" || apInvoices.some(i => i.grn_number === g.grn_number && i.status === "PAID");
+    const paid = settled ? total : Math.min(total, grnReceipts.filter(x => x.grn_number === g.grn_number).reduce((t, x) => t + Number(x.amount_paid || 0), 0));
+    return { paid, due: Math.max(0, total - paid), label: total > 0 && total - paid <= 0.005 ? "Paid" : paid > 0 ? "Partly paid" : "Unpaid" };
+  }
+  function PaymentBadge({ grn }: { grn: GoodsReceipt }) {
+    const pay = grnPayment(grn);
+    return (
+      <div className="flex flex-col gap-0.5">
+        <Badge variant={pay.label === "Paid" ? "default" : "outline"} className={`w-fit text-[10px] h-4 py-0 ${pay.label === "Paid" ? "bg-emerald-600" : "text-amber-700 border-amber-500/40 bg-amber-500/10"}`}>{pay.label}</Badge>
+        {pay.label !== "Paid" && <span className="text-[10px] text-muted-foreground font-mono">Due QAR {pay.due.toLocaleString()}</span>}
+      </div>
+    );
+  }
+
   // Parse lines stored inside PR (either via JSON or legacy single line format)
   function parsePrLines(pr: PurchaseRequest): ProcLineItem[] {
     if (pr.remarks && pr.remarks.includes("[LINES_JSON]:")) {
@@ -1176,8 +1281,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((l: any, i: number) => ({
             ...l,
-            maxQuantity: Number(l.quantity) || 1,
-            prLineId: l.id || `pr-line-${pr.id}-${i}`,
+            id: l.id || `pr-line-${pr.id}-${i}`,
           }));
         }
       } catch (e) {
@@ -1207,8 +1311,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       propertyId: pr.property_id || "",
       unitId: pr.unit_id || "",
       quantity: qty,
-      maxQuantity: qty,
-      prLineId: `pr-line-${pr.id || "1"}`,
       unitRate: unitPrice,
       lineTotal: tot,
       itemType: (matchedCat?.item_type || "consumable") as ItemType,
@@ -1223,10 +1325,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     if (!po) return [];
     const saved = poLines.filter(l => l.purchase_order_id === po.id);
     if (saved.length > 0) return saved;
-    const pr = prs.find(p => p.doc_number && (po.remarks || "").includes(p.doc_number));
-    if (!pr) return [];
+    const pr = requestOf(po);
+    if (!pr) {
+      return [{ id: "line:1", purchase_order_id: po.id, line_no: 1, item_name: "PO Deliverables", description: po.remarks || "", item_code: null, quantity: 1,
+        unit_rate: Number(po.total_amount) || 0, line_total: Number(po.total_amount) || 0, received_quantity: 0, accepted_quantity: 0, rejected_quantity: 0,
+        uom: "Lot", property_id: po.property_id || null, unit_id: po.unit_id || null }];
+    }
+    // The server stores these lines on the first shipment or receipt; until then they are named by line number.
     return parsePrLines(pr).map((l, i) => ({
-      id: "",
+      id: `line:${i + 1}`,
       purchase_order_id: po.id,
       line_no: i + 1,
       item_name: l.itemName || l.description,
@@ -1244,36 +1351,18 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     }));
   }
 
-  // The items of a GRN. A GRN saved before its lines were stored shows the items of its order.
-  function grnLinesFor(grn: GoodsReceipt): GoodsReceiptLine[] {
-    const saved = grnLines.filter(gl => gl.goods_receipt_id === grn.id);
-    if (saved.length > 0) return saved;
-    return poLinesFor(pos.find(p => p.id === grn.purchase_order_id)).map((l, i) => ({
-      id: `${grn.id}-${i}`,
-      goods_receipt_id: grn.id,
-      purchase_order_line_id: l.id || null,
-      line_no: l.line_no,
-      item_code: l.item_code,
-      item_name: l.item_name,
-      description: l.description || l.item_name,
-      ordered_quantity: l.quantity,
-      received_quantity: l.quantity,
-      accepted_quantity: l.quantity,
-      rejected_quantity: 0,
-      unit_rate: l.unit_rate,
-      accepted_amount: l.line_total,
-      uom: l.uom,
-    }));
-  }
-
   // ── Operations Actions ──────────────────────────────────────────────────────
   async function handleCreatePR() {
     setSaving(true);
     try {
-      const docNum = await nextProcurementDocumentNumber("PR");
       const validLines = prForm.lines.filter(l => (l.itemName || l.description) && (Number(l.quantity) > 0));
       if (validLines.length === 0) {
         toast.error("Please add at least one line item with an item name and valid quantity.");
+        setSaving(false);
+        return;
+      }
+      if (validLines.some(l => Number(l.unitRate) < 0)) {
+        toast.error("A rate cannot be negative.");
         setSaving(false);
         return;
       }
@@ -1284,7 +1373,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       // Encode lines JSON inside remarks for multi-line fidelity
       const remarksPayload = `[LINES_JSON]: ${JSON.stringify(validLines)}\n${prForm.remarks || ""}`.trim();
 
-      const { data, error } = await db.from("proc_purchase_requests").insert({
+      const docNum = await nextProcurementDocumentNumber("PR");
+      const { error } = await db.from("proc_purchase_requests").insert({
         doc_number: docNum,
         request_date: prForm.docDate || new Date().toISOString().slice(0, 10),
         status: "DRAFT",
@@ -1345,88 +1435,32 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     if (unpriced.length && !window.confirm(`${unpriced.map(l => l.itemName || l.description).join(", ")}: no unit rate entered. Issue the order with a zero rate?`)) return;
     setSaving(true);
     try {
-      const docNum = await nextProcurementDocumentNumber("PO");
       const validLines = poForm.lines.filter(l => (l.itemName || l.description) && (Number(l.quantity) > 0));
       if (validLines.length === 0) {
         toast.error("Please add at least one line item with item details and quantity.");
-        setSaving(false);
         return;
       }
-      // Enforce strict PR line item quantity cap if PO was raised from PR
-      for (const l of validLines) {
-        if (l.maxQuantity != null && Number(l.quantity) > l.maxQuantity) {
-          toast.error(`Quantity for "${l.itemName || l.description}" (${l.quantity}) cannot exceed requested PR quantity of ${l.maxQuantity} ${l.uom || "Nos"}.`);
-          setSaving(false);
-          return;
-        }
-      }
-
-      const totalAmt = validLines.reduce((sum, l) => sum + (Number(l.quantity) || 1) * (Number(l.unitRate) || 0), 0);
-      const primaryPropertyId = validLines[0]?.propertyId || null;
-      const primaryUnitId = validLines[0]?.unitId || null;
-
-      const { data: poData, error: poErr } = await db.from("proc_purchase_orders").insert({
-        doc_number: docNum,
-        po_date: poForm.docDate || new Date().toISOString().slice(0, 10),
-        vendor_id: Number(poForm.vendorId) || 1,
-        status: "DRAFT",
-        posting_status: "UNPOSTED",
-        property_id: primaryPropertyId,
-        unit_id: primaryUnitId,
-        subtotal: totalAmt,
-        tax_amount: 0,
-        discount_amount: 0,
-        total_amount: totalAmt,
-        payment_terms: describeSchedule(poForm.payments),
-        delivery_terms: poForm.deliveryTerms,
-        remarks: poForm.remarks || (poForm.sourcePrDoc ? `Generated from Requisition ${poForm.sourcePrDoc}` : ""),
-      }).select().single();
-
-      if (poErr) throw poErr;
-
-      const linesToInsert = validLines.map((l, idx) => ({
-        purchase_order_id: poData.id,
-        line_no: idx + 1,
-        item_code: l.itemCode || null,
-        item_name: l.itemName || l.description || "Procured Item",
-        description: l.description || l.itemName || "Procured Item",
-        quantity: Number(l.quantity) || 1,
-        unit_rate: Number(l.unitRate) || 0,
-        line_total: (Number(l.quantity) || 1) * (Number(l.unitRate) || 0),
-        received_quantity: 0,
-        accepted_quantity: 0,
-        rejected_quantity: 0,
-        item_type: procLineType(l.itemType, l.budgetType),
-        uom: l.uom || "Nos",
-        property_id: l.propertyId || null,
-        unit_id: l.unitId || null,
-        remarks: l.remarks || null,
-      }));
-
-      const { error: lineErr } = await db.from("proc_purchase_order_lines").insert(linesToInsert);
-      if (lineErr) {
-        // An order without its items is useless (the GRN would have no item names): undo it and say why.
-        await db.from("proc_purchase_orders").delete().eq("id", poData.id);
-        throw new Error(`The order was not saved, its items could not be stored: ${lineErr.message || "unknown error"}`);
-      }
-
-      // Update PR status to COMPLETED and update remarks with PO details
-      if (poForm.sourcePrId) {
-        try {
-          const targetPr = prs.find(p => p.id === poForm.sourcePrId);
-          const currentRemarks = targetPr?.remarks || "";
-          const updatedRemarks = currentRemarks ? `${currentRemarks} • [PO Issued: ${docNum}]` : `[PO Issued: ${docNum}]`;
-          await db.from("proc_purchase_requests").update({
-            status: "COMPLETED",
-            posting_status: "POSTED",
-            remarks: updatedRemarks,
-          }).eq("id", poForm.sourcePrId);
-        } catch (prErr) {
-          console.warn("Could not update PR status:", prErr);
-        }
-      }
-
-      toast.success(`Purchase Order ${docNum} issued in DRAFT with ${validLines.length} item line(s). PR #${poForm.sourcePrDoc || ""} marked as Completed.`);
+      // The server saves the order with its items in one step and checks quantities against the request.
+      const res = await apiRequest<{ data: { doc_number: string; lines: number; request_closed: boolean } }>("/api/procurement/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          vendor_id: poForm.vendorId,
+          purchase_request_id: poForm.sourcePrId || null,
+          po_date: poForm.docDate,
+          payment_terms: describeSchedule(poForm.payments),
+          delivery_terms: poForm.deliveryTerms,
+          remarks: poForm.remarks || (poForm.sourcePrDoc ? `Generated from Requisition ${poForm.sourcePrDoc}` : ""),
+          lines: validLines.map(l => ({
+            pr_line_no: poForm.sourcePrId ? l.prLineNo : undefined,
+            item_code: l.itemCode, item_name: l.itemName || l.description, description: l.description, item_type: l.itemType, budget_type: l.budgetType,
+            quantity: Number(l.quantity), unit_rate: Number(l.unitRate) || 0, uom: l.uom,
+            property_id: l.propertyId, unit_id: l.unitId, store_name: l.storeName,
+          })),
+        }),
+      });
+      const requestNote = !poForm.sourcePrDoc ? "" : res.data.request_closed
+        ? ` ${poForm.sourcePrDoc} is fully ordered.` : ` ${poForm.sourcePrDoc} stays open for the rest.`;
+      toast.success(`Purchase Order ${res.data.doc_number} saved as draft with ${res.data.lines} item(s).${requestNote}`);
       setShowNewPO(false);
       setPoForm({
         vendorId: "",
@@ -1458,47 +1492,33 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     }
   }
 
-  function openReceiveModal(po: PurchaseOrder) {
-    setSelectedPOForReceive(po);
-    const lines = poLinesFor(po);
-    const receiveLines: ReceiveLineItem[] = lines.length > 0
-      ? lines.map(l => {
-          const remaining = Math.max(0, Number(l.quantity || 0) - Number(l.received_quantity || 0));
-          return {
-            poLineId: l.id,
-            itemCode: l.item_code || "",
-            itemName: l.item_name || l.description || "Procured Item",
-            description: l.description || "",
-            propertyId: l.property_id || "",
-            unitId: l.unit_id || "",
-            orderedQty: Number(l.quantity || 0),
-            prevReceivedQty: Number(l.received_quantity || 0),
-            acceptedQty: remaining,
-            rejectedQty: 0,
-            unitRate: Number(l.unit_rate || 0),
-            uom: l.uom || "Nos",
-          };
-        })
-      : [{
-          poLineId: "",
-          itemName: "PO Deliverables",
-          description: po.remarks || "",
-          propertyId: po.property_id || "",
-          unitId: po.unit_id || "",
-          orderedQty: 1,
-          prevReceivedQty: 0,
-          acceptedQty: 1,
-          rejectedQty: 0,
-          unitRate: Number(po.total_amount || 0),
-          uom: "Lot",
-        }];
+  function receiveLines(po: PurchaseOrder, shipmentId: string): ReceiveLineItem[] {
+    const shipment = shipments.find(x => x.id === shipmentId);
+    return poLinesFor(po).map(l => {
+      const onBoard = shipment?.lines.find((x: any) => x.po_line_id === l.id);
+      const max = shipment
+        ? Math.min(owed(l), Math.max(0, round4(Number(onBoard?.quantity || 0) - deliveredOn(shipment.id, l.id))))
+        : owed(l);
+      return {
+        poLineId: l.id, itemCode: l.item_code || "", itemName: l.item_name || l.description || "Item", description: l.description || "",
+        location: placeOf(storeOf(l.remarks), l.property_id, l.unit_id), orderedQty: Number(l.quantity || 0),
+        prevReceivedQty: Number(l.accepted_quantity || 0), maxQty: max, acceptedQty: max, rejectedQty: 0,
+        unitRate: Number(l.unit_rate || 0), uom: l.uom || "Nos",
+      };
+    }).filter(l => l.maxQty > 0);
+  }
 
+  function openReceiveModal(po: PurchaseOrder, shipmentId?: string) {
+    const lines = poLinesFor(po);
+    const chosen = shipmentId ?? openShipments(po.id)[0]?.id ?? "";
+    setSelectedPOForReceive(po);
     setReceiveForm({
       grnDate: new Date().toISOString().slice(0, 10),
-      warehouseName: "Main Facility Stores",
-      receivingLocation: "Dock 1",
+      shipmentId: chosen,
+      warehouseName: lines.map(l => storeOf(l.remarks)).find(Boolean) || loadStores()[0],
+      receivingLocation: "",
       remarks: `Inward for PO ${po.doc_number}`,
-      lines: receiveLines,
+      lines: receiveLines(po, chosen),
     });
     setShowReceiveModal(true);
   }
@@ -1507,190 +1527,23 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     if (!selectedPOForReceive) return;
     setSaving(true);
     try {
-      const po = selectedPOForReceive;
-      const grnDate = receiveForm.grnDate || new Date().toISOString().slice(0, 10);
-      const isStockItem = (code?: string) => { const c = catalog.find(x => x.item_code === code); return c ? c.stockable : true; };
-      const grnNum = await nextProcurementDocumentNumber("GRN");
-      const totalAccVal = receiveForm.lines.reduce((sum, l) => sum + (Number(l.acceptedQty) || 0) * (Number(l.unitRate) || 0), 0);
-
-      const { data: grnData, error: grnErr } = await db.from("proc_goods_receipts").insert({
-        grn_number: grnNum,
-        purchase_order_id: po.id,
-        vendor_id: po.vendor_id,
-        grn_date: grnDate,
-        warehouse_name: receiveForm.warehouseName,
-        receiving_location: receiveForm.receivingLocation,
-        status: "APPROVED",
-        posting_status: "POSTED",
-        subtotal: totalAccVal,
-        total_amount: totalAccVal,
-        remarks: receiveForm.remarks,
-      }).select().single();
-
-      if (grnErr) throw grnErr;
-
-      for (let idx = 0; idx < receiveForm.lines.length; idx++) {
-        const rl = receiveForm.lines[idx];
-        const accQty = Number(rl.acceptedQty) || 0;
-        const rejQty = Number(rl.rejectedQty) || 0;
-        const rate = Number(rl.unitRate) || 0;
-        const lineAccVal = accQty * rate;
-
-        // Every GRN line hangs on an order line. An older order without stored lines gets the line now.
-        let poLineId = rl.poLineId;
-        let lineError: any = null;
-        if (!poLineId) {
-          const { data: newLine, error } = await db.from("proc_purchase_order_lines").insert({
-            purchase_order_id: po.id,
-            line_no: idx + 1,
-            item_type: procLineType(catalog.find(c => c.item_code === rl.itemCode)?.item_type),
-            item_code: rl.itemCode || null,
-            item_name: rl.itemName,
-            description: rl.description || rl.itemName,
-            quantity: rl.orderedQty,
-            unit_rate: rate,
-            line_total: (Number(rl.orderedQty) || 0) * rate,
-            received_quantity: accQty + rejQty,
-            accepted_quantity: accQty,
-            rejected_quantity: rejQty,
-            uom: rl.uom,
-            property_id: rl.propertyId || null,
-            unit_id: rl.unitId || null,
-          }).select().single();
-          poLineId = newLine?.id || "";
-          lineError = error;
-        }
-
-        if (!lineError) ({ error: lineError } = await db.from("proc_grn_lines").insert({
-          goods_receipt_id: grnData.id,
-          purchase_order_line_id: poLineId,
-          line_no: idx + 1,
-          item_code: rl.itemCode || null,
-          item_name: rl.itemName,
-          description: rl.description || rl.itemName,
-          ordered_quantity: rl.orderedQty,
-          received_quantity: accQty + rejQty,
-          accepted_quantity: accQty,
-          rejected_quantity: rejQty,
-          unit_rate: rate,
-          accepted_amount: lineAccVal,
-          uom: rl.uom,
-          property_id: rl.propertyId || null,
-          unit_id: rl.unitId || null,
-        }));
-        if (lineError) {
-          // Nothing has been posted yet: remove the receipt so it can be entered again once the cause is fixed.
-          await db.from("proc_goods_receipts").delete().eq("id", grnData.id);
-          throw new Error(`The GRN was not saved, item "${rl.itemName}" could not be stored: ${lineError.message || "unknown error"}`);
-        }
-
-        if (rl.poLineId) {
-          const originalPoLine = poLines.find(p => p.id === rl.poLineId);
-          if (originalPoLine) {
-            await db.from("proc_purchase_order_lines").update({
-              received_quantity: (originalPoLine.received_quantity || 0) + accQty + rejQty,
-              accepted_quantity: (originalPoLine.accepted_quantity || 0) + accQty,
-              rejected_quantity: (originalPoLine.rejected_quantity || 0) + rejQty,
-            }).eq("id", rl.poLineId);
-          }
-        }
-
-        // Auto-register fixed asset in central Asset Registry if line item is an asset / CAPEX
-        const isCapexAsset = rl.itemCode?.startsWith("AST-") || rl.itemCode?.startsWith("FUR-") || rl.itemCode?.startsWith("APP-");
-        if (isCapexAsset && accQty > 0) {
-          try {
-            const { data: existingAsset } = await db
-              .from("assets")
-              .select("id")
-              .eq("asset_tag", rl.itemCode)
-              .maybeSingle();
-
-            if (!existingAsset) {
-              await db.from("assets").insert({
-                asset_tag: rl.itemCode,
-                name: rl.itemName,
-                category: rl.itemCode?.startsWith("AST-HVAC") ? "HVAC" : rl.itemCode?.startsWith("AST-PUMP") ? "Plumbing" : rl.itemCode?.startsWith("AST-FUR") ? "Furnishing" : "Appliances",
-                asset_status: "Available",
-                property_id: rl.propertyId || null,
-                unit_id: rl.unitId || null,
-                purchase_cost: lineAccVal || rate,
-                purchase_date: grnDate,
-                condition: "Excellent",
-                notes: `Received via GRN ${grnNum} (PO: ${po.doc_number})`
-              });
-            }
-          } catch (assetErr) {
-            console.warn("Asset auto-creation notice:", assetErr);
-          }
-        }
-      }
-
-      // Add accepted maintenance stock to the store so material issue can draw it down.
-      try {
-        const stockLines = receiveForm.lines
-          .filter(l => l.itemCode && !/^(AST|FUR|APP)-/.test(l.itemCode) && isStockItem(l.itemCode) && (Number(l.acceptedQty) || 0) > 0)
-          .map(l => ({ item_code: l.itemCode, item_name: l.itemName, quantity: Number(l.acceptedQty), unit_cost: Number(l.unitRate) || 0 }));
-        if (stockLines.length) await apiRequest("/api/accounting/stock-receipt", { method: "POST", body: JSON.stringify({ lines: stockLines }) });
-      } catch (stockErr) {
-        console.warn("Stock receipt notice:", stockErr);
-        toast.error("GRN saved, but stock on hand could not be updated. Please contact support.");
-      }
-
-      await db.from("proc_purchase_orders").update({
-        status: "CLOSED",
-        posting_status: "POSTED",
-      }).eq("id", po.id);
-
-      // Post GRN accounting entry immediately: Dr 12800001 Stock-Inventory / Cr 21000xxx Supplier Account
-      const vendorObj = vendors.find(v => String(v.id) === String(po.vendor_id));
-      let grnPostInfo: { voucher_number?: string; vendor_ledger_code?: string; vendor_ledger_name?: string } = {};
-      if (totalAccVal > 0) {
-        try {
-          const postRes: any = await apiRequest("/api/accounting/grn-post", {
-            method: "POST",
-            body: JSON.stringify({
-              grn_id: grnData.id,
-              grn_number: grnNum,
-              grn_date: grnDate,
-              non_stock_amount: receiveForm.lines.filter(l => !isStockItem(l.itemCode)).reduce((s, l) => s + (Number(l.acceptedQty) || 0) * (Number(l.unitRate) || 0), 0),
-              vendor_id: po.vendor_id,
-              vendor_name: vendorObj?.name || getVendorName(Number(po.vendor_id)),
-              po_number: po.doc_number,
-              total_amount: totalAccVal,
-              warehouse_name: receiveForm.warehouseName,
-              remarks: receiveForm.remarks,
-            }),
-          });
-          grnPostInfo = postRes?.data || {};
-          window.dispatchEvent(new Event("finance_vouchers_updated"));
-          window.dispatchEvent(new Event("fin_custom_coa_updated"));
-        } catch (glErr: any) {
-          console.error("[handleConfirmReceive] Immediate GRN GL posting failed:", glErr);
-          toast.error(`GRN ${grnNum} saved, but GL ledger posting failed: ${glErr?.message || "Unknown GL error"}`);
-        }
-      }
-
-      // Auto-create AP Invoice draft (unpaid payable tracked against the supplier ledger)
-      const invNum = `APINV-${grnNum.replace('GRN-', '')}`;
-      await ApInvoicesApi.create({
-        invoice_number: invNum,
-        vendor_id: po.vendor_id,
-        po_number: po.doc_number,
-        grn_number: grnNum,
-        invoice_date: grnDate,
-        amount: totalAccVal,
-        tax_amount: 0,
-        total_amount: totalAccVal,
-        payment_terms: po.payment_terms || vendorObj?.payment_terms || "Net 30 Days",
-        settlement_mode: vendorObj?.settlement_mode || "Bank Wire / Electronic Transfer (QNB)",
-        status: "DRAFT",
-        remarks: `Auto-generated AP invoice for GRN ${grnNum}${grnPostInfo.vendor_ledger_code ? ` • Ledger ${grnPostInfo.vendor_ledger_code}` : ""}`
+      // One server step: receipt, items, order balance, stock and ledger entry are all saved, or none are.
+      const res = await apiRequest<{ data: { grn_number: string; order_closed: boolean; vendor_ledger_code: string | null } }>("/api/procurement/receipts", {
+        method: "POST",
+        body: JSON.stringify({
+          purchase_order_id: selectedPOForReceive.id,
+          shipment_id: receiveForm.shipmentId || null,
+          grn_date: receiveForm.grnDate,
+          warehouse_name: receiveForm.warehouseName,
+          receiving_location: receiveForm.receivingLocation,
+          remarks: receiveForm.remarks,
+          lines: receiveForm.lines.map(l => ({ po_line_id: l.poLineId, accepted: Number(l.acceptedQty) || 0, rejected: Number(l.rejectedQty) || 0 })),
+        }),
       });
-
-      window.dispatchEvent(new Event("ap_invoices_updated"));
-      toast.success(
-        `GRN ${grnNum} completed${grnPostInfo.vendor_ledger_code ? ` & posted to ${grnPostInfo.vendor_ledger_code} (${grnPostInfo.voucher_number})` : ""}. AP Invoice ${invNum} created.`
-      );
+      window.dispatchEvent(new Event("finance_vouchers_updated"));
+      window.dispatchEvent(new Event("fin_custom_coa_updated"));
+      toast.success(`GRN ${res.data.grn_number} saved${res.data.vendor_ledger_code ? ` and posted to ${res.data.vendor_ledger_code}` : ""}. ${
+        res.data.order_closed ? `${selectedPOForReceive.doc_number} is fully received.` : `${selectedPOForReceive.doc_number} stays open for the balance.`}`);
       setShowReceiveModal(false);
       await loadAll();
     } catch (e: any) {
@@ -1701,35 +1554,40 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   }
 
   // ── Sourcing & Logistics Actions ────────────────────────────────────────────
-  function openNewShipment() {
+  function shipmentLinesFor(poId: string) {
+    return poLinesFor(pos.find(p => p.id === poId)).filter(l => shippable(l) > 0).map(l => ({ poLineId: l.id, max: shippable(l), quantity: String(shippable(l)) }));
+  }
+
+  function openNewShipment(po?: PurchaseOrder) {
+    const target = po || pos.find(canShip);
+    if (!target) {
+      toast.error("No approved purchase order has anything left to ship.");
+      return;
+    }
     setEditShipment(null);
     setShipmentForm({
       shipmentDate: new Date().toISOString().slice(0, 10),
-      purchaseOrderId: pos[0]?.id || "",
-      carrierName: "",
-      trackingNumber: "",
-      originCountry: "",
-      destinationPort: "",
-      incoterm: "",
-      estimatedArrival: "",
-      customsDeclarationNo: "",
-      inTransitValue: "0",
-      status: "DRAFT",
+      purchaseOrderId: target.id, carrierName: "", trackingNumber: "", originCountry: "", destinationPort: "", incoterm: "",
+      estimatedArrival: "", customsDeclarationNo: "", inTransitValue: "0", status: "APPROVED",
     });
+    setShipmentQty(shipmentLinesFor(target.id));
     setShowShipmentModal(true);
   }
 
+  const [shipmentQty, setShipmentQty] = useState<Array<{ poLineId: string; max: number; quantity: string }>>([]);
+
   function openEditShipmentModal(s: any) {
     setEditShipment(s);
+    setShipmentQty([]);
     setShipmentForm({
       shipmentDate: String(s.shipment_date || s.created_at || new Date().toISOString()).slice(0, 10),
       purchaseOrderId: s.purchase_order_id,
-      carrierName: s.carrier_name || s.shipping_mode || "DHL Global Forwarding",
+      carrierName: s.carrier_name || "",
       trackingNumber: s.tracking_number || "",
-      originCountry: s.origin_country || "Qatar",
-      destinationPort: s.destination_port || s.destination_city || "Hamad Port / Doha Logistics Village",
-      incoterm: s.incoterm || "DAP",
-      estimatedArrival: s.estimated_arrival || s.expected_arrival_date || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      originCountry: s.origin_country || "",
+      destinationPort: s.destination_port || "",
+      incoterm: s.incoterm || "",
+      estimatedArrival: s.estimated_arrival || "",
       customsDeclarationNo: s.customs_declaration_no || "",
       inTransitValue: String(s.in_transit_value || 0),
       status: s.status || "APPROVED",
@@ -1739,11 +1597,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   function printGrn(grn: GoodsReceipt) {
     const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-    const lines = grnLinesFor(grn);
-    const rows = lines.map((gl) => `<tr><td>${esc(gl.item_name || gl.description)}</td><td class="n">${esc(gl.ordered_quantity)}</td><td class="n">${esc(gl.received_quantity)}</td><td class="n">${esc(gl.accepted_quantity)}</td><td class="n">${Number(gl.unit_rate || 0).toLocaleString()}</td><td class="n">${(Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)).toLocaleString()}</td></tr>`).join("");
+    const po = pos.find((p) => p.id === grn.purchase_order_id);
+    const rows = grnItems(grn).map((l) => `<tr><td>${esc(l.name)}${l.code ? `<br><small>${esc(l.code)}</small>` : ""}</td><td>${esc(l.location)}</td><td class="n">${esc(l.extra?.Ordered ?? l.quantity)} ${esc(l.uom)}</td><td class="n">${esc(l.extra?.Delivered ?? l.quantity)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${l.rate.toLocaleString()}</td><td class="n">${(l.quantity * l.rate).toLocaleString()}</td></tr>`).join("");
     const w = window.open("", "_blank", "width=900,height=700");
     if (!w) { toast.error("Allow pop-ups to print the GRN"); return; }
-    w.document.write(`<!doctype html><html><head><title>${esc(grn.grn_number)}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h1{font-size:18px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.n{text-align:right}.sig{display:flex;justify-content:space-between;margin-top:48px}</style></head><body><h1>Goods Receipt Note ${esc(grn.grn_number)}</h1><div>Date: ${esc(grn.grn_date)} &nbsp; Vendor: ${esc(getVendorName(grn.vendor_id))} &nbsp; Warehouse: ${esc(grn.warehouse_name)} &nbsp; Status: ${esc(grn.status)}</div><table><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Accepted</th><th>Rate (QAR)</th><th>Value (QAR)</th></tr></thead><tbody>${rows}</tbody></table><p><b>Total accepted value: QAR ${Number(grn.total_amount || 0).toLocaleString()}</b></p><div class="sig"><span>Received by: ________________</span><span>Approved by: ________________</span></div></body></html>`);
+    w.document.write(`<!doctype html><html><head><title>${esc(grn.grn_number)}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h1{font-size:18px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.n{text-align:right}.sig{display:flex;justify-content:space-between;margin-top:48px}</style></head><body><h1>Goods Receipt Note ${esc(grn.grn_number)}</h1><div>Date: ${esc(grn.grn_date)} &nbsp; PO: ${esc(po?.doc_number)} &nbsp; Vendor: ${esc(getVendorName(grn.vendor_id))} &nbsp; Warehouse: ${esc(grn.warehouse_name)} &nbsp; Status: ${esc(grn.status)}</div><table><thead><tr><th>Item</th><th>Property / Store</th><th>Ordered</th><th>Delivered</th><th>Accepted</th><th>Rate (QAR)</th><th>Value (QAR)</th></tr></thead><tbody>${rows}</tbody></table><p><b>Total accepted value: QAR ${Number(grn.total_amount || 0).toLocaleString()}</b></p><div class="sig"><span>Received by: ________________</span><span>Approved by: ________________</span></div></body></html>`);
     w.document.close();
     w.focus();
     w.print();
@@ -1752,7 +1610,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   async function handleSaveShipment() {
     setSaving(true);
     try {
-      const targetPo = pos.find(p => p.id === shipmentForm.purchaseOrderId);
       const metaPayload = {
         carrier_name: shipmentForm.carrierName,
         tracking_number: shipmentForm.trackingNumber,
@@ -1761,7 +1618,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         incoterm: shipmentForm.incoterm,
         estimated_arrival: shipmentForm.estimatedArrival,
         customs_declaration_no: shipmentForm.customsDeclarationNo,
-        in_transit_value: Number(shipmentForm.inTransitValue) || Number(targetPo?.total_amount) || 0,
+        in_transit_value: Number(editShipment?.in_transit_value) || 0,
+        lines: editShipment?.lines || [],
       };
 
       if (editShipment) {
@@ -1769,8 +1627,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           shipment_date: shipmentForm.shipmentDate || undefined,
           shipping_mode: shipmentForm.carrierName,
           tracking_number: shipmentForm.trackingNumber || null,
-          origin_country: shipmentForm.originCountry || "Qatar",
-          destination_city: shipmentForm.destinationPort || "Hamad Port / Doha Logistics Village",
+          origin_country: shipmentForm.originCountry || null,
+          destination_city: shipmentForm.destinationPort || null,
           expected_arrival_date: shipmentForm.estimatedArrival || null,
           status: shipmentForm.status || "APPROVED",
           remarks: JSON.stringify(metaPayload),
@@ -1779,23 +1637,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         if (error) throw error;
         toast.success(`Shipment updated successfully.`);
       } else {
-        const shNum = await nextProcurementDocumentNumber("SH");
-        const { error } = await db.from("proc_shipments").insert({
-          shipment_number: shNum,
-          purchase_order_id: shipmentForm.purchaseOrderId,
-          vendor_id: targetPo?.vendor_id || 1,
-          shipment_date: shipmentForm.shipmentDate || new Date().toISOString().slice(0, 10),
-          expected_arrival_date: shipmentForm.estimatedArrival || null,
-          shipping_mode: shipmentForm.carrierName || "DHL Global Forwarding",
-          tracking_number: shipmentForm.trackingNumber || null,
-          origin_country: shipmentForm.originCountry || "Qatar",
-          destination_city: shipmentForm.destinationPort || "Hamad Port / Doha Logistics Village",
-          status: "APPROVED",
-          remarks: JSON.stringify(metaPayload),
+        const res = await apiRequest<{ data: { shipment_number: string } }>("/api/procurement/shipments", {
+          method: "POST",
+          body: JSON.stringify({
+            purchase_order_id: shipmentForm.purchaseOrderId, shipment_date: shipmentForm.shipmentDate, ...metaPayload,
+            lines: shipmentQty.map(l => ({ po_line_id: l.poLineId, quantity: Number(l.quantity) || 0 })),
+          }),
         });
-
-        if (error) throw error;
-        toast.success(`Shipment ${shNum} created & dispatched.`);
+        toast.success(`Shipment ${res.data.shipment_number} created.`);
       }
       setShowShipmentModal(false);
       await loadAll();
@@ -1804,113 +1653,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       toast.error(e.message || "Failed to save shipment");
     } finally {
       setSaving(false);
-    }
-  }
-
-  function startPaymentFlow(inv: ProcApInvoice) {
-    setProcPayStep(1);
-    setPaymentTargetInvoice(inv);
-    const vendorName = getVendorName(Number(inv.vendor_id));
-    const partialKey = `partial_paid_${inv.id}`;
-    const alreadyPaid = Number(kvStore.getItem(partialKey) || "0");
-    const outstanding = Number(inv.total_amount || 0) - alreadyPaid;
-    const advKey = `vendor_advance_${inv.vendor_id}`;
-    const advBalance = Number(kvStore.getItem(advKey) || "0");
-
-    setPaymentForm({
-      paymentDate: new Date().toISOString().slice(0, 10),
-      paymentMethod: "Bank Wire / QNB Corporate Electronic",
-      disbursingBank: "Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)",
-      transactionReference: `TXN-${Date.now().toString().slice(-6)}`,
-      beneficiaryAccount: "QA91QNBA99887766554433",
-      cashCustodian: "Main Office Cashier Desk",
-      cashReceiptNo: `PCV-${Date.now().toString().slice(-5)}`,
-      receiverName: `${vendorName} - Authorized Representative`,
-      receiverContact: "+974 5512 3456",
-      chequeNumber: `CHQ-${Math.floor(100000 + Math.random() * 900000)}`,
-      chequeDueDate: new Date().toISOString().slice(0, 10),
-      creditCardAuth: `AUTH-${Math.floor(10000 + Math.random() * 90000)}`,
-      remarks: `Settlement for Invoice ${inv.invoice_number} (${inv.po_number || 'Direct'})`,
-      paymentAmount: outstanding,
-      applyAdvance: false,
-      advanceAmount: Math.min(advBalance, outstanding),
-    });
-  }
-
-  async function handleConfirmPayment() {
-    if (!paymentTargetInvoice) return;
-    setSaving(true);
-    try {
-      const inv = paymentTargetInvoice;
-      const totalDue = Number(inv.total_amount || 0);
-      const partialKey = `partial_paid_${inv.id}`;
-      const alreadyPaid = Number(kvStore.getItem(partialKey) || "0");
-      const advKey = `vendor_advance_${inv.vendor_id}`;
-      const advBalance = Number(kvStore.getItem(advKey) || "0");
-
-      const cashAmount = paymentForm.paymentAmount;
-      const advApplied = paymentForm.applyAdvance ? Math.min(paymentForm.advanceAmount, advBalance) : 0;
-      const effectivePaid = cashAmount + advApplied;
-      const newTotalPaid = alreadyPaid + effectivePaid;
-      const isFullySettled = newTotalPaid >= totalDue - 0.01;
-
-      kvStore.setItem(partialKey, String(newTotalPaid));
-      if (advApplied > 0) {
-        kvStore.setItem(advKey, String(advBalance - advApplied));
-      }
-
-      await ApInvoicesApi.update(inv.id, {
-        status: isFullySettled ? "PAID" : ("PARTIAL" as any),
-        amount_paid: newTotalPaid,
-        posting_status: isFullySettled ? "POSTED" : ("PARTIAL_POSTED" as any),
-        payment_method: paymentForm.paymentMethod,
-        payment_reference: paymentForm.transactionReference,
-      });
-
-      await loadAll();
-      if (isFullySettled) {
-        toast.success(`Payment of QAR ${Number(effectivePaid).toLocaleString()} disbursed via ${paymentForm.paymentMethod}. Invoice settled.`);
-      } else {
-        const remaining = totalDue - newTotalPaid;
-        toast.info(`Partial payment of QAR ${cashAmount.toLocaleString()} disbursed. Remaining balance: QAR ${remaining.toLocaleString()}.`);
-      }
-      setPaymentTargetInvoice(null);
-      
-      openPaymentReceipt(inv);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to process payment");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function openPaymentReceipt(inv: ProcApInvoice) {
-    const rcpt = ApInvoicesApi.getReceiptByInvoice(inv.invoice_number);
-    if (rcpt) {
-      setSelectedReceipt(rcpt);
-      setShowReceiptModal(true);
-    } else {
-      const fallbackRcpt: PaymentReceipt = {
-        id: `rcpt-${Date.now()}`,
-        receipt_number: `RCPT-${inv.invoice_number.replace('APINV-', '')}`,
-        voucher_number: `PV-${inv.invoice_number.replace('APINV-', '')}`,
-        invoice_number: inv.invoice_number,
-        po_number: inv.po_number,
-        grn_number: inv.grn_number,
-        vendor_id: inv.vendor_id,
-        vendor_name: getVendorName(Number(inv.vendor_id)),
-        amount_paid: inv.total_amount,
-        payment_date: inv.paid_at || new Date().toISOString().slice(0, 10),
-        payment_method: inv.payment_method || "Bank Wire / QNB Corporate Electronic",
-        reference_no: inv.payment_reference || `TXN-${Date.now().toString().slice(-6)}`,
-        bank_account: "Qatar National Bank (QNB) - Main Operating",
-        gl_debit_account: "22100001 - Trade Payables - Vendors",
-        gl_credit_account: "12000001 - Bank Operating Account (QNB)",
-        status: "Settled",
-        created_at: new Date().toISOString()
-      };
-      setSelectedReceipt(fallbackRcpt);
-      setShowReceiptModal(true);
     }
   }
 
@@ -1959,7 +1701,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               </Button>
             )}
             {activeTab === "shipments" && (
-              <Button size="sm" onClick={openNewShipment}>
+              <Button size="sm" onClick={() => openNewShipment()}>
                 <Plus className="mr-2 h-4 w-4" /> New Shipment
               </Button>
             )}
@@ -2131,15 +1873,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <TableHeader>
                     <TableRow className="bg-muted/50 text-xs">
                       <TableHead className="font-bold">PR # &amp; Date</TableHead>
-                      <TableHead className="font-bold">Property Scope &amp; Priority</TableHead>
-                      <TableHead className="font-bold">Linked Purchase Order</TableHead>
+                      <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
+                      <TableHead className="font-bold">Priority</TableHead>
+                      <TableHead className="font-bold">Purchase Orders</TableHead>
                       <TableHead className="font-bold text-right">Total Amount &amp; Status</TableHead>
                       <TableHead className="font-bold text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {prs.map(pr => {
-                      const linkedPo = pos.find(p => p.remarks?.includes(pr.doc_number) || (pr.remarks && pr.remarks.includes(p.doc_number)));
+                      const linkedPos = ordersOf(pr);
+                      const toOrder = requestBalance(pr).filter(l => l.left > 0);
 
                       return (
                         <TableRow key={pr.id} className="text-xs hover:bg-muted/30">
@@ -2149,26 +1893,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               <span className="text-muted-foreground text-[11px]">{showDate(pr.request_date)}</span>
                             </div>
                           </TableCell>
+                          <TableCell><ItemsCell items={prItems(pr)} /></TableCell>
+                          <TableCell><Badge variant="outline" className="w-fit text-[9px] h-4 py-0">{pr.priority || "NORMAL"}</Badge></TableCell>
                           <TableCell>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-semibold text-foreground text-xs flex items-center gap-1">
-                                <Building2 className="h-3 w-3 text-primary shrink-0" />
-                                <span className="truncate">{getPropertyName(pr.property_id)}</span>
-                              </span>
-                              <Badge variant="outline" className="w-fit text-[9px] h-4 py-0">{pr.priority || "NORMAL"}</Badge>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {linkedPo ? (
-                              <div className="flex flex-col gap-0.5">
-                                <Badge variant="outline" className="text-cyan-700 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 font-mono text-[10px] w-fit">
-                                  {linkedPo.doc_number}
-                                </Badge>
-                                <span className="text-[10px] text-muted-foreground">PO Issued • {linkedPo.status}</span>
+                            {linkedPos.length ? linkedPos.map(p => (
+                              <div key={p.id} className="flex items-center gap-1.5 mb-0.5">
+                                <Badge variant="outline" className="text-cyan-700 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 font-mono text-[10px] w-fit">{p.doc_number}</Badge>
+                                <span className="text-[10px] text-muted-foreground">{p.status}</span>
                               </div>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">—</span>
-                            )}
+                            )) : <span className="text-muted-foreground text-xs">—</span>}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex flex-col items-end gap-1">
@@ -2193,9 +1926,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                   <CheckCheck className="mr-1 h-3.5 w-3.5 text-emerald-500" /> Approve
                                 </Button>
                               )}
-                              {pr.status === "APPROVED" && !linkedPo && (
+                              {pr.status === "APPROVED" && toOrder.length > 0 && (
                                 <Button size="sm" className="h-7 text-xs gap-1 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold shadow-sm" onClick={() => {
-                                  const extractedLines = parsePrLines(pr);
+                                  // Only what is still to be ordered, capped at the balance on the request.
+                                  const extractedLines = toOrder.map(({ ordered: _o, left, ...l }) => ({ ...l, propertyId: l.storeName ? "" : (l.propertyId || pr.property_id || ""), quantity: left, maxQuantity: left }));
                                   setPoForm({
                                     vendorId: "",
                                     sourcePrId: pr.id,
@@ -2207,18 +1941,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                   });
                                   setShowNewPO(true);
                                 }}>
-                                  <ShoppingCart className="h-3 w-3" /> Issue PO
+                                  <ShoppingCart className="h-3 w-3" /> {linkedPos.length ? "Order Balance" : "Issue PO"}
                                 </Button>
                               )}
-                              {pr.status === "APPROVED" && linkedPo && (
-                                <Badge variant="secondary" className="text-[10px] text-cyan-700 bg-cyan-50 border border-cyan-200">
-                                  PO Issued
-                                </Badge>
-                              )}
-                              {pr.status === "COMPLETED" && (
-                                <Badge variant="secondary" className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200">
-                                  PO Fulfilled
-                                </Badge>
+                              {(pr.status === "CLOSED" || (pr.status === "APPROVED" && toOrder.length === 0)) && (
+                                <Badge variant="secondary" className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200">Fully Ordered</Badge>
                               )}
                             </div>
                           </TableCell>
@@ -2244,18 +1971,18 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <TableHeader>
                     <TableRow className="bg-muted/50 text-xs">
                       <TableHead className="font-bold">PO # &amp; Date</TableHead>
-                      <TableHead className="font-bold">Vendor &amp; Property Scope</TableHead>
+                      <TableHead className="font-bold">Vendor</TableHead>
+                      <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
                       <TableHead className="font-bold text-right">Total Amount &amp; Status</TableHead>
                       <TableHead className="font-bold">Logistics Chain (SH / GRN)</TableHead>
-                      <TableHead className="font-bold">AP Invoice</TableHead>
+                      <TableHead className="font-bold">Payment</TableHead>
                       <TableHead className="font-bold text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {pos.map(po => {
-                      const sh = shipments.find(s => s.purchase_order_id === po.id);
-                      const grn = grns.find(g => g.purchase_order_id === po.id);
-                      const inv = apInvoices.find(i => i.po_number === po.doc_number || i.grn_number === grn?.grn_number);
+                      const poShipments = shipments.filter(s => s.purchase_order_id === po.id);
+                      const poGrns = grns.filter(g => g.purchase_order_id === po.id);
                       return (
                         <TableRow key={po.id} className="text-xs hover:bg-muted/30">
                           <TableCell>
@@ -2264,14 +1991,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               <span className="text-muted-foreground text-[11px]">{showDate(po.po_date)}</span>
                             </div>
                           </TableCell>
+                          <TableCell className="font-semibold text-foreground text-xs">{getVendorName(po.vendor_id)}</TableCell>
                           <TableCell>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-semibold text-foreground text-xs">{getVendorName(po.vendor_id)}</span>
-                              <span className="text-muted-foreground text-[11px] flex items-center gap-1">
-                                <Building2 className="h-3 w-3 text-primary shrink-0" />
-                                <span className="truncate">{getPropertyName(po.property_id)}</span>
-                              </span>
-                            </div>
+                            <ItemsCell items={poItems(po)} quantityOf={i => i.extra ? `${i.extra.Accepted}/${i.quantity} ${i.uom}` : `${i.quantity} ${i.uom}`} />
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex flex-col items-end gap-1">
@@ -2285,23 +2007,18 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <div className="flex flex-col gap-1">
                               <div className="flex items-center gap-1.5 text-[11px]">
                                 <span className="text-muted-foreground text-[10px] w-7">SH:</span>
-                                {sh ? <Badge variant="outline" className="font-mono text-cyan-600 text-[9px] h-4 py-0">{sh.shipment_number}</Badge> : <span className="text-muted-foreground">—</span>}
+                                <span className="flex flex-wrap gap-1">{poShipments.length ? poShipments.map(x => <Badge key={x.id} variant="outline" className="font-mono text-cyan-600 text-[9px] h-4 py-0">{x.shipment_number}</Badge>) : "—"}</span>
                               </div>
                               <div className="flex items-center gap-1.5 text-[11px]">
                                 <span className="text-muted-foreground text-[10px] w-7">GRN:</span>
-                                {grn ? <Badge variant="outline" className="font-mono text-emerald-600 text-[9px] h-4 py-0">{grn.grn_number}</Badge> : <span className="text-muted-foreground">—</span>}
+                                <span className="flex flex-wrap gap-1">{poGrns.length ? poGrns.map(x => <Badge key={x.id} variant="outline" className="font-mono text-emerald-600 text-[9px] h-4 py-0">{x.grn_number}</Badge>) : "—"}</span>
                               </div>
                             </div>
                           </TableCell>
                           <TableCell>
-                            {inv ? (
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-mono text-[10px] text-primary font-semibold">{inv.invoice_number}</span>
-                                <Badge variant={inv.status === "PAID" ? "default" : "outline"} className={inv.status === "PAID" ? "bg-emerald-600 text-[9px] h-4 py-0 w-fit" : "text-amber-600 border-amber-500/40 text-[9px] h-4 py-0 w-fit"}>
-                                  {inv.status === "PAID" ? "Paid" : "Draft"}
-                                </Badge>
-                              </div>
-                            ) : "—"}
+                            {poGrns.length ? poGrns.map(g => (
+                              <div key={g.id} className="flex items-center gap-1 text-[10px] mb-0.5"><span className="font-mono">{g.grn_number}</span> {grnPayment(g).label}</div>
+                            )) : "—"}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1.5 items-center flex-wrap">
@@ -2335,29 +2052,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                   <CheckCheck className="h-3.5 w-3.5 text-emerald-500" /> Approve Order
                                 </Button>
                               )}
-                              {po.status === "APPROVED" && !grn && (
+                              {po.status === "APPROVED" && (
                                 <>
                                   <Button
                                     size="sm"
                                     className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
                                     onClick={() => openReceiveModal(po)}
                                   >
-                                    <PackageCheck className="h-3.5 w-3.5" /> Receive (GRN)
+                                    <PackageCheck className="h-3.5 w-3.5" /> {poGrns.length ? "Receive Balance" : "Receive (GRN)"}
                                   </Button>
-                                  {!sh && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-7 text-xs gap-1 text-cyan-600 border-cyan-500/40 hover:bg-cyan-50"
-                                      onClick={() => {
-                                        setShipmentForm(prev => ({
-                                          ...prev,
-                                          purchaseOrderId: po.id,
-                                          inTransitValue: String(po.total_amount),
-                                        }));
-                                        setShowShipmentModal(true);
-                                      }}
-                                    >
+                                  {canShip(po) && (
+                                    <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-cyan-600 border-cyan-500/40 hover:bg-cyan-50" onClick={() => openNewShipment(po)}>
                                       <Ship className="h-3 w-3" /> Add Shipment (Optional)
                                     </Button>
                                   )}
@@ -2387,22 +2092,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <TableHeader>
                     <TableRow className="bg-muted/50 text-xs">
                       <TableHead className="font-bold">GRN # &amp; PO Reference</TableHead>
-                      <TableHead className="font-bold">Items &amp; Destination Location</TableHead>
+                      <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
                       <TableHead className="font-bold">Vendor &amp; Receipt Date</TableHead>
                       <TableHead className="font-bold">Warehouse / Dock</TableHead>
                       <TableHead className="font-bold text-right">Accepted Total &amp; Status</TableHead>
-                      <TableHead className="font-bold">AP Invoice &amp; Settlement</TableHead>
+                      <TableHead className="font-bold">Payment</TableHead>
                       <TableHead className="font-bold text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {grns.map(g => {
                       const po = pos.find(p => p.id === g.purchase_order_id);
-                      const linkedInv = apInvoices.find(i => i.grn_number === g.grn_number);
-                      const isPaid = linkedInv?.status === "PAID";
-                      const lines = grnLinesFor(g);
-                      const fallbackPoLines = po ? poLines.filter(pl => pl.purchase_order_id === po.id) : [];
-
                       return (
                         <TableRow key={g.id} className="text-xs hover:bg-muted/30">
                           <TableCell>
@@ -2413,66 +2113,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               </span>
                             </div>
                           </TableCell>
-                          <TableCell className="max-w-[260px]">
-                            {lines.length > 0 ? (
-                              <div className="flex flex-col gap-1">
-                                {lines.slice(0, 2).map((gl, i) => {
-                                  const linkedPoLine = poLines.find(pl => pl.id === gl.purchase_order_line_id);
-                                  const propId = linkedPoLine?.property_id || po?.property_id;
-                                  const unitId = linkedPoLine?.unit_id || po?.unit_id;
-                                  return (
-                                    <div key={i} className="flex flex-col bg-muted/40 p-1.5 rounded border text-[11px] leading-tight">
-                                      <div className="flex items-center justify-between gap-1">
-                                        <span className="font-semibold text-foreground truncate">{gl.item_name || gl.description}</span>
-                                        <span className="font-mono text-[10px] text-emerald-600 font-bold shrink-0">
-                                          {gl.accepted_quantity}/{gl.ordered_quantity} {gl.uom || "Nos"}
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
-                                        <Building2 className="h-2.5 w-2.5 text-primary shrink-0" />
-                                        <span className="truncate">{getPropertyName(propId)}</span>
-                                        {unitId ? (
-                                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 bg-background font-mono">
-                                            Unit {getUnitRef(unitId)}
-                                          </Badge>
-                                        ) : (
-                                          <span className="text-[9px] opacity-70">· Common Area</span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                                {lines.length > 2 && (
-                                  <span className="text-[10px] text-muted-foreground font-semibold">+{lines.length - 2} more items</span>
-                                )}
-                              </div>
-                            ) : fallbackPoLines.length > 0 ? (
-                              <div className="flex flex-col gap-1">
-                                {fallbackPoLines.slice(0, 2).map((pl, i) => (
-                                  <div key={i} className="flex flex-col bg-muted/40 p-1.5 rounded border text-[11px] leading-tight">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="font-semibold text-foreground truncate">{pl.item_name || pl.description}</span>
-                                      <span className="font-mono text-[10px] text-muted-foreground shrink-0">{pl.quantity} {pl.uom || "Nos"}</span>
-                                    </div>
-                                    <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
-                                      <Building2 className="h-2.5 w-2.5 text-primary shrink-0" />
-                                      <span className="truncate">{getPropertyName(pl.property_id || po?.property_id)}</span>
-                                      {pl.unit_id ? (
-                                        <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 bg-background font-mono">
-                                          Unit {getUnitRef(pl.unit_id)}
-                                        </Badge>
-                                      ) : (
-                                        <span className="text-[9px] opacity-70">· Common Area</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="text-[11px] text-muted-foreground">
-                                <span>{getPropertyName(po?.property_id)}</span>
-                              </div>
-                            )}
+                          <TableCell>
+                            <ItemsCell items={grnItems(g)} quantityOf={i => i.extra ? `${i.quantity}/${i.extra.Ordered} ${i.uom}` : `${i.quantity} ${i.uom}`} />
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
@@ -2482,8 +2124,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-col gap-0.5">
-                              <span className="font-medium text-foreground text-xs">{g.warehouse_name || "Main Warehouse"}</span>
-                              <span className="text-muted-foreground text-[11px]">{g.receiving_location || "Central Dock"}</span>
+                              <span className="font-medium text-foreground text-xs">{g.warehouse_name || "—"}</span>
+                              <span className="text-muted-foreground text-[11px]">{g.receiving_location || ""}</span>
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
@@ -2494,22 +2136,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               <Badge variant="default" className="text-[10px] h-4 py-0">{g.status}</Badge>
                             </div>
                           </TableCell>
-                          <TableCell>
-                            {linkedInv ? (
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-mono font-semibold text-primary text-[11px]">{linkedInv.invoice_number}</span>
-                                {isPaid ? (
-                                  <Badge variant="default" className="w-fit text-[9px] h-4 py-0 bg-emerald-600">Paid &amp; Settled</Badge>
-                                ) : (
-                                  <Badge variant="outline" className="w-fit text-[9px] h-4 py-0 text-amber-600 border-amber-500/40 bg-amber-500/10">
-                                    {linkedInv.status === "DRAFT" ? "Draft (Pending)" : linkedInv.status}
-                                  </Badge>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">—</span>
-                            )}
-                          </TableCell>
+                          <TableCell><PaymentBadge grn={g} /></TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
                               <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-primary border-primary/40 hover:bg-primary/10" onClick={() => setViewGrn(g)}>
@@ -2531,27 +2158,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               >
                                 <Wrench className="h-3 w-3" /> Issue to Job Card
                               </Button>
-                              {!linkedInv && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1"
-                                  onClick={async () => {
-                                    const invNum = `APINV-${g.grn_number ? g.grn_number.replace('GRN-', '') : String(Date.now()).slice(-6)}`;
-                                    await ApInvoicesApi.create({
-                                      invoice_number: invNum,
-                                      vendor_id: g.vendor_id || po?.vendor_id || "1",
-                                      po_number: po?.doc_number,
-                                      grn_number: g.grn_number,
-                                      invoice_date: g.grn_date || new Date().toISOString().slice(0, 10),
-                                      amount: Number(g.total_amount || 0),
-                                      tax_amount: 0,
-                                      total_amount: Number(g.total_amount || 0),
-                                      status: "DRAFT"
-                                    });
-                                    await loadAll();
-                                    toast.success(`AP Invoice ${invNum} generated.`);
-                                  }}>
-                                  <Plus className="h-3 w-3" /> Create AP
-                                </Button>
-                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -2740,7 +2346,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 ["Pending PR Approvals", prs.filter(p => p.status === "SUBMITTED").length, "text-amber-500"],
                 ["Pending PO Approvals", pos.filter(p => p.status === "SUBMITTED").length, "text-cyan-500"],
                 ["In-Transit Shipments", shipments.filter(s => s.status === "APPROVED" || s.status === "DRAFT").length, "text-violet-500"],
-                ["Pending Invoices", apInvoices.filter(i => i.status !== "PAID").length, "text-emerald-500"],
+                ["GRNs to Pay", grns.filter(g => grnPayment(g).label !== "Paid").length, "text-emerald-500"],
               ].map(([label, count, color]: any) => (
                 <Card key={label} className="bg-card/50 shadow-sm">
                   <CardContent className="p-4">
@@ -2767,7 +2373,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <TableRow className="bg-muted/50 text-xs">
                         <TableHead className="font-bold">Requisition #</TableHead>
                         <TableHead className="font-bold">Request Date</TableHead>
-                        <TableHead className="font-bold">Property Scope</TableHead>
+                        <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
                         <TableHead className="font-bold">Priority</TableHead>
                         <TableHead className="font-bold text-right">Amount (QAR)</TableHead>
                         <TableHead className="font-bold text-right">Actions</TableHead>
@@ -2781,7 +2387,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         <TableRow key={pr.id} className="text-xs hover:bg-muted/30">
                           <TableCell className="font-mono font-bold text-primary">{pr.doc_number}</TableCell>
                           <TableCell>{showDate(pr.request_date)}</TableCell>
-                          <TableCell>{getPropertyName(pr.property_id)}</TableCell>
+                          <TableCell><ItemsCell items={prItems(pr)} /></TableCell>
                           <TableCell><Badge variant="outline">{pr.priority || "NORMAL"}</Badge></TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(pr.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
@@ -2813,7 +2419,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <TableRow className="bg-muted/50 text-xs">
                         <TableHead className="font-bold">PO Number</TableHead>
                         <TableHead className="font-bold">Vendor Name</TableHead>
-                        <TableHead className="font-bold">Property Scope</TableHead>
+                        <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
                         <TableHead className="font-bold">Payment Terms</TableHead>
                         <TableHead className="font-bold text-right">Total Order (QAR)</TableHead>
                         <TableHead className="font-bold text-right">Actions</TableHead>
@@ -2827,7 +2433,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         <TableRow key={po.id} className="text-xs hover:bg-muted/30">
                           <TableCell className="font-mono font-bold text-primary">{po.doc_number}</TableCell>
                           <TableCell className="font-semibold">{getVendorName(po.vendor_id)}</TableCell>
-                          <TableCell>{getPropertyName(po.property_id)}</TableCell>
+                          <TableCell><ItemsCell items={poItems(po)} /></TableCell>
                           <TableCell>{po.payment_terms || "Net 30 Days"}</TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(po.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
@@ -2853,7 +2459,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <TableHeader>
                   <TableRow className="bg-muted/50 text-xs">
                     <TableHead className="font-bold">Shipment # &amp; PO Ref</TableHead>
-                    <TableHead className="font-bold">Items &amp; Destination Location</TableHead>
+                    <TableHead className="font-bold">Items &amp; Property / Store</TableHead>
                     <TableHead className="font-bold">Carrier &amp; Tracking</TableHead>
                     <TableHead className="font-bold">Origin → ETA &amp; Incoterm</TableHead>
                     <TableHead className="font-bold text-right">In-Transit Value &amp; Status</TableHead>
@@ -2864,8 +2470,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <TableBody>
                   {shipments.map(s => {
                     const po = pos.find(p => p.id === s.purchase_order_id);
-                    const grn = grns.find(g => g.purchase_order_id === s.purchase_order_id);
-                    const lines = po ? poLines.filter(l => l.purchase_order_id === po.id) : [];
+                    const shGrns = grns.filter(g => g.shipment_id === s.id);
+                    const total = s.lines.reduce((t: number, l: any) => t + Number(l.quantity || 0), 0);
+                    const landed = s.lines.reduce((t: number, l: any) => t + deliveredOn(s.id, l.po_line_id), 0);
 
                     return (
                       <TableRow key={s.id} className="text-xs hover:bg-muted/30">
@@ -2877,49 +2484,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             </span>
                           </div>
                         </TableCell>
-                        <TableCell className="max-w-[260px]">
-                          {lines.length > 0 ? (
-                            <div className="flex flex-col gap-1">
-                              {lines.slice(0, 2).map((l, i) => (
-                                <div key={i} className="flex flex-col bg-muted/40 p-1.5 rounded border text-[11px] leading-tight">
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="font-semibold text-foreground truncate">{l.item_name || l.description}</span>
-                                    <span className="font-mono text-[10px] text-cyan-600 font-bold shrink-0">{l.quantity} {l.uom || "Nos"}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
-                                    <Building2 className="h-2.5 w-2.5 text-primary shrink-0" />
-                                    <span className="truncate">{getPropertyName(l.property_id || po?.property_id)}</span>
-                                    {l.unit_id ? (
-                                      <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 bg-background font-mono">
-                                        Unit {getUnitRef(l.unit_id)}
-                                      </Badge>
-                                    ) : (
-                                      <span className="text-[9px] opacity-70">· Common Area</span>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
-                              {lines.length > 2 && (
-                                <span className="text-[10px] text-muted-foreground font-semibold">+{lines.length - 2} more items</span>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="flex flex-col">
-                              <span className="font-semibold text-xs">{getPropertyName(po?.property_id)}</span>
-                              <span className="text-[10px] text-muted-foreground">Main Receiving Facility</span>
-                            </div>
-                          )}
-                        </TableCell>
+                        <TableCell><ItemsCell items={shipmentItems(s)} quantityOf={i => i.extra ? `${i.quantity} of ${i.extra.Ordered} ${i.uom}` : `${i.quantity} ${i.uom}`} /></TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
-                            <span className="font-semibold text-foreground text-xs">{s.carrier_name}</span>
-                            <span className="font-mono text-muted-foreground text-[11px]">{s.tracking_number || "AWB Pending"}</span>
+                            <span className="font-semibold text-foreground text-xs">{s.carrier_name || "—"}</span>
+                            <span className="font-mono text-muted-foreground text-[11px]">{s.tracking_number || "No tracking #"}</span>
                           </div>
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-xs text-foreground font-medium">{s.origin_country || "Qatar"} → {s.estimated_arrival}</span>
-                            <Badge variant="outline" className="w-fit text-[9px] h-4 py-0">{s.incoterm || "DAP"}</Badge>
+                            <span className="text-xs text-foreground font-medium">{s.origin_country || "—"} → {s.estimated_arrival || "No ETA"}</span>
+                            {s.incoterm && <Badge variant="outline" className="w-fit text-[9px] h-4 py-0">{s.incoterm}</Badge>}
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
@@ -2931,22 +2506,20 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           </div>
                         </TableCell>
                         <TableCell>
-                          {grn ? (
-                            <div className="flex flex-col gap-0.5">
-                              <Badge variant="outline" className="text-emerald-600 font-mono text-[10px] w-fit">{grn.grn_number}</Badge>
-                              <span className="text-[10px] text-emerald-700 font-medium">Received</span>
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground text-xs">In Transit</span>
-                          )}
+                          <div className="flex flex-col gap-0.5">
+                            {shGrns.map(g => <Badge key={g.id} variant="outline" className="text-emerald-600 font-mono text-[10px] w-fit">{g.grn_number}</Badge>)}
+                            <span className="text-[10px] text-muted-foreground">
+                              {s.status === "CLOSED" ? "Received" : landed > 0 ? `Partly received (${landed} of ${total})` : "In transit"}
+                            </span>
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1.5 items-center flex-wrap">
                             <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-primary border-primary/40 hover:bg-primary/10" onClick={() => setViewShipment(s)}>
                               <Eye className="h-3 w-3" /> View
                             </Button>
-                            {po && !grn && (
-                              <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => openReceiveModal(po)}>
+                            {po?.status === "APPROVED" && s.status === "APPROVED" && s.lines.length > 0 && (
+                              <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => openReceiveModal(po, s.id)}>
                                 <Truck className="h-3 w-3" /> Receive GRN
                               </Button>
                             )}
@@ -2958,93 +2531,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   {shipments.length === 0 && (
                     <TableRow><TableCell colSpan={7} className="text-center py-6 text-muted-foreground">No active shipments recorded.</TableCell></TableRow>
                   )}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-        )}
-
-        {/* ── TAB 9: PAYABLE INVOICES ────────────────────────────────────────── */}
-        {activeTab === "invoices" && (
-          <div className="space-y-4">
-            <div className="border rounded-lg overflow-hidden bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/50 text-xs">
-                    <TableHead className="font-bold">Invoice Number</TableHead>
-                    <TableHead className="font-bold">PO Reference</TableHead>
-                    <TableHead className="font-bold">GRN Reference</TableHead>
-                    <TableHead className="font-bold">Vendor Name</TableHead>
-                    <TableHead className="font-bold">Payment Terms &amp; Settlement Mode</TableHead>
-                    <TableHead className="font-bold">Invoice Date</TableHead>
-                    <TableHead className="font-bold text-right">Amount (QAR)</TableHead>
-                    <TableHead className="font-bold">Payment Status</TableHead>
-                    <TableHead className="font-bold text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {apInvoices.map(inv => {
-                    const isPaid = inv.status === "PAID";
-                    const totalDue = Number(inv.total_amount || 0);
-                    const alreadyPaid = Number(kvStore.getItem(`partial_paid_${inv.id}`) || "0");
-                    const outstanding = totalDue - alreadyPaid;
-                    const isPartial = (inv.status as string) === "PARTIAL";
-                    const matchedVendor = vendors.find(v => String(v.id) === String(inv.vendor_id));
-                    const termsDisplay = inv.payment_terms || matchedVendor?.payment_terms || "Net 30 Days";
-                    const modeDisplay = inv.settlement_mode || inv.payment_method || matchedVendor?.settlement_mode || "Bank Wire / Electronic Transfer (QNB)";
-
-                    return (
-                      <TableRow key={inv.id} className="text-xs hover:bg-muted/30">
-                        <TableCell className="font-mono font-bold text-primary">{inv.invoice_number}</TableCell>
-                        <TableCell className="font-mono text-cyan-600">{inv.po_number || "—"}</TableCell>
-                        <TableCell className="font-mono text-emerald-600">{inv.grn_number || "—"}</TableCell>
-                        <TableCell className="font-semibold">{getVendorName(Number(inv.vendor_id))}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-0.5">
-                            <span className="font-medium text-foreground">{termsDisplay}</span>
-                            <span className="text-[10px] text-muted-foreground">{modeDisplay}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell>{showDate(inv.invoice_date)}</TableCell>
-                        <TableCell className="text-right">
-                          <div className="font-mono font-bold">{totalDue.toLocaleString()}</div>
-                          {isPartial && alreadyPaid > 0 && (
-                            <div className="text-[10px] text-amber-600 font-mono">
-                              Paid: {alreadyPaid.toLocaleString()} | Due: {outstanding.toLocaleString()}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={isPaid ? "default" : isPartial ? "secondary" : "outline"}
-                            className={isPaid ? "bg-emerald-600" : isPartial ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/30 dark:text-amber-400" : ""}
-                          >
-                            {isPaid ? "Paid & Settled" : isPartial ? "Partial Payment" : "Draft / Unpaid"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1.5 items-center flex-wrap">
-                            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-primary border-primary/40 hover:bg-primary/10"
-                              onClick={() => {
-                                setViewInvoice(inv);
-                              }}>
-                              <Eye className="h-3 w-3" /> View Details
-                            </Button>
-                            {(isPaid || (isPartial && alreadyPaid > 0)) && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs px-2.5 gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                                onClick={() => openPaymentReceipt(inv)}
-                              >
-                                <FileText className="h-3 w-3" /> {isPartial ? "Receipts" : "Receipt"}
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
                 </TableBody>
               </Table>
             </div>
@@ -3542,392 +3028,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         )}
       </main>
 
-      {/* ── Modal: Dedicated Payment Disbursement (2-Step Stepper) ── */}
-      <Dialog open={!!paymentTargetInvoice} onOpenChange={(open) => { if (!open) setPaymentTargetInvoice(null); }}>
-        <DialogContent
-          className="max-w-xl max-h-[85vh] flex flex-col p-0 overflow-hidden rounded-xl"
-          onPointerDownOutside={(e) => e.preventDefault()}
-          onEscapeKeyDown={(e) => e.preventDefault()}
-        >
-          {/* Header */}
-          <DialogHeader className="p-4 pb-2.5 border-b shrink-0 bg-muted/10">
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <CreditCard className="h-5 w-5 text-emerald-600" />
-              Disburse Payment &amp; Select Payment Mode
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Complete the 2-step settlement workflow to disburse funds and verify GL/SL double-entry posting.
-            </DialogDescription>
-          </DialogHeader>
-
-          {/* Stepper Header Bar */}
-          <div className="grid grid-cols-2 gap-2 border-b px-4 py-2 bg-muted/30 shrink-0">
-            {[
-              { step: 1, label: "1. Settlement & Payment Mode", icon: CreditCard },
-              { step: 2, label: "2. GL & Accounts Verification", icon: ShieldCheck },
-            ].map(({ step, label, icon: Icon }) => (
-              <button
-                key={step}
-                type="button"
-                onClick={() => setProcPayStep(step)}
-                className={`flex items-center justify-center gap-2 p-2 rounded-lg text-xs font-semibold transition-all ${
-                  procPayStep === step
-                    ? "bg-primary/10 text-primary border border-primary/30"
-                    : procPayStep > step
-                    ? "text-emerald-600 hover:bg-muted/50"
-                    : "text-muted-foreground hover:bg-muted/30"
-                }`}
-              >
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                  procPayStep === step ? "bg-primary text-primary-foreground" : procPayStep > step ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground border"
-                }`}>
-                  {procPayStep > step ? "✓" : step}
-                </span>
-                <span className="truncate">{label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-5 py-4 max-h-[calc(85vh-135px)]">
-          {paymentTargetInvoice && (
-            <div className="space-y-4 py-1 text-xs">
-              {/* ── STEP 1: SETTLEMENT & PAYMENT MODE ── */}
-              {procPayStep === 1 && (
-                <div className="space-y-3.5">
-                  <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 space-y-1.5">
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-muted-foreground">Invoice Reference:</span>
-                      <span className="font-mono text-primary">{paymentTargetInvoice.invoice_number}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-muted-foreground">Vendor Name:</span>
-                      <span>{getVendorName(Number(paymentTargetInvoice.vendor_id))}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-muted-foreground">PO & GRN Chain:</span>
-                      <span className="font-mono">{paymentTargetInvoice.po_number || "—"} → {paymentTargetInvoice.grn_number || "—"}</span>
-                    </div>
-                    <div className="flex justify-between text-sm font-bold border-t border-emerald-500/20 pt-1.5">
-                      <span>Total Invoice Amount:</span>
-                      <span className="text-emerald-600 font-mono">QAR {Number(paymentTargetInvoice.total_amount || 0).toLocaleString()}</span>
-                    </div>
-                  </div>
-
-                  {/* ── Partial Payment & Advance Balancing Strip ── */}
-                  {(() => {
-                    const totalDue = Number(paymentTargetInvoice.total_amount || 0);
-                    const partialKey = `partial_paid_${paymentTargetInvoice.id}`;
-                    const alreadyPaid = Number(kvStore.getItem(partialKey) || "0");
-                    const outstanding = totalDue - alreadyPaid;
-                    const advKey = `vendor_advance_${paymentTargetInvoice.vendor_id}`;
-                    const advBalance = Number(kvStore.getItem(advKey) || "0");
-                    const payingNow = paymentForm.paymentAmount;
-                    const advApplied = paymentForm.applyAdvance ? Math.min(paymentForm.advanceAmount, advBalance) : 0;
-                    const remaining = outstanding - payingNow - advApplied;
-
-                    return (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                          <div className="p-2 rounded-md bg-muted/50 border">
-                            <p className="text-[10px] text-muted-foreground">Invoice Total</p>
-                            <p className="font-bold font-mono text-sm">QAR {totalDue.toLocaleString()}</p>
-                          </div>
-                          <div className="p-2 rounded-md bg-blue-500/10 border border-blue-500/20">
-                            <p className="text-[10px] text-blue-600">Previously Paid</p>
-                            <p className="font-bold font-mono text-sm text-blue-600">QAR {alreadyPaid.toLocaleString()}</p>
-                          </div>
-                          <div className={`p-2 rounded-md border ${remaining <= 0.01 ? "bg-emerald-500/10 border-emerald-500/20" : "bg-amber-500/10 border-amber-500/20"}`}>
-                            <p className={`text-[10px] ${remaining <= 0.01 ? "text-emerald-600" : "text-amber-600"}`}>
-                              {remaining <= 0.01 ? "Fully Settled" : "Remaining After"}
-                            </p>
-                            <p className={`font-bold font-mono text-sm ${remaining <= 0.01 ? "text-emerald-600" : "text-amber-600"}`}>
-                              QAR {Math.max(0, remaining).toLocaleString()}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="p-3 rounded-lg bg-muted/30 border space-y-2">
-                          <div className="flex items-center justify-between">
-                            <label className="text-xs font-bold">Payment Amount (QAR) *</label>
-                            <button
-                              type="button"
-                              className="text-[10px] text-primary underline"
-                              onClick={() => setPaymentForm({ ...paymentForm, paymentAmount: outstanding })}
-                            >
-                              Pay Full Outstanding
-                            </button>
-                          </div>
-                          <Input
-                            type="number"
-                            min="0"
-                            max={outstanding}
-                            value={paymentForm.paymentAmount}
-                            onChange={e => setPaymentForm({ ...paymentForm, paymentAmount: Math.min(Number(e.target.value), outstanding) })}
-                            className="font-mono font-bold text-base h-10"
-                          />
-                          <div className="flex justify-between text-[10px] text-muted-foreground">
-                            <span>Outstanding: QAR {outstanding.toLocaleString()}</span>
-                            <span className={payingNow >= outstanding ? "text-emerald-600 font-semibold" : "text-amber-600 font-semibold"}>
-                              {payingNow >= outstanding ? "Full settlement" : `Partial — QAR ${Math.max(0, outstanding - payingNow - advApplied).toLocaleString()} will remain`}
-                            </span>
-                          </div>
-                        </div>
-
-                        {advBalance > 0 && (
-                          <div className="p-3 rounded-lg bg-violet-500/10 border border-violet-500/20 space-y-2">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                id="procApplyAdv"
-                                checked={paymentForm.applyAdvance}
-                                onChange={e => setPaymentForm({ ...paymentForm, applyAdvance: e.target.checked })}
-                                className="h-4 w-4 rounded"
-                              />
-                              <label htmlFor="procApplyAdv" className="text-xs font-semibold cursor-pointer">
-                                Apply Vendor Advance Balance — Available: <span className="font-mono text-violet-700 dark:text-violet-400">QAR {advBalance.toLocaleString()}</span>
-                              </label>
-                            </div>
-                            {paymentForm.applyAdvance && (
-                              <div className="space-y-1.5">
-                                <label className="text-[10px] font-semibold block">Advance Amount to Apply (QAR)</label>
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  max={Math.min(advBalance, outstanding)}
-                                  value={paymentForm.advanceAmount}
-                                  onChange={e => setPaymentForm({ ...paymentForm, advanceAmount: Math.min(Number(e.target.value), advBalance, outstanding) })}
-                                  className="font-mono h-8 text-xs"
-                                />
-                                <p className="text-[10px] text-muted-foreground font-mono">
-                                  Offset: Dr. 22100001 Trade Payables / Cr. 12300001 Advance to Vendors — QAR {advApplied.toLocaleString()}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Payment Date *">
-                      <Input type="date" value={paymentForm.paymentDate} onChange={e => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })} className="h-8 text-xs" />
-                    </Field>
-                    <Field label="Payment Mode *">
-                      <Select value={paymentForm.paymentMethod} onValueChange={v => setPaymentForm({ ...paymentForm, paymentMethod: v })}>
-                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Bank Wire / QNB Corporate Electronic">Bank Wire / Electronic Transfer (QNB)</SelectItem>
-                          <SelectItem value="Commercial Bank of Qatar (CBQ) Wire">CBQ Electronic Wire</SelectItem>
-                          <SelectItem value="Cash in Hand / Office Vault Cash">Cash in Hand / Office Vault Cash</SelectItem>
-                          <SelectItem value="Petty Cash / Direct Cash">Petty Cash / Direct Cash Voucher</SelectItem>
-                          <SelectItem value="Corporate Cheque / Manager's Cheque">Corporate Cheque / Manager's Cheque</SelectItem>
-                          <SelectItem value="Purchasing Credit Card">Purchasing Credit Card</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-
-                  {/* ── Dynamic Fields: Cash in Hand / Petty Cash ── */}
-                  {(paymentForm.paymentMethod.includes("Cash") || paymentForm.paymentMethod.includes("Petty")) && (
-                    <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 space-y-3">
-                      <div className="flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-400">
-                        <DollarSign className="h-4 w-4" /> Cash Disbursement & Handover Details
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Disbursing Cash Vault / Till">
-                          <Input disabled value="12100001 - Cash in Hand (Office Cashier Vault)" className="bg-background h-8 text-xs" />
-                        </Field>
-                        <Field label="Petty Cash Voucher / Receipt # *">
-                          <Input value={paymentForm.cashReceiptNo} onChange={e => setPaymentForm({ ...paymentForm, cashReceiptNo: e.target.value })} placeholder="PCV-00821" className="h-8 text-xs font-mono" />
-                        </Field>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Receiver / Vendor Rep Name *">
-                          <Input value={paymentForm.receiverName} onChange={e => setPaymentForm({ ...paymentForm, receiverName: e.target.value })} placeholder="Full name of representative" className="h-8 text-xs" />
-                        </Field>
-                        <Field label="Receiver Contact / QID">
-                          <Input value={paymentForm.receiverContact} onChange={e => setPaymentForm({ ...paymentForm, receiverContact: e.target.value })} placeholder="+974 / QID #" className="h-8 text-xs" />
-                        </Field>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ── Dynamic Fields: Corporate Cheque ── */}
-                  {paymentForm.paymentMethod.includes("Cheque") && (
-                    <div className="p-3.5 rounded-lg bg-blue-500/10 border border-blue-500/20 space-y-3">
-                      <div className="flex items-center gap-1.5 font-bold text-blue-700 dark:text-blue-400">
-                        <FileText className="h-4 w-4" /> Corporate Cheque Details
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Issuing Bank">
-                          <Input disabled value="Qatar National Bank (QNB) - Corporate Cheque" className="bg-background h-8 text-xs" />
-                        </Field>
-                        <Field label="Cheque Number *">
-                          <Input value={paymentForm.chequeNumber} onChange={e => setPaymentForm({ ...paymentForm, chequeNumber: e.target.value })} placeholder="CHQ-004812" className="h-8 text-xs font-mono" />
-                        </Field>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Cheque Due / Value Date">
-                          <Input type="date" value={paymentForm.chequeDueDate} onChange={e => setPaymentForm({ ...paymentForm, chequeDueDate: e.target.value })} className="h-8 text-xs" />
-                        </Field>
-                        <Field label="Payee / In Favor Of">
-                          <Input value={getVendorName(Number(paymentTargetInvoice.vendor_id))} disabled className="bg-background h-8 text-xs" />
-                        </Field>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ── Dynamic Fields: Bank Wire ── */}
-                  {paymentForm.paymentMethod.includes("Wire") && (
-                    <div className="space-y-3 p-3.5 rounded-lg bg-blue-500/10 border border-blue-500/20">
-                      <Field label="Disbursing Bank Account">
-                        <Select value={paymentForm.disbursingBank} onValueChange={v => setPaymentForm({ ...paymentForm, disbursingBank: v })}>
-                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Qatar National Bank (QNB) - Main Operating (IBAN: QA42QNBA00000000123456)">
-                              QNB - Main Operating (QA42QNBA00000000123456)
-                            </SelectItem>
-                            <SelectItem value="Commercial Bank of Qatar (CBQ) - Operational (IBAN: QA99CBQA00000000654321)">
-                              CBQ - Operational (QA99CBQA00000000654321)
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </Field>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Wire Transfer Reference #">
-                          <Input value={paymentForm.transactionReference} onChange={e => setPaymentForm({ ...paymentForm, transactionReference: e.target.value })} placeholder="e.g. TXN-998821" className="h-8 text-xs font-mono" />
-                        </Field>
-                        <Field label="Beneficiary Account / IBAN">
-                          <Input value={paymentForm.beneficiaryAccount} onChange={e => setPaymentForm({ ...paymentForm, beneficiaryAccount: e.target.value })} className="h-8 text-xs font-mono" />
-                        </Field>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* ── STEP 2: GL & ACCOUNTS VERIFICATION ── */}
-              {procPayStep === 2 && (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-xl bg-muted/40 border space-y-3">
-                    <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600" /> Chart of Accounts (COA) / GL / SL Double-Entry Mapping
-                    </p>
-
-                    {/* Debit Line */}
-                    <div className="p-3 rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 space-y-1">
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="font-bold text-blue-700 dark:text-blue-400 font-mono">DEBIT (Dr.) — Liability Settlement</span>
-                        <span className="font-bold font-mono text-blue-700 dark:text-blue-400">
-                          QAR {(paymentForm.paymentAmount + (paymentForm.applyAdvance ? paymentForm.advanceAmount : 0)).toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="text-[11px] grid grid-cols-2 gap-2 text-muted-foreground pt-1 border-t border-blue-200/50">
-                        <div><strong>GL Code:</strong> 22100001</div>
-                        <div><strong>GL Name:</strong> Trade Payables (Vendors)</div>
-                        <div><strong>Account Group:</strong> Current Liabilities</div>
-                        <div><strong>Sub-Ledger:</strong> {getVendorName(Number(paymentTargetInvoice.vendor_id))}</div>
-                      </div>
-                    </div>
-
-                    {/* Credit Line 1: Cash/Bank */}
-                    {paymentForm.paymentAmount > 0 && (
-                      <div className="p-3 rounded-lg border bg-emerald-50/50 dark:bg-emerald-950/20 space-y-1">
-                        <div className="flex justify-between items-center text-[11px]">
-                          <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">CREDIT (Cr.) — Disbursing Source</span>
-                          <span className="font-bold font-mono text-emerald-700 dark:text-emerald-400">
-                            QAR {paymentForm.paymentAmount.toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="text-[11px] grid grid-cols-2 gap-2 text-muted-foreground pt-1 border-t border-emerald-200/50">
-                          <div><strong>GL Code:</strong> {paymentForm.paymentMethod.includes("Cash") ? "12100001" : "12000001"}</div>
-                          <div><strong>GL Name:</strong> {paymentForm.paymentMethod.includes("Cash") ? "Cash in Hand (Office Vault)" : "Bank Operating Account (QNB/CBQ)"}</div>
-                          <div><strong>Account Group:</strong> Current Assets / Cash &amp; Bank</div>
-                          <div><strong>Voucher Type:</strong> PV (Payment Voucher)</div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Credit Line 2: Advance Offset (if applied) */}
-                    {paymentForm.applyAdvance && paymentForm.advanceAmount > 0 && (
-                      <div className="p-3 rounded-lg border bg-violet-50/50 dark:bg-violet-950/20 space-y-1">
-                        <div className="flex justify-between items-center text-[11px]">
-                          <span className="font-bold text-violet-700 dark:text-violet-400 font-mono">CREDIT (Cr.) — Advance Offset</span>
-                          <span className="font-bold font-mono text-violet-700 dark:text-violet-400">
-                            QAR {paymentForm.advanceAmount.toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="text-[11px] grid grid-cols-2 gap-2 text-muted-foreground pt-1 border-t border-violet-200/50">
-                          <div><strong>GL Code:</strong> 12300001</div>
-                          <div><strong>GL Name:</strong> Advance to Vendors</div>
-                          <div><strong>Account Group:</strong> Current Assets (Advance Payments)</div>
-                          <div><strong>Offset Status:</strong> Cleared from Advance Ledger</div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Summary recap table */}
-                  <div className="p-3 rounded-lg border bg-background text-[11px] space-y-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Invoice Reference:</span>
-                      <span className="font-mono font-bold text-primary">{paymentTargetInvoice.invoice_number}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Payment Mode:</span>
-                      <span className="font-semibold">{paymentForm.paymentMethod}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Transaction / Voucher Ref:</span>
-                      <span className="font-mono">{paymentForm.transactionReference || "Auto-Generated"}</span>
-                    </div>
-                    <div className="flex justify-between border-t pt-1.5 font-bold">
-                      <span>Total Settlement Impact:</span>
-                      <span className="font-mono text-emerald-600">QAR {(paymentForm.paymentAmount + (paymentForm.applyAdvance ? paymentForm.advanceAmount : 0)).toLocaleString()}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-          </div>
-
-          {/* Stepper Footer */}
-          <DialogFooter className="p-4 border-t bg-muted/20 flex flex-row justify-between items-center sm:justify-between w-full shrink-0">
-            <div>
-              {procPayStep > 1 && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setProcPayStep(s => s - 1)}>
-                  Back to Details
-                </Button>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setPaymentTargetInvoice(null)}>Cancel</Button>
-              {procPayStep === 1 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    if (paymentForm.paymentAmount <= 0 && (!paymentForm.applyAdvance || paymentForm.advanceAmount <= 0)) {
-                      return toast.error("Please enter a payment amount or apply advance credit.");
-                    }
-                    setProcPayStep(2);
-                  }}
-                >
-                  Verify GL &amp; Accounts <ChevronRight className="ml-1 h-3.5 w-3.5" />
-                </Button>
-              ) : (
-                <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1" onClick={handleConfirmPayment} disabled={saving}>
-                  <CheckCircle2 className="h-4 w-4" /> Confirm &amp; Post to GL
-                </Button>
-              )}
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* ── Modal: Asset Linkage History & Details ── */}
       <Dialog open={!!selectedAssetDetail} onOpenChange={() => setSelectedAssetDetail(null)}>
         <DialogContent className="max-w-2xl">
@@ -4320,10 +3420,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   variant="outline"
                   className="h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 font-semibold shadow-sm"
                   onClick={() => {
-                    const lastProperty = prForm.lines[prForm.lines.length - 1]?.propertyId || "";
+                    const last = prForm.lines[prForm.lines.length - 1];
                     setPrForm({
                       ...prForm,
-                      lines: [...prForm.lines, createDefaultLineItem(lastProperty)],
+                      lines: [...prForm.lines, { ...createDefaultLineItem(last?.propertyId || ""), storeName: last?.storeName }],
                     });
                   }}
                 >
@@ -4423,24 +3523,16 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                             Property / Store
                           </label>
-                          <Select
-                            value={line.propertyId || "none"}
-                            onValueChange={(val) => {
+                          <LocationSelect
+                            properties={properties as any}
+                            propertyId={line.propertyId}
+                            storeName={line.storeName}
+                            onChange={(place) => {
                               const newLines = [...prForm.lines];
-                              newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
+                              newLines[idx] = { ...newLines[idx], ...place, unitId: "" };
                               setPrForm({ ...prForm, lines: newLines });
                             }}
-                          >
-                            <SelectTrigger className="h-9 text-xs">
-                              <SelectValue placeholder={VIRTUAL_STORE} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">{VIRTUAL_STORE}</SelectItem>
-                              {properties.map(p => (
-                                <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                         </div>
 
                         {/* Target Unit */}
@@ -4542,10 +3634,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   variant="outline"
                   className="w-full h-9 border-dashed border-2 border-primary/30 hover:border-primary text-primary hover:bg-primary/5 text-xs font-semibold gap-1.5 transition"
                   onClick={() => {
-                    const lastProperty = prForm.lines[prForm.lines.length - 1]?.propertyId || "";
+                    const last = prForm.lines[prForm.lines.length - 1];
                     setPrForm({
                       ...prForm,
-                      lines: [...prForm.lines, createDefaultLineItem(lastProperty)],
+                      lines: [...prForm.lines, { ...createDefaultLineItem(last?.propertyId || ""), storeName: last?.storeName }],
                     });
                   }}
                 >
@@ -4759,10 +3851,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   variant="outline"
                   className="h-8 text-xs gap-1.5 border-cyan-500/40 text-cyan-600 hover:bg-cyan-500/10 font-semibold shadow-sm"
                   onClick={() => {
-                    const lastProperty = poForm.lines[poForm.lines.length - 1]?.propertyId || "";
+                    const last = poForm.lines[poForm.lines.length - 1];
                     setPoForm({
                       ...poForm,
-                      lines: [...poForm.lines, createDefaultLineItem(lastProperty)],
+                      lines: [...poForm.lines, { ...createDefaultLineItem(last?.propertyId || ""), storeName: last?.storeName }],
                     });
                   }}
                 >
@@ -4861,24 +3953,16 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                             Property / Store
                           </label>
-                          <Select
-                            value={line.propertyId || "none"}
-                            onValueChange={(val) => {
+                          <LocationSelect
+                            properties={properties as any}
+                            propertyId={line.propertyId}
+                            storeName={line.storeName}
+                            onChange={(place) => {
                               const newLines = [...poForm.lines];
-                              newLines[idx] = { ...newLines[idx], propertyId: val === "none" ? "" : val, unitId: "" };
+                              newLines[idx] = { ...newLines[idx], ...place, unitId: "" };
                               setPoForm({ ...poForm, lines: newLines });
                             }}
-                          >
-                            <SelectTrigger className="h-9 text-xs">
-                              <SelectValue placeholder={VIRTUAL_STORE} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">{VIRTUAL_STORE}</SelectItem>
-                              {properties.map(p => (
-                                <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                         </div>
 
                         {/* Target Unit */}
@@ -4992,10 +4076,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   variant="outline"
                   className="w-full h-9 border-dashed border-2 border-cyan-500/30 hover:border-cyan-500 text-cyan-600 hover:bg-cyan-500/5 text-xs font-semibold gap-1.5 transition"
                   onClick={() => {
-                    const lastProperty = poForm.lines[poForm.lines.length - 1]?.propertyId || "";
+                    const last = poForm.lines[poForm.lines.length - 1];
                     setPoForm({
                       ...poForm,
-                      lines: [...poForm.lines, createDefaultLineItem(lastProperty)],
+                      lines: [...poForm.lines, { ...createDefaultLineItem(last?.propertyId || ""), storeName: last?.storeName }],
                     });
                   }}
                 >
@@ -5062,7 +4146,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {/* Warehouse Location Info Card */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-xl border bg-muted/20">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-xl border bg-muted/20">
               <Field label="GRN Date *">
                 <Input
                   type="date"
@@ -5072,14 +4156,27 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 />
               </Field>
               <Field label="Receiving Warehouse *">
-                <Input
-                  className="h-9 text-xs"
-                  value={receiveForm.warehouseName}
-                  onChange={e => setReceiveForm({ ...receiveForm, warehouseName: e.target.value })}
-                  placeholder="Main Property Warehouse"
-                />
+                <LocationSelect storesOnly storeName={receiveForm.warehouseName} onChange={(p) => setReceiveForm({ ...receiveForm, warehouseName: p.storeName })} />
               </Field>
-              <Field label="Dock / Receiving Bay *">
+              <Field label="Against Shipment">
+                <Select
+                  value={receiveForm.shipmentId || "none"}
+                  onValueChange={(v) => {
+                    if (!selectedPOForReceive) return;
+                    const id = v === "none" ? "" : v;
+                    setReceiveForm({ ...receiveForm, shipmentId: id, lines: receiveLines(selectedPOForReceive, id) });
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No shipment (direct delivery)</SelectItem>
+                    {selectedPOForReceive && openShipments(selectedPOForReceive.id).map(x => (
+                      <SelectItem key={x.id} value={x.id}>{x.shipment_number}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Dock / Receiving Bay (optional)">
                 <Input
                   className="h-9 text-xs"
                   value={receiveForm.receivingLocation}
@@ -5116,13 +4213,13 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   onClick={() => {
                     const allAccepted = receiveForm.lines.map(l => ({
                       ...l,
-                      acceptedQty: l.orderedQty,
+                      acceptedQty: l.maxQty,
                       rejectedQty: 0
                     }));
                     setReceiveForm({ ...receiveForm, lines: allAccepted });
                   }}
                 >
-                  <CheckCheck className="h-3.5 w-3.5" /> Accept All Full Quantities
+                  <CheckCheck className="h-3.5 w-3.5" /> Accept All Outstanding
                 </Button>
               </div>
 
@@ -5150,7 +4247,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             </Badge>
                           )}
                           <Badge variant="secondary" className="text-[10px] text-emerald-600 font-medium py-0">
-                            {getPropertyName(rl.propertyId)} {rl.unitId ? `· Unit ${getUnitRef(rl.unitId)}` : "· Common Area"}
+                            {rl.location}
                           </Badge>
                         </div>
 
@@ -5162,11 +4259,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             className="h-6 text-[11px] text-emerald-600 hover:bg-emerald-500/10 px-2 font-semibold"
                             onClick={() => {
                               const newLines = [...receiveForm.lines];
-                              newLines[idx] = { ...newLines[idx], acceptedQty: rl.orderedQty, rejectedQty: 0 };
+                              newLines[idx] = { ...newLines[idx], acceptedQty: rl.maxQty, rejectedQty: 0 };
                               setReceiveForm({ ...receiveForm, lines: newLines });
                             }}
                           >
-                            Accept Full ({rl.orderedQty})
+                            Accept Full ({rl.maxQty})
                           </Button>
                         </div>
                       </div>
@@ -5182,6 +4279,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <p className="text-[10px] text-muted-foreground font-mono">
                             Rate: QAR {rl.unitRate.toLocaleString()}
                           </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            Already accepted {rl.prevReceivedQty} · <span className="font-semibold text-foreground">To receive {rl.maxQty}</span>
+                          </p>
                         </div>
 
                         {/* Accepted Quantity */}
@@ -5192,15 +4292,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <Input
                             type="number"
                             min="0"
-                            max={rl.orderedQty}
+                            max={rl.maxQty}
                             value={rl.acceptedQty}
                             onChange={(e) => {
-                              const newAcc = Math.min(rl.orderedQty, Math.max(0, Number(e.target.value) || 0));
+                              const newAcc = Math.min(rl.maxQty, Math.max(0, Number(e.target.value) || 0));
                               const newLines = [...receiveForm.lines];
                               newLines[idx] = {
                                 ...newLines[idx],
                                 acceptedQty: newAcc,
-                                rejectedQty: Math.max(0, rl.orderedQty - newAcc)
+                                rejectedQty: Math.min(Number(rl.rejectedQty) || 0, round4(rl.maxQty - newAcc))
                               };
                               setReceiveForm({ ...receiveForm, lines: newLines });
                             }}
@@ -5216,15 +4316,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <Input
                             type="number"
                             min="0"
-                            max={rl.orderedQty}
+                            max={rl.maxQty}
                             value={rl.rejectedQty}
                             onChange={(e) => {
-                              const newRej = Math.min(rl.orderedQty, Math.max(0, Number(e.target.value) || 0));
+                              const newRej = Math.min(rl.maxQty, Math.max(0, Number(e.target.value) || 0));
                               const newLines = [...receiveForm.lines];
                               newLines[idx] = {
                                 ...newLines[idx],
                                 rejectedQty: newRej,
-                                acceptedQty: Math.max(0, rl.orderedQty - newRej)
+                                acceptedQty: Math.min(Number(rl.acceptedQty) || 0, round4(rl.maxQty - newRej))
                               };
                               setReceiveForm({ ...receiveForm, lines: newLines });
                             }}
@@ -5249,6 +4349,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 })}
               </div>
             </div>
+
+            {receiveForm.lines.length === 0 && <EmptyState text="Nothing left to receive on this selection." />}
+            <p className="text-[11px] text-muted-foreground">Quantities you leave out, and rejected goods, stay outstanding on the order.</p>
 
             {/* Live GRN Total */}
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
@@ -5306,22 +4409,19 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               <Field label="Linked Purchase Order (Deliverables) *">
                 <Select
                   value={shipmentForm.purchaseOrderId}
+                  disabled={!!editShipment}
                   onValueChange={v => {
-                    const selectedPo = pos.find(p => p.id === v);
-                    setShipmentForm({
-                      ...shipmentForm,
-                      purchaseOrderId: v,
-                      inTransitValue: selectedPo ? String(selectedPo.total_amount) : shipmentForm.inTransitValue
-                    });
+                    setShipmentForm({ ...shipmentForm, purchaseOrderId: v });
+                    setShipmentQty(shipmentLinesFor(v));
                   }}
                 >
                   <SelectTrigger className={`h-9 text-xs ${!shipmentForm.purchaseOrderId ? "border-amber-400" : ""}`}>
                     <SelectValue placeholder="Select Purchase Order *" />
                   </SelectTrigger>
                   <SelectContent>
-                    {pos.map(p => (
+                    {pos.filter(p => p.id === shipmentForm.purchaseOrderId || canShip(p)).map(p => (
                       <SelectItem key={p.id} value={p.id}>
-                        {p.doc_number} — {getVendorName(p.vendor_id)} ({getPropertyName(p.property_id)}) • QAR {Number(p.total_amount).toLocaleString()}
+                        {p.doc_number} — {getVendorName(p.vendor_id)} ({placesOf(poItems(p))}) • QAR {Number(p.total_amount).toLocaleString()}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -5332,13 +4432,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               {(() => {
                 const targetPo = pos.find(p => p.id === shipmentForm.purchaseOrderId);
                 if (!targetPo) return null;
-                const poDeliverables = poLines.filter(l => l.purchase_order_id === targetPo.id);
                 return (
                   <div className="p-3.5 rounded-xl border bg-cyan-500/5 border-cyan-500/20 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-foreground text-xs">{getVendorName(targetPo.vendor_id)}</span>
-                        <Badge variant="outline" className="text-[10px] py-0">{getPropertyName(targetPo.property_id)}</Badge>
+                        <Badge variant="outline" className="text-[10px] py-0">{placesOf(poItems(targetPo))}</Badge>
                       </div>
                       <div className="text-right">
                         <span className="text-[10px] text-muted-foreground uppercase font-semibold mr-1.5">Order Value:</span>
@@ -5346,32 +4445,35 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
                     </div>
 
-                    {poDeliverables.length > 0 && (
+                    {editShipment ? (
+                      <ItemsTable items={shipmentItems(editShipment)} quantityLabel="Shipped" extra={editShipment.lines?.length ? ["Ordered", "Delivered"] : []} />
+                    ) : (
                       <div className="space-y-1.5 pt-2 border-t border-cyan-500/10">
-                        <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                          In-Transit Deliverables &amp; Destination Scope ({poDeliverables.length} item{poDeliverables.length > 1 ? "s" : ""}):
-                        </span>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
-                          {poDeliverables.map((l, i) => (
-                            <div key={i} className="p-2 rounded-lg bg-background/90 border flex flex-col justify-between text-[11px] gap-1 shadow-sm">
-                              <div className="flex items-start justify-between gap-1">
-                                <span className="font-semibold text-foreground truncate">{l.item_name || l.description}</span>
-                                <span className="font-mono font-bold text-cyan-600 shrink-0">{l.quantity} {l.uom || "Nos"}</span>
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground block">Quantity in this shipment</span>
+                        {shipmentQty.map((q, i) => {
+                          const l = poLinesFor(targetPo).find(x => x.id === q.poLineId);
+                          if (!l) return null;
+                          return (
+                            <div key={q.poLineId} className="p-2 rounded-lg bg-background/90 border flex items-center justify-between gap-3 text-[11px]">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-foreground">{l.item_name || l.description}</p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {placeOf(storeOf(l.remarks), l.property_id, l.unit_id)} · Ordered {Number(l.quantity)} · Left to ship {q.max} {l.uom || "Nos"}
+                                </p>
                               </div>
-                              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                <Building2 className="h-3 w-3 text-primary shrink-0" />
-                                <span className="truncate">{getPropertyName(l.property_id || targetPo.property_id)}</span>
-                                {l.unit_id ? (
-                                  <Badge variant="secondary" className="text-[9px] px-1.5 py-0 h-4 font-mono text-cyan-700 bg-cyan-50 border border-cyan-200">
-                                    Unit {getUnitRef(l.unit_id)}
-                                  </Badge>
-                                ) : (
-                                  <span className="text-[9px] opacity-70">· Common Area</span>
-                                )}
-                              </div>
+                              <Input
+                                type="number" min="0" max={q.max} aria-label={`Quantity to ship: ${l.item_name || l.description}`}
+                                className="h-8 w-24 text-xs text-center font-mono font-bold shrink-0"
+                                value={q.quantity}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  if (Number(v) > q.max) toast.error(`Only ${q.max} left to ship.`);
+                                  setShipmentQty(shipmentQty.map((x, k) => k === i ? { ...x, quantity: Number(v) > q.max ? String(q.max) : v } : x));
+                                }}
+                              />
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -5411,7 +4513,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </Field>
                 <Field label="Trade Incoterm">
                   <Select value={shipmentForm.incoterm} onValueChange={v => setShipmentForm({ ...shipmentForm, incoterm: v })}>
-                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Select (optional)" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="DAP">DAP — Delivered at Place (Recommended)</SelectItem>
                       <SelectItem value="DDP">DDP — Delivered Duty Paid</SelectItem>
@@ -5438,14 +4540,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     placeholder="e.g. Qatar, UAE, Germany, China..."
                   />
                 </Field>
-                <Field label="In-Transit Valuation (QAR)">
-                  <Input
-                    className="h-9 text-xs font-mono font-bold"
-                    value={shipmentForm.inTransitValue}
-                    onChange={e => setShipmentForm({ ...shipmentForm, inTransitValue: e.target.value })}
-                    placeholder="Auto-calculated from PO"
-                  />
-                </Field>
               </div>
             </div>
           </div>
@@ -5454,7 +4548,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" onClick={() => setShowShipmentModal(false)}>Cancel</Button>
             <Button
               onClick={handleSaveShipment}
-              disabled={saving || !shipmentForm.purchaseOrderId}
+              disabled={saving || !shipmentForm.purchaseOrderId || (!editShipment && !shipmentQty.some(l => Number(l.quantity) > 0))}
               className="gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
             >
               <Ship className="h-4 w-4" /> {editShipment ? "Update Shipment" : "Save & Dispatch Shipment"}
@@ -5706,13 +4800,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 {/* Meta info grid */}
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-lg border bg-muted/20">
                   <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Primary Scope</span>
-                    <p className="font-semibold text-foreground mt-0.5">{getPropertyName(viewPr.property_id)}</p>
-                    {viewPr.unit_id && <p className="text-[11px] text-muted-foreground">Unit: {getUnitRef(viewPr.unit_id)}</p>}
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Property / Store</span>
+                    <p className="font-semibold text-foreground mt-0.5">{placesOf(prItems(viewPr))}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Posting / Lifecycle Status</span>
-                    <p className="font-semibold text-foreground mt-0.5">{viewPr.posting_status || "Standard Request"}</p>
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Purchase Orders</span>
+                    <p className="font-mono font-semibold text-foreground mt-0.5">{ordersOf(viewPr).map(p => p.doc_number).join(", ") || "—"}</p>
                   </div>
                 </div>
 
@@ -5723,44 +4816,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <Package className="h-3.5 w-3.5 text-primary" /> Requisition Line Items &amp; Property Allocation
                     </h4>
                   </div>
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/40 font-bold border-b">
-                        <tr>
-                          <th className="p-2.5 text-left">Item Description</th>
-                          <th className="p-2.5 text-left">Property / Unit Scope</th>
-                          <th className="p-2.5 text-center">Qty</th>
-                          {canSeePrices && <><th className="p-2.5 text-right">Est. Unit Rate</th>
-                          <th className="p-2.5 text-right">Est. Total (QAR)</th></>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {(() => {
-                          const lines = parsePrLines(viewPr);
-                          return lines.map((l, i) => (
-                            <tr key={l.id || i} className="hover:bg-muted/20">
-                              <td className="p-2.5">
-                                <p className="font-semibold text-foreground">{l.itemName || l.description}</p>
-                                {l.itemCode && <p className="text-[10px] font-mono text-muted-foreground">{l.itemCode}</p>}
-                                {l.budgetHead && (
-                                  <span className="text-[9px] text-primary font-mono mt-0.5 inline-block">
-                                    {l.budgetType} · {l.budgetHead}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="p-2.5">
-                                <p className="font-medium text-foreground">{getPropertyName(l.propertyId)}</p>
-                                <p className="text-[10px] text-muted-foreground">{l.unitId ? `Unit: ${getUnitRef(l.unitId)}` : "Common Area / General"}</p>
-                              </td>
-                              <td className="p-2.5 text-center font-mono font-medium">{l.quantity} {l.uom || "Nos"}</td>
-                              {canSeePrices && <><td className="p-2.5 text-right font-mono">{Number(l.unitRate) > 0 ? `QAR ${Number(l.unitRate).toLocaleString()}` : "—"}</td>
-                              <td className="p-2.5 text-right font-mono font-bold">{Number(l.unitRate) > 0 ? `QAR ${(Number(l.quantity || 1) * Number(l.unitRate)).toLocaleString()}` : "—"}</td></>}
-                            </tr>
-                          ));
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ItemsTable hideRates={!canSeePrices} items={prItems(viewPr)} quantityLabel="Requested" extra={["Ordered", "Left to order"]} />
                 </div>
 
                 {/* Justification & Remarks */}
@@ -5815,13 +4871,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Delivery Destination</span>
-                    <p className="font-semibold text-foreground mt-0.5">{getPropertyName(viewPo.property_id)}</p>
-                    <p className="text-[10px] text-muted-foreground">Main Receiving Facility Dock</p>
+                    <p className="font-semibold text-foreground mt-0.5">{placesOf(poItems(viewPo))}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Commercial Terms</span>
-                    <p className="font-semibold text-foreground mt-0.5">{viewPo.payment_terms || "Net 30 Days"}</p>
-                    <p className="text-[10px] text-muted-foreground">{viewPo.delivery_terms || "DAP Delivered"}</p>
+                    <p className="font-semibold text-foreground mt-0.5">{viewPo.payment_terms || "—"}</p>
+                    <p className="text-[10px] text-muted-foreground">{viewPo.delivery_terms || ""}</p>
                   </div>
                 </div>
 
@@ -5830,90 +4885,31 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <h4 className="font-bold text-foreground flex items-center gap-1.5">
                     <ClipboardList className="h-3.5 w-3.5 text-cyan-600" /> Ordered Deliverables &amp; Property/Unit Allocation
                   </h4>
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/40 font-bold border-b">
-                        <tr>
-                          <th className="p-2.5 text-left">Description</th>
-                          <th className="p-2.5 text-left">Property / Unit</th>
-                          <th className="p-2.5 text-center">Qty Ordered</th>
-                          <th className="p-2.5 text-center">Accepted</th>
-                          <th className="p-2.5 text-right">Unit Rate</th>
-                          <th className="p-2.5 text-right">Line Total (QAR)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {(() => {
-                          const lines = poLines.filter(l => l.purchase_order_id === viewPo.id);
-                          if (lines.length > 0) {
-                            return lines.map(l => (
-                              <tr key={l.id} className="hover:bg-muted/20">
-                                <td className="p-2.5">
-                                  <p className="font-semibold text-foreground">{l.description || l.item_name}</p>
-                                  {l.item_code && <span className="text-[10px] font-mono text-muted-foreground">{l.item_code}</span>}
-                                </td>
-                                <td className="p-2.5">
-                                  <p className="font-medium text-foreground">{getPropertyName(l.property_id)}</p>
-                                  <p className="text-[10px] text-muted-foreground">{l.unit_id ? `Unit: ${getUnitRef(l.unit_id)}` : "Common Area / General"}</p>
-                                </td>
-                                <td className="p-2.5 text-center font-mono font-medium">{l.quantity} {l.uom || "Nos"}</td>
-                                <td className="p-2.5 text-center font-mono text-emerald-600 font-bold">{l.accepted_quantity || 0}</td>
-                                <td className="p-2.5 text-right font-mono">QAR {Number(l.unit_rate).toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono font-bold">QAR {Number(l.line_total).toLocaleString()}</td>
-                              </tr>
-                            ));
-                          }
-                          // Fallback single line
-                          return (
-                            <tr className="hover:bg-muted/20">
-                              <td className="p-2.5">
-                                <p className="font-semibold text-foreground">{viewPo.remarks || `Procurement Order items for ${getPropertyName(viewPo.property_id)}`}</p>
-                              </td>
-                              <td className="p-2.5 font-medium">{getPropertyName(viewPo.property_id)}</td>
-                              <td className="p-2.5 text-center font-mono">1 Lot</td>
-                              <td className="p-2.5 text-center font-mono text-emerald-600">0</td>
-                              <td className="p-2.5 text-right font-mono">QAR {Number(viewPo.total_amount).toLocaleString()}</td>
-                              <td className="p-2.5 text-right font-mono font-bold">QAR {Number(viewPo.total_amount).toLocaleString()}</td>
-                            </tr>
-                          );
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ItemsTable items={poItems(viewPo)} quantityLabel="Ordered" extra={poLines.some(l => l.purchase_order_id === viewPo.id) ? ["Accepted", "Rejected", "Balance"] : []} />
                 </div>
 
                 {/* Traceability & 3-Way Match Chain */}
                 <div className="p-3 border rounded-lg bg-muted/10 space-y-2">
-                  <span className="text-[10px] text-muted-foreground uppercase font-bold">Procurement 3-Way Traceability Linkages</span>
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold">Linked Documents</span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                     <div className="p-2 rounded bg-background border">
-                      <span className="text-[9px] text-muted-foreground uppercase font-bold block">Purchase Order</span>
-                      <span className="font-mono font-bold text-primary">{viewPo.doc_number}</span>
+                      <span className="text-[9px] text-muted-foreground uppercase font-bold block">Purchase Request</span>
+                      <span className="font-mono font-bold text-primary">{requestOf(viewPo)?.doc_number || "Direct order"}</span>
                     </div>
                     <div className="p-2 rounded bg-background border">
                       <span className="text-[9px] text-muted-foreground uppercase font-bold block">Shipment / AWB</span>
-                      {(() => {
-                        const sh = shipments.find(s => s.purchase_order_id === viewPo.id);
-                        return sh ? <span className="font-mono text-cyan-600 font-semibold">{sh.shipment_number}</span> : <span className="text-muted-foreground">—</span>;
-                      })()}
+                      <span className="font-mono text-cyan-600 font-semibold">{shipments.filter(x => x.purchase_order_id === viewPo.id).map(x => x.shipment_number).join(", ") || "—"}</span>
                     </div>
                     <div className="p-2 rounded bg-background border">
                       <span className="text-[9px] text-muted-foreground uppercase font-bold block">GRN Receiving</span>
-                      {(() => {
-                        const grn = grns.find(g => g.purchase_order_id === viewPo.id);
-                        return grn ? <span className="font-mono text-emerald-600 font-semibold">{grn.grn_number}</span> : <span className="text-muted-foreground">—</span>;
-                      })()}
+                      <span className="font-mono text-emerald-600 font-semibold">{grns.filter(g => g.purchase_order_id === viewPo.id).map(g => g.grn_number).join(", ") || "—"}</span>
                     </div>
                     <div className="p-2 rounded bg-background border">
-                      <span className="text-[9px] text-muted-foreground uppercase font-bold block">AP Invoice</span>
-                      {(() => {
-                        const inv = apInvoices.find(i => i.po_number === viewPo.doc_number);
-                        return inv ? (
-                          <span className={`font-mono font-semibold ${inv.status === "PAID" ? "text-emerald-600" : "text-amber-600"}`}>
-                            {inv.invoice_number} ({inv.status})
-                          </span>
-                        ) : <span className="text-muted-foreground">—</span>;
-                      })()}
+                      <span className="text-[9px] text-muted-foreground uppercase font-bold block">Payment</span>
+                      {grns.filter(g => g.purchase_order_id === viewPo.id).map(g => (
+                        <span key={g.id} className="block"><span className="font-mono">{g.grn_number}</span> {grnPayment(g).label}</span>
+                      ))}
+                      {!grns.some(g => g.purchase_order_id === viewPo.id) && <span className="text-muted-foreground">—</span>}
                     </div>
                   </div>
                 </div>
@@ -5956,6 +4952,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       >
                         <PackageCheck className="h-4 w-4" /> Receive Inward Goods (GRN)
                       </Button>
+                      {canShip(viewPo) && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -5963,12 +4960,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         onClick={() => {
                           const target = viewPo;
                           setViewPo(null);
-                          setShipmentForm(prev => ({ ...prev, purchaseOrderId: target.id, inTransitValue: String(target.total_amount) }));
-                          setShowShipmentModal(true);
+                          openNewShipment(target);
                         }}
                       >
                         <Ship className="h-4 w-4" /> Dispatch Shipment
                       </Button>
+                      )}
                     </>
                   )}
                 </div>
@@ -5995,7 +4992,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <Badge variant={statusBadgeVariant(viewShipment.status)}>{viewShipment.status}</Badge>
                     </div>
                     <DialogDescription className="text-xs mt-0.5">
-                      Carrier Logistics Tracker • Carrier: {viewShipment.carrier_name} • Incoterm: {viewShipment.incoterm || "DAP"}
+                      Carrier: {viewShipment.carrier_name || "Not entered"}{viewShipment.incoterm ? ` • Incoterm: ${viewShipment.incoterm}` : ""}
                     </DialogDescription>
                   </div>
                   <div className="text-right">
@@ -6011,13 +5008,13 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border bg-muted/20">
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Carrier &amp; AWB</span>
-                    <p className="font-semibold text-foreground mt-0.5">{viewShipment.carrier_name}</p>
-                    <p className="font-mono text-[11px] text-primary">{viewShipment.tracking_number || "AWB-IN-TRANSIT"}</p>
+                    <p className="font-semibold text-foreground mt-0.5">{viewShipment.carrier_name || "—"}</p>
+                    <p className="font-mono text-[11px] text-primary">{viewShipment.tracking_number || "No tracking #"}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Route &amp; Schedule</span>
-                    <p className="font-semibold text-foreground mt-0.5">{viewShipment.origin_country || "Qatar"} → Hamad Port</p>
-                    <p className="text-[11px] text-muted-foreground">ETA: {viewShipment.estimated_arrival}</p>
+                    <p className="font-semibold text-foreground mt-0.5">{viewShipment.origin_country || "—"} → {viewShipment.destination_port || "—"}</p>
+                    <p className="text-[11px] text-muted-foreground">ETA: {viewShipment.estimated_arrival || "—"}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Linked Purchase Order</span>
@@ -6028,106 +5025,33 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   </div>
                 </div>
 
-                {(() => {
-                  const po = pos.find(p => p.id === viewShipment.purchase_order_id);
-                  const deliverables = po ? poLines.filter(l => l.purchase_order_id === po.id) : [];
-                  const grn = grns.find(g => g.purchase_order_id === viewShipment.purchase_order_id);
-
-                  return (
-                    <div className="p-3.5 border rounded-xl bg-card/60 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-[10px] text-muted-foreground uppercase font-bold">Destination Scope &amp; Inward Status</span>
-                          <p className="font-bold text-sm text-foreground mt-0.5">{getPropertyName(po?.property_id)}</p>
-                          <p className="text-[11px] text-muted-foreground">Main Receiving Facility Receiving Bay</p>
-                        </div>
-                        {grn ? (
-                          <Badge variant="default" className="bg-emerald-600 text-white font-mono">
-                            <CheckCircle2 className="h-3 w-3 mr-1" /> GRN Received ({grn.grn_number})
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-amber-600 border-amber-500/40 bg-amber-500/10">
-                            Pending Physical Intake
-                          </Badge>
-                        )}
-                      </div>
-
-                      {/* Manifest Line Items Table */}
-                      <div className="space-y-1.5 pt-2 border-t">
-                        <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                          Manifest In-Transit Deliverables &amp; Location Scope ({deliverables.length} line{deliverables.length > 1 ? "s" : ""}):
-                        </span>
-                        {deliverables.length > 0 ? (
-                          <div className="border rounded-lg overflow-hidden bg-background">
-                            <table className="w-full text-xs">
-                              <thead className="bg-muted/40 font-bold border-b text-muted-foreground">
-                                <tr>
-                                  <th className="p-2.5 text-left">Item Description</th>
-                                  <th className="p-2.5 text-left">Allocated Location (Property / Unit)</th>
-                                  <th className="p-2.5 text-center">Quantity</th>
-                                  <th className="p-2.5 text-right">Unit Rate</th>
-                                  <th className="p-2.5 text-right">Total (QAR)</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y">
-                                {deliverables.map((d, i) => (
-                                  <tr key={i} className="hover:bg-muted/10">
-                                    <td className="p-2.5">
-                                      <p className="font-semibold text-foreground">{d.item_name || d.description}</p>
-                                      {d.item_code && <span className="font-mono text-[10px] text-muted-foreground">{d.item_code}</span>}
-                                    </td>
-                                    <td className="p-2.5">
-                                      <div className="flex items-center gap-1.5">
-                                        <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                                        <span className="font-medium text-foreground">{getPropertyName(d.property_id || po?.property_id)}</span>
-                                        {d.unit_id ? (
-                                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-mono text-cyan-700 bg-cyan-50 border border-cyan-200">
-                                            Unit {getUnitRef(d.unit_id)}
-                                          </Badge>
-                                        ) : (
-                                          <span className="text-[10px] text-muted-foreground">· Common Area</span>
-                                        )}
-                                      </div>
-                                    </td>
-                                    <td className="p-2.5 text-center font-mono font-bold text-foreground">
-                                      {d.quantity} {d.uom || "Nos"}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono text-muted-foreground">
-                                      QAR {Number(d.unit_rate || 0).toLocaleString()}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono font-bold text-cyan-600">
-                                      QAR {(Number(d.quantity || 0) * Number(d.unit_rate || 0)).toLocaleString()}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        ) : (
-                          <div className="p-3 bg-muted/20 rounded-lg text-muted-foreground text-xs">
-                            Standard shipment lot for {getPropertyName(po?.property_id)}
-                          </div>
-                        )}
-                      </div>
+                <div className="p-3.5 border rounded-xl bg-card/60 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold">Property / Store</span>
+                      <p className="font-bold text-sm text-foreground mt-0.5">{placesOf(shipmentItems(viewShipment))}</p>
                     </div>
-                  );
-                })()}
+                    <Badge variant="outline" className="font-mono">
+                      {grns.filter(g => g.shipment_id === viewShipment.id).map(g => g.grn_number).join(", ") || "Not received yet"}
+                    </Badge>
+                  </div>
+                  <ItemsTable items={shipmentItems(viewShipment)} quantityLabel="Shipped" extra={viewShipment.lines?.length ? ["Ordered", "Delivered"] : []} />
+                </div>
               </div>
 
               <DialogFooter className="p-4 border-t bg-muted/10 shrink-0 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   {(() => {
                     const po = pos.find(p => p.id === viewShipment.purchase_order_id);
-                    const grn = grns.find(g => g.purchase_order_id === viewShipment.purchase_order_id);
-                    if (po && !grn) {
+                    if (po?.status === "APPROVED" && viewShipment.status === "APPROVED" && viewShipment.lines?.length > 0) {
                       return (
                         <Button
                           size="sm"
                           className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm"
                           onClick={() => {
-                            const targetPo = po;
+                            const id = viewShipment.id;
                             setViewShipment(null);
-                            openReceiveModal(targetPo);
+                            openReceiveModal(po, id);
                           }}
                         >
                           <Truck className="h-3.5 w-3.5" /> Receive Physical GRN
@@ -6192,7 +5116,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Warehouse &amp; Dock</span>
                     <p className="font-semibold text-foreground mt-0.5">{viewGrn.warehouse_name}</p>
-                    <p className="text-[10px] text-muted-foreground">{viewGrn.receiving_location || "Central Storage Dock"}</p>
+                    <p className="text-[10px] text-muted-foreground">{viewGrn.receiving_location || ""}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground uppercase font-bold">Linked Purchase Order</span>
@@ -6202,15 +5126,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     })()}
                   </div>
                   <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-bold">AP Invoice Status</span>
-                    {(() => {
-                      const inv = apInvoices.find(i => i.grn_number === viewGrn.grn_number);
-                      return inv ? (
-                        <p className="font-mono font-semibold text-emerald-600 mt-0.5">
-                          {inv.invoice_number} ({inv.status})
-                        </p>
-                      ) : <p className="text-muted-foreground mt-0.5">Awaiting AP Invoice</p>;
-                    })()}
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Payment</span>
+                    <div className="mt-0.5"><PaymentBadge grn={viewGrn} /></div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">Paid in Finance &gt; Payment Voucher</p>
                   </div>
                 </div>
 
@@ -6219,95 +5137,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <h4 className="font-bold text-foreground flex items-center gap-1.5">
                     <Truck className="h-3.5 w-3.5 text-emerald-600" /> Physical Inspection &amp; Accepted Inward Deliverables
                   </h4>
-                  <div className="border rounded-xl overflow-hidden bg-card">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/40 font-bold border-b text-muted-foreground">
-                        <tr>
-                          <th className="p-3 text-left">Item Description</th>
-                          <th className="p-3 text-left">Allocated Location (Property / Unit)</th>
-                          <th className="p-3 text-center">Ordered</th>
-                          <th className="p-3 text-center">Received</th>
-                          <th className="p-3 text-center">Accepted</th>
-                          <th className="p-3 text-right">Unit Rate</th>
-                          <th className="p-3 text-right">Accepted Total (QAR)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {(() => {
-                          const lines = grnLinesFor(viewGrn);
-                          const po = pos.find(p => p.id === viewGrn.purchase_order_id);
-                          if (lines.length > 0) {
-                            return lines.map(gl => {
-                              const linkedPoLine = poLines.find(pl => pl.id === gl.purchase_order_line_id);
-                              const propId = linkedPoLine?.property_id || po?.property_id;
-                              const unitId = linkedPoLine?.unit_id || po?.unit_id;
-
-                              return (
-                                <tr key={gl.id} className="hover:bg-muted/20">
-                                  <td className="p-3">
-                                    <p className="font-semibold text-foreground">{gl.item_name || gl.description}</p>
-                                    {gl.item_code && <span className="font-mono text-[10px] text-muted-foreground">{gl.item_code}</span>}
-                                  </td>
-                                  <td className="p-3">
-                                    <div className="flex items-center gap-1.5">
-                                      <Building2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                                      <span className="font-medium text-foreground">{getPropertyName(propId)}</span>
-                                      {unitId ? (
-                                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-mono text-emerald-700 bg-emerald-50 border border-emerald-200">
-                                          Unit {getUnitRef(unitId)}
-                                        </Badge>
-                                      ) : (
-                                        <span className="text-[10px] text-muted-foreground">· Common Area</span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td className="p-3 text-center font-mono text-muted-foreground">{gl.ordered_quantity}</td>
-                                  <td className="p-3 text-center font-mono">{gl.received_quantity}</td>
-                                  <td className="p-3 text-center font-mono font-bold text-emerald-600">{gl.accepted_quantity}</td>
-                                  <td className="p-3 text-right font-mono">QAR {Number(gl.unit_rate).toLocaleString()}</td>
-                                  <td className="p-3 text-right font-mono font-bold text-emerald-600">
-                                    QAR {(Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)).toLocaleString()}
-                                  </td>
-                                </tr>
-                              );
-                            });
-                          }
-                          // Fallback single line
-                          return (
-                            <tr className="hover:bg-muted/20">
-                              <td className="p-3">
-                                <p className="font-semibold text-foreground">Verified Goods Inward</p>
-                                <p className="text-[10px] text-muted-foreground">PO Fulfillment for {viewGrn.warehouse_name}</p>
-                              </td>
-                              <td className="p-3">
-                                <div className="flex items-center gap-1.5">
-                                  <Building2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                                  <span className="font-medium text-foreground">{getPropertyName(po?.property_id)}</span>
-                                </div>
-                              </td>
-                              <td className="p-3 text-center font-mono">1 Lot</td>
-                              <td className="p-3 text-center font-mono">1 Lot</td>
-                              <td className="p-3 text-center font-mono font-bold text-emerald-600">1 Lot</td>
-                              <td className="p-3 text-right font-mono">QAR {Number(viewGrn.total_amount).toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono font-bold text-emerald-600">QAR {Number(viewGrn.total_amount).toLocaleString()}</td>
-                            </tr>
-                          );
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ItemsTable items={grnItems(viewGrn)} quantityLabel="Accepted" extra={grnLines.some(l => l.goods_receipt_id === viewGrn.id) ? ["Ordered", "Delivered", "Rejected"] : []} />
                 </div>
 
-                {/* Quality & Inspection Sign-off */}
-                <div className="p-3.5 border rounded-xl bg-muted/10 flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <span className="text-[10px] text-muted-foreground uppercase font-bold">QA Inspection Sign-off</span>
-                    <p className="text-foreground font-medium">Physical check passed • Stored safely in {viewGrn.warehouse_name}</p>
-                  </div>
-                  <Badge variant="outline" className="text-emerald-600 border-emerald-500/40 bg-emerald-500/10">
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Passed QA Inspection
-                  </Badge>
-                </div>
+                {viewGrn.remarks && <p className="p-3 border rounded-lg bg-muted/10 text-foreground">{viewGrn.remarks}</p>}
               </div>
 
               <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
@@ -6493,26 +5326,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         </DialogContent>
       </Dialog>
 
-      {/* Proforma Invoice Dialog */}
-      <ProformaInvoiceDialog
-        invoice={viewInvoice}
-        open={!!viewInvoice}
-        onOpenChange={(open) => !open && setViewInvoice(null)}
-        vendors={vendors}
-        onViewReceiptClick={(inv) => openPaymentReceipt(inv)}
-        onPayClick={(inv) => {
-          setViewInvoice(null);
-          setPaymentTargetInvoice(inv);
-        }}
-      />
-
-      {/* Payment Receipt Dialog */}
-      <PaymentReceiptDialog
-        receipt={selectedReceipt}
-        open={showReceiptModal}
-        onOpenChange={setShowReceiptModal}
-        vendorName={selectedReceipt?.vendor_name || getVendorName(Number(selectedReceipt?.vendor_id))}
-      />
       </div>
     </div>
   );

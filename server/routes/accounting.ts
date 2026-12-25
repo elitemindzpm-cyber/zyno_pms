@@ -9,7 +9,7 @@ import { dbAllowed } from '../lib/db-policy';
 import { postManualVoucher, resolveUnitSl, assertPeriodOpen } from '../lib/finance-rpc';
 import { assertModulePeriodOpen } from '../lib/module-periods';
 import { money as money2 } from '../lib/money';
-import { apSettlement } from '../lib/ap-settlement';
+import { apSettlement, grnSettlement } from '../lib/ap-settlement';
 import {
   ensureStockInventoryAccountTx,
   ensureVendorLedgerTx,
@@ -2969,6 +2969,19 @@ router.post('/asset-booking', async (req: Request, res: Response) => {
   } catch (e: any) { fail(res, 'asset-booking', e, 'Failed to post the asset to the ledger'); }
 });
 
+/** Invoices an earlier version generated from a GRN: the procurement copy and, with the same number, the finance one. */
+async function grnInvoiceCopies(tx: any, grnNumber: string, vendorName: string) {
+  const proc: any[] = await tx.$queryRaw`SELECT id, invoice_number, total_amount, amount, status FROM proc_ap_invoices WHERE grn_number = ${grnNumber}`;
+  const numbers = proc.map((p) => String(p.invoice_number || '')).filter(Boolean);
+  const fin: any[] = numbers.length ? await tx.$queryRaw`
+    SELECT id, invoice_no, amount, paid_amount, status FROM fin_ap_invoices
+     WHERE invoice_no IN (${Prisma.join(numbers)}) AND LOWER(TRIM(vendor)) = ${vendorName.trim().toLowerCase()}` : [];
+  return [
+    ...proc.map((p) => ({ source: 'proc' as const, id: String(p.id), total_amount: money2(p.total_amount ?? p.amount), paid_amount: 0, status: String(p.status || '') })),
+    ...fin.map((f) => ({ source: 'fin' as const, id: String(f.id), total_amount: money2(f.amount), paid_amount: money2(f.paid_amount), status: String(f.status || '') })),
+  ];
+}
+
 // List outstanding AP invoices / GRNs + current payable balance for a supplier.
 router.get('/vendor-open-items', async (req: Request, res: Response) => {
   try {
@@ -3008,7 +3021,12 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
     );
 
     const ledgerCode = matchedSl?.account_code || '21000';
-    const [procInvoices, finInvoices, receipts, balRows] = await Promise.all([
+    const [grns, procInvoices, finInvoices, receipts, balRows] = await Promise.all([
+      vendor ? prisma.proc_goods_receipts.findMany({
+        where: { vendor_id: vendor.id, posting_status: 'POSTED', status: { in: ['APPROVED', 'CLOSED'] } },
+        include: { proc_purchase_orders: { select: { doc_number: true } } },
+        orderBy: [{ grn_date: 'asc' }, { created_at: 'asc' }],
+      }) : Promise.resolve([] as any[]),
       prisma.proc_ap_invoices.findMany({
         where: { vendor_id: { in: vIdKeys } },
         orderBy: [{ invoice_date: 'asc' }, { created_at: 'asc' }],
@@ -3045,7 +3063,7 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
     // with the PO / GRN reference of the copy.
     const copyByNo = new Map(procInvoices.map((p) => [String(p.invoice_number || ''), p]));
     const finNos = new Set(finInvoices.map((f: any) => String(f.invoice_no)));
-    const invoices: any[] = [
+    const allInvoices: any[] = [
       ...finInvoices.map((f: any) => ({
         id: f.id, invoice_number: f.invoice_no, invoice_date: f.invoice_date, due_date: f.due_date, total_amount: f.amount,
         amount: f.amount, paid_amount: f.paid_amount, status: f.status,
@@ -3054,7 +3072,34 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
       ...procInvoices.filter((p) => !finNos.has(String(p.invoice_number || ''))),
     ].sort((a, b) => new Date(a.invoice_date || 0).getTime() - new Date(b.invoice_date || 0).getTime());
 
-    const items = invoices.map((inv) => {
+    // Goods are paid against their GRN. Invoices once generated from a GRN are the same debt: they are not listed again,
+    // and a payment made on one of them counts for the GRN.
+    const grnNumbers = new Set(grns.map((g: any) => String(g.grn_number)));
+    const invoices = allInvoices.filter((i) => !i.grn_number || !grnNumbers.has(String(i.grn_number)));
+    const paidByGrn = new Map<string, number>();
+    for (const r of receipts) {
+      if (r.grn_number) paidByGrn.set(String(r.grn_number), money2((paidByGrn.get(String(r.grn_number)) || 0) + Number(r.amount_paid || 0)));
+    }
+
+    const grnItems = grns.map((g: any) => {
+      const totalAmt = money2(g.total_amount ?? 0);
+      const { paid: paidAmt, remaining: remainingAmt } = grnSettlement(totalAmt, g.status, paidByGrn.get(String(g.grn_number)),
+        allInvoices.filter((i) => String(i.grn_number || '') === String(g.grn_number)));
+      return {
+        id: g.id,
+        invoice_number: String(g.grn_number),
+        grn_number: String(g.grn_number),
+        po_number: g.proc_purchase_orders?.doc_number || null,
+        invoice_date: g.grn_date ? dateOnly(g.grn_date) : null,
+        due_date: null as string | null,
+        total_amount: totalAmt,
+        paid_amount: paidAmt,
+        remaining_amount: remainingAmt,
+        status: remainingAmt <= 0.005 ? 'PAID' : paidAmt > 0 ? 'PARTIAL' : 'OPEN',
+      };
+    });
+
+    const invoiceItems = invoices.map((inv) => {
       const invNo = String(inv.invoice_number || inv.id);
       const totalAmt = money2(inv.total_amount ?? inv.amount ?? 0);
       const { paid: paidAmt, remaining: remainingAmt } = apSettlement({
@@ -3073,6 +3118,8 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
         status: remainingAmt <= 0.005 ? 'PAID' : paidAmt > 0 ? 'PARTIAL' : String(inv.status || 'OPEN'),
       };
     });
+
+    const items = [...grnItems, ...invoiceItems].sort((a, b) => String(a.invoice_date || '').localeCompare(String(b.invoice_date || '')));
 
     const ledgerBalance = matchedSl ? money2(balRows[0]?.net_credit ?? 0) : money2(items.reduce((s, i) => s + i.remaining_amount, 0) - unallocatedPaid);
 
@@ -3113,6 +3160,10 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
     }
 
     const result = await txn(async (tx) => {
+      // Lock the GRNs being paid before any other read, so the amount already paid is current if two people pay at once.
+      const allocIds = rawAllocations.map((a) => String(a?.invoice_id || '').trim()).filter(Boolean).sort();
+      if (allocIds.length) await tx.$queryRaw`SELECT id FROM proc_goods_receipts WHERE id IN (${Prisma.join(allocIds)}) FOR UPDATE`;
+
       const vendorLedger = await ensureVendorLedgerTx(tx, { vendorId, vendorName });
       const vKeys = Array.from(new Set([
         vendorLedger.vendorId !== null ? String(vendorLedger.vendorId) : '',
@@ -3122,6 +3173,8 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
       ].filter(Boolean)));
 
       // Load current invoice balances inside the locked transaction.
+      // Goods are paid against their GRN (proc_goods_receipts); its invoice copies, if any, are kept in step.
+      const grnIds = new Set<string>();
       // An invoice is either a procurement invoice (proc_ap_invoices) or a manual finance AP invoice (fin_ap_invoices).
       // Older finance invoices also have a procurement copy with the same number: the finance row is the one that counts,
       // and the copy is kept in step with it.
@@ -3133,6 +3186,38 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
         const invNo = String(raw?.invoice_number || '').trim();
         const invId = raw?.invoice_id ? String(raw.invoice_id).trim() : null;
         if (!invNo && !invId) continue;
+
+        const grnRows = await tx.$queryRaw<any[]>`
+          SELECT g.id, g.grn_number, g.vendor_id, g.total_amount, g.status, g.posting_status, p.doc_number AS po_number
+          FROM proc_goods_receipts g LEFT JOIN proc_purchase_orders p ON p.id = g.purchase_order_id
+          WHERE ${invId ? Prisma.sql`g.id = ${invId}` : Prisma.sql`g.grn_number = ${invNo}`}
+          LIMIT 1 FOR UPDATE`;
+        if (grnRows.length) {
+          const g = grnRows[0];
+          const grnNo = String(g.grn_number);
+          if (vendorLedger.vendorId !== null && Number(g.vendor_id) !== Number(vendorLedger.vendorId)) {
+            throw Object.assign(new Error(`${grnNo} belongs to a different supplier`), { status: 400 });
+          }
+          if (g.posting_status !== 'POSTED' || !['APPROVED', 'CLOSED'].includes(String(g.status))) {
+            throw Object.assign(new Error(`${grnNo} is not a posted receipt, so it cannot be paid`), { status: 409 });
+          }
+          const paidRows = await tx.$queryRaw<Array<{ paid: any }>>`
+            SELECT COALESCE(SUM(r.amount_paid), 0) AS paid FROM fin_payment_receipts r
+             WHERE r.grn_number = ${grnNo}
+               AND EXISTS (SELECT 1 FROM fin_vouchers v WHERE v.voucher_number = r.voucher_number AND LOWER(v.status) = 'posted')`;
+          const grnTotal = money2(g.total_amount ?? 0);
+          const settled = grnSettlement(grnTotal, g.status, paidRows[0]?.paid, await grnInvoiceCopies(tx, grnNo, vendorLedger.name));
+          grnIds.add(String(g.id));
+          allocInputs.push({
+            invoice_id: String(g.id),
+            invoice_number: grnNo,
+            grn_number: grnNo,
+            po_number: g.po_number ? String(g.po_number) : null,
+            remaining: settled.remaining,
+            amount: payAmt,
+          });
+          continue;
+        }
 
         const finBy = async (where: Prisma.Sql) => (await tx.$queryRaw<any[]>`
           SELECT id, invoice_no, vendor, amount, paid_amount, status FROM fin_ap_invoices WHERE ${where} LIMIT 1 FOR UPDATE`)[0];
@@ -3246,6 +3331,22 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
             },
           });
           if (alloc.invoice_id) {
+            if (grnIds.has(alloc.invoice_id)) {
+              // A fully paid receipt is closed; invoices generated from it by an earlier version follow it.
+              if (alloc.new_status === 'PAID') {
+                await tx.proc_goods_receipts.update({ where: { id: alloc.invoice_id }, data: { status: 'CLOSED' } });
+              }
+              for (const copy of await grnInvoiceCopies(tx, String(alloc.grn_number), vendorLedger.name)) {
+                if (copy.source === 'proc') {
+                  await tx.proc_ap_invoices.update({ where: { id: copy.id }, data: { status: alloc.new_status } });
+                } else {
+                  const paidNow = alloc.new_status === 'PAID' ? copy.total_amount : money2(Math.min(copy.total_amount, copy.paid_amount + alloc.amount));
+                  await tx.$executeRaw`UPDATE fin_ap_invoices SET paid_amount = ${paidNow}, status = ${alloc.new_status === 'PAID' ? 'Paid' : 'Partial'},
+                    payment_voucher_number = ${voucherNumber} WHERE id = ${copy.id}`;
+                }
+              }
+              continue;
+            }
             const row = rowsById.get(alloc.invoice_id);
             if (row?.finId) {
               await tx.$executeRaw`UPDATE fin_ap_invoices
@@ -3295,6 +3396,12 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
           },
           data: { status: 'PAID' },
         });
+        if (vendorLedger.vendorId !== null) {
+          await tx.proc_goods_receipts.updateMany({
+            where: { vendor_id: Number(vendorLedger.vendorId), posting_status: 'POSTED', status: 'APPROVED' },
+            data: { status: 'CLOSED' },
+          });
+        }
         // Same for invoices in the finance register, but only those credited to this supplier's ledger.
         await tx.$executeRaw`UPDATE fin_ap_invoices a SET a.status = 'Paid', a.paid_amount = a.amount
           WHERE a.status <> 'Paid' AND EXISTS (
