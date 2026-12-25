@@ -48,6 +48,21 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
+// One key, read fresh: shared lists are merged with the saved copy before they are written back.
+router.get('/:key', async (req: Request, res: Response) => {
+  try {
+    if (!guard(req, res)) return;
+    const key = req.params.key as string;
+    if (!KEY_RE.test(key)) return res.status(400).json({ error: 'Invalid key' });
+    if (isProtectedKey(key)) return res.status(403).json({ error: 'This key cannot be read through the application store' });
+    const rows = await prisma.$queryRaw<{ v: string }[]>`SELECT v FROM app_kv_store WHERE tenant_id = ${tenantOf(req)} AND k = ${key} LIMIT 1`;
+    res.json({ data: rows[0]?.v ?? null });
+  } catch (e: any) {
+    console.error('[kv get key]', e?.message);
+    res.status(500).json({ error: 'Failed to load' });
+  }
+});
+
 router.put('/:key', async (req: Request, res: Response) => {
   try {
     if (!guard(req, res)) return;

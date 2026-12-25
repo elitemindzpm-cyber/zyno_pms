@@ -10,7 +10,7 @@ import { postManualVoucher, postAccountingEvent, resolveUnitSl, refreshEventTota
 import { HttpError, sendDbError } from '../lib/errors';
 import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
-import { createLease, terminateLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
+import { createLease, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
 import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
@@ -572,6 +572,10 @@ router.post('/:table/update', async (req: Request, res: Response) => {
 
     // D5: Block edits to posted vouchers, posted accounting events, and their lines.
     await assertNotPostedLedgerRecord(modelName, model, where, 'modified');
+
+    if (modelName === 'units' && String(data.lease_status ?? '').toUpperCase() === 'VACANT') {
+      await assertUnitsHaveNoRunningLease(where);
+    }
 
     if (modelName === 'leases' && isTerminatedLease(data.lease_status)) {
       const targets = await model.findMany({ where, select: { id: true } });

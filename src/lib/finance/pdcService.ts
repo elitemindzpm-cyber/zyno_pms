@@ -1,5 +1,6 @@
 import { findUnitByName } from "@/lib/unit-lookup";
 import { db } from '../db';
+import { sameLeaseRows } from '../lease-refs';
 import { request as apiRequest } from '../api-client';
 import {
   postPdcCollection,
@@ -99,6 +100,7 @@ export interface ResolvedPdcContext {
   pdcId?: string;
   sl_no?: number;
   bank_id?: number;
+  lease_id?: string;
 }
 
 /** Parse numeric, `fin-<id>`, UUID, or synthetic local PDC identifiers. */
@@ -162,6 +164,21 @@ async function resolveUuidScope(args: {
     // fall through — caller keeps its placeholder context
   }
   return {};
+}
+
+/** The register holds either the lease's database id or its number: both, from whichever one is known. */
+async function leaseRefsOf(ref: unknown): Promise<unknown[]> {
+  const value = String(ref ?? '').trim();
+  if (!value) return [];
+  try {
+    const { data } = await db.from('leases').select('id, lease_number')
+      .eq(UUID_RE.test(value) ? 'id' : 'lease_number', value).limit(1);
+    const row = (data as any[] | null)?.[0];
+    if (row) return [value, row.id, row.lease_number];
+  } catch {
+    // the reference as given is still usable
+  }
+  return [value];
 }
 
 function addPositiveIds(target: Set<number>, ids: Array<number | undefined | null>) {
@@ -332,17 +349,18 @@ async function resolveGlContext(
               r.unit_id == null &&
               r.original_pdc_id == null,
           );
+          const sameLease = sameLeaseRows(unlinkedMatches as any[], await leaseRefsOf(finRow?.lease_id ?? hints?.leaseId ?? pdcRow?.lease_id));
           if (!finRow) {
             const scopedPool =
               pdcRow?.sl_no != null
                 ? finMatches.filter((r: any) => Number(r.original_pdc_id) === Number(pdcRow.sl_no))
-                : unlinkedMatches;
+                : sameLease;
             if (scopedPool.length) {
               finRow = scopedPool[0];
               addPositiveIds(finIdSet, scopedPool.map((r: any) => Number(r.id)));
             }
-          } else if (finIsUnlinked && unlinkedMatches.length) {
-            addPositiveIds(finIdSet, unlinkedMatches.map((r: any) => Number(r.id)));
+          } else if (finIsUnlinked && finRow.lease_id && sameLease.length) {
+            addPositiveIds(finIdSet, sameLease.map((r: any) => Number(r.id)));
           }
         }
       } catch {
@@ -361,7 +379,7 @@ async function resolveGlContext(
     (effectiveChq.includes('Flat') ? effectiveChq.split('-')[1] : undefined);
 
   const scope = await resolveUuidScope({
-    leaseId: hints?.leaseId ?? pdcRow?.lease_id,
+    leaseId: finRow?.lease_id ?? hints?.leaseId ?? pdcRow?.lease_id,
     unitCode: derivedUnit,
     propertyId: hints?.propertyId ?? pdcRow?.property_id ?? finRow?.property_id ?? null,
     propertyName: pdcRow?.property_name ?? finRow?.property_name ?? null,
@@ -451,6 +469,7 @@ async function resolveGlContext(
           ? Number(pdcRow.sl_no)
           : undefined,
     bank_id: finRow?.bank_id != null ? Number(finRow.bank_id) : undefined,
+    lease_id: finRow?.lease_id ?? hints?.leaseId ?? pdcRow?.lease_id ?? undefined,
   };
 }
 
@@ -638,7 +657,7 @@ async function findFallbackFinIds(ctx: ResolvedPdcContext): Promise<number[]> {
     if (ctx.cheque_number && ctx.amount > 0) {
       let q = db
         .from('fin_pdc_register')
-        .select('id, tenant_id, property_id, unit_id, original_pdc_id')
+        .select('id, tenant_id, property_id, unit_id, lease_id, original_pdc_id')
         .eq('cheque_number', ctx.cheque_number)
         .eq('amount', ctx.amount);
       if (ctx.maturity_date) {
@@ -653,7 +672,7 @@ async function findFallbackFinIds(ctx: ResolvedPdcContext): Promise<number[]> {
             r.unit_id == null &&
             r.original_pdc_id == null,
         );
-        const target = unlinked.length ? unlinked : data.length === 1 ? data : [];
+        const target = unlinked.length ? sameLeaseRows(unlinked as any[], await leaseRefsOf(ctx.lease_id)) : data.length === 1 ? data : [];
         return target.map((r: any) => Number(r.id)).filter((n: any) => n > 0);
       }
     }

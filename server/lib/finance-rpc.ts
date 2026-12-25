@@ -65,7 +65,20 @@ const SL_PREFIX: Record<string, string> = {
   '21500': 'Deposit - ',
 };
 
+/** Only these ledgers are kept per unit: tenant receivable, PDC in hand, PDC received and deposits. */
+export const UNIT_LEVEL_GLS = new Set(['12413', '12900', '21400', '21500']);
+
 export async function resolveUnitSl(unitId: string, propertyId: string, glCode: string, unitName?: string | null) {
+  // Bank, cash and revenue have no account per unit: use the ledger's own account. Creating one filled the chart of
+  // accounts with entries such as "12000 - BO61-44" under Bank.
+  if (!UNIT_LEVEL_GLS.has(glCode)) {
+    const own = await prisma.$queryRaw<{ sl_code: string; sl_name: string; coa_account_id: string | null }[]>`
+      SELECT account_code AS sl_code, account_name AS sl_name, id AS coa_account_id FROM fin_coa_accounts
+      WHERE account_code IN (${glCode + '001'}, ${glCode}) AND is_active = TRUE
+      ORDER BY CHAR_LENGTH(account_code) DESC LIMIT 1`;
+    if (!own.length) throw new HttpError(400, `Account ${glCode} is not in the chart of accounts.`);
+    return own;
+  }
   const existing = await prisma.$queryRaw<{ sl_code: string; sl_name: string; coa_account_id: string | null }[]>`
     SELECT sl_code, sl_name, coa_account_id FROM fin_unit_sl_accounts
     WHERE unit_id = ${unitId} AND gl_code = ${glCode} AND is_active = TRUE`;

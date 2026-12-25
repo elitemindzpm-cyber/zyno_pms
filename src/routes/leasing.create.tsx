@@ -1,5 +1,6 @@
 import { showDate } from "@/lib/date-utils";
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { closeLeaseInDb } from "@/lib/lease-close";
 import { kvStore } from "@/lib/kv-store";
 import { createFileRoute } from "@tanstack/react-router";
 import { createReservation as persistReservation, scheduleReservationExpiryNotification } from "@/lib/reservationService";
@@ -2145,41 +2146,23 @@ function LeasingPage() {
       const dbUnitStatus = (settlement.unitDisposition || "Available").toLowerCase().includes("maintenance")
         ? "Vacant - Under Maintenance"
         : "Available";
-      const matchedUnit = units.find((u) => u.unit === lease.unit);
-      if (matchedUnit?.id) {
-        db
-          .from("units")
-          .update({
-            status: dbUnitStatus,
-            lease_status: "VACANT",
-            current_tenant: null,
-            contract_no: null,
-            contract_start_date: null,
-            contract_end_date: null,
-            current_rent: null,
-            updated_at: new Date().toISOString(),
-          } as any)
-          .eq("id", matchedUnit.id)
-          .then(({ error }: { error: any }) => {
-            if (error) { console.error("[Checkout] Failed to vacate unit:", error.message); }
-            else { window.dispatchEvent(new Event("pms_data_updated")); }
-          });
-      }
-      const leaseDbId =
-        lease.reservationId && !String(lease.reservationId).startsWith("res-")
-          ? lease.reservationId
-          : !String(lease.id).startsWith("L-") && !String(lease.id).startsWith("res-")
-          ? lease.id
-          : null;
-      if (leaseDbId) {
-        db
-          .from("leases")
-          .update({ lease_status: "CLOSED", updated_at: new Date().toISOString() } as any)
-          .eq("id", leaseDbId)
-          .then(({ error }: { error: any }) => {
-            if (error) console.error("[Checkout] Failed to close lease:", error.message);
-          });
-      }
+      // The lease is closed first and the unit released only once that is saved, so a unit is never free while its
+      // lease still runs.
+      const moveOut = checkouts.find((c) => c.leaseId === lease.id)?.moveOutDate;
+      const reLet = leases.some((l) => l.id !== lease.id && l.unit === lease.unit && l.property === lease.property && !["closed", "checkout", "terminated", "cancelled", "renewed", "expired"].includes(String(l.status || "").toLowerCase()));
+      void closeLeaseInDb(lease, moveOut).then(async (problem) => {
+        if (problem) {
+          toast.error(`Lease for ${lease.unit} could not be closed in the database (${problem}). The unit was not released.`);
+          return;
+        }
+        if (!reLet && !(await updateUnitForLease({
+          status: dbUnitStatus, lease_status: "VACANT", current_tenant: null, contract_no: null,
+          contract_start_date: null, contract_end_date: null, current_rent: null, updated_at: new Date().toISOString(),
+        }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property }))) {
+          toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
+        }
+        window.dispatchEvent(new Event("pms_data_updated"));
+      });
     }
   }
 
@@ -2387,22 +2370,21 @@ function LeasingPage() {
       ? "Vacant - Under Maintenance"
       : "Available") as Unit["status"];
     setUnits((items) => items.map((item) => (item.unit === lease.unit && String((item as any).property || "").trim().toLowerCase() === String(lease.property || "").trim().toLowerCase() ? { ...item, status: releasedStatus } : item)));
-    // Exactly this lease's unit ("Flat02" exists in every property).
-    void updateUnitForLease({
-      status: releasedStatus,
-      lease_status: "VACANT",
-      current_tenant: null,
-      contract_no: null,
-      contract_start_date: null,
-      contract_end_date: null,
-      current_rent: null,
-      updated_at: new Date().toISOString(),
-    }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property })
-      .then((ok) => {
-        if (!ok) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
-        else window.dispatchEvent(new Event("pms_data_updated"));
-      });
-    toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
+    // The tenant has left: the lease is closed with the move-out date, then exactly this lease's unit is released
+    // ("Flat02" exists in every property).
+    void closeLeaseInDb(lease, checkout.moveOutDate || today.toISOString().split("T")[0]).then(async (problem) => {
+      if (problem) {
+        toast.error(`Lease for ${lease.unit} could not be closed in the database (${problem}). The unit was not released.`);
+        return;
+      }
+      const released = await updateUnitForLease({
+        status: releasedStatus, lease_status: "VACANT", current_tenant: null, contract_no: null,
+        contract_start_date: null, contract_end_date: null, current_rent: null, updated_at: new Date().toISOString(),
+      }, { unitId: (lease as any).unitId, unitName: lease.unit, propertyId: (lease as any).propertyId, propertyName: lease.property });
+      if (!released) toast.error(`Unit ${lease.unit} could not be released in the database. Update it from Units.`);
+      else toast.success(`Unit ${lease.unit} is now available for a new lease. Deposit settlement remains open.`);
+      window.dispatchEvent(new Event("pms_data_updated"));
+    });
 
     recordAudit({
       stage: "Check-Out Inspection",
