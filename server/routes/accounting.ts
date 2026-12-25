@@ -1,6 +1,6 @@
 // server/routes/accounting.ts
 // Finance / GL / Accounting Events endpoints
-import { creditsByInvoice, isRentInvoiceEvent, takeCredit } from '../lib/vacate-reversal';
+import { creditNoteProblem, creditsByInvoice, isRentInvoiceEvent, takeCredit } from '../lib/vacate-reversal';
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -1498,7 +1498,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
     const result = await txn(async (tx) => {
       const events = await tx.$queryRaw<any[]>`
         SELECT id, reference_number, posting_date, metadata, source_type, reversed_by_event_id FROM fin_accounting_events
-         WHERE lease_id = ${lease.id} AND status = 'POSTED' ORDER BY posting_date ASC`;
+         WHERE lease_id = ${lease.id} AND status = 'POSTED' ORDER BY posting_date ASC FOR UPDATE`;
       const refs = events.map((ev) => String(ev.reference_number || '')).filter(Boolean);
       const notes = refs.length
         ? await tx.$queryRaw<any[]>`SELECT linked_invoice, amount FROM fin_credit_debit_notes
@@ -1547,7 +1547,7 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
         // Rent already given back by a credit note is not reversed a second time.
         amount = takeCredit(credited, ref, amount);
         if (amount <= 0) continue;
-        await postManualVoucher({
+        const posted = await postManualVoucher({
           voucher_date: new Date().toISOString().slice(0, 10),
           voucher_type: 'Journal',
           // No reference: it takes the next JV number, like every other journal. The invoice is named in the description.
@@ -1565,6 +1565,8 @@ router.post('/early-vacate-reversals', async (req: Request, res: Response) => {
           created_by: userId,
           idempotency_key: reversalKey,
         }, tx);
+        // The invoice is settled by what was reversed. Left "Pending", it was credited or collected again.
+        await settleInvoiceByCredit(tx, ref, amount, posted?.[0]?.voucher_number ?? null);
         count += 1;
         total = money2(total + amount);
       }
@@ -2622,6 +2624,52 @@ router.get('/vat-config', async (_req: Request, res: Response) => {
   } catch (e: any) { fail(res, 'vat-config', e, 'Failed to load VAT configuration'); }
 });
 
+/** Marks an invoice settled by rent given back (credit note or early move-out), without a receipt. */
+async function settleInvoiceByCredit(tx: any, invoiceNo: string, credit: number, voucherNumber: string | null) {
+  const rows = await tx.$queryRaw<any[]>`SELECT id, amount, paid_amount, status FROM fin_ar_invoices WHERE invoice_no = ${invoiceNo} LIMIT 1 FOR UPDATE`;
+  if (!rows.length || String(rows[0].status) === 'Paid') return;
+  const total = money2(rows[0].amount);
+  const paid = money2(rows[0].paid_amount || 0);
+  const applied = Math.min(credit, Math.max(0, money2(total - paid)));
+  if (applied <= 0.005) return;
+  const newPaid = money2(paid + applied);
+  await tx.$executeRaw`UPDATE fin_ar_invoices
+    SET paid_amount = ${newPaid}, status = ${newPaid >= total - 0.005 ? 'Paid' : 'Partial'},
+        receipt_voucher_number = COALESCE(receipt_voucher_number, ${voucherNumber}), updated_at = NOW(6)
+    WHERE id = ${String(rows[0].id)}`;
+}
+
+/** Refuses a credit note for rent that an early move-out has already reversed. */
+async function assertCreditStillOwed(tx: any, invoiceNo: string, amount: number, lock = false) {
+  const invoice = await tx.$queryRaw<any[]>`SELECT id, total_debit FROM fin_accounting_events
+    WHERE reference_number = ${invoiceNo} AND status = 'POSTED'`;
+  if (!invoice.length) return;
+  // While posting, a move-out and a credit note for the same invoice run one after the other. The entry is locked by its
+  // id (reference_number has no index, so locking on it would hold up every posting), and the reversals are read with a
+  // lock so one saved a moment ago is seen.
+  const forUpdate = lock ? Prisma.sql`FOR UPDATE` : Prisma.empty;
+  const reversals: any[] = [];
+  for (const ev of invoice) {
+    if (lock) await tx.$queryRaw<any[]>`SELECT id FROM fin_accounting_events WHERE id = ${ev.id} FOR UPDATE`;
+    reversals.push(...await tx.$queryRaw<any[]>`SELECT reference_number, total_debit FROM fin_accounting_events
+      WHERE source_type = 'EARLY_VACATE_REVERSAL' AND idempotency_key LIKE ${`EVACATE|%|${ev.id}`}
+        AND status = 'POSTED' AND reversed_by_event_id IS NULL ${forUpdate}`);
+  }
+  if (!reversals.length) return;
+  const notes = await tx.$queryRaw<any[]>`SELECT linked_invoice, amount FROM fin_credit_debit_notes
+    WHERE note_type = 'CREDIT' AND status = 'POSTED' AND linked_invoice = ${invoiceNo}`;
+  const sum = (rows: any[]) => rows.reduce((t, r) => t + (Number(r.total_debit) || 0), 0);
+  const problem = creditNoteProblem({
+    invoiceNo,
+    invoiceAmount: sum(invoice),
+    reversed: sum(reversals),
+    credited: creditsByInvoice(notes).get(invoiceNo) || 0,
+    amount,
+    journals: reversals.map((r) => String(r.reference_number || '')).filter(Boolean),
+  });
+  if (problem) { const err: any = new Error(problem); err.status = 409; throw err; }
+}
+
 // E3 / D6: Credit & Debit Notes (table-backed, with atomic GL voucher posting)
 router.get('/credit-debit-notes', async (req: Request, res: Response) => {
   try {
@@ -2650,6 +2698,9 @@ router.post('/credit-debit-notes', async (req: Request, res: Response) => {
     const noteNumber = String(b.note_number || '').trim() ||
       `${noteType === 'CREDIT' ? 'CN' : 'DN'}-${date.slice(0, 4)}-${String(Date.now()).slice(-6)}`;
     const partyType = String(b.party_type || (noteType === 'CREDIT' ? 'Tenant' : 'Vendor'));
+    if (noteType === 'CREDIT' && partyType.toLowerCase() !== 'vendor' && b.linked_invoice) {
+      await assertCreditStillOwed(prisma, String(b.linked_invoice), amount);
+    }
     let partyId: string | null = b.party_id ? String(b.party_id) : null;
     if (!partyId && partyType.toLowerCase() !== 'vendor') {
       if (b.linked_invoice) {
@@ -2707,6 +2758,9 @@ router.post('/credit-debit-notes/:id/action', async (req: Request, res: Response
       if (note.status === 'POSTED') { const err: any = new Error('Note is already posted'); err.status = 409; throw err; }
       const amt = money2(note.amount);
       const isVendor = String(note.party_type).toLowerCase() === 'vendor';
+      if (note.note_type === 'CREDIT' && !isVendor && note.linked_invoice) {
+        await assertCreditStillOwed(tx, String(note.linked_invoice), amt, true);
+      }
       // A vendor note moves the supplier's own ledger (21000xxx), the same one its invoices and payments use.
       const vendorName = String(note.party_name || '').trim();
       const controlCode = isVendor
@@ -2763,20 +2817,7 @@ router.post('/credit-debit-notes/:id/action', async (req: Request, res: Response
       // A posted Tenant Credit Note linked to an AR invoice settles (or partially settles) that invoice so ageing and
       // receivable status reflect the credit immediately without needing a separate receipt.
       if (note.note_type === 'CREDIT' && !isVendor && note.linked_invoice) {
-        const invRows = await tx.$queryRaw<any[]>`SELECT id, amount, paid_amount, status FROM fin_ar_invoices WHERE invoice_no = ${String(note.linked_invoice)} LIMIT 1 FOR UPDATE`;
-        if (invRows.length && String(invRows[0].status) !== 'Paid') {
-          const totalAmount = money2(invRows[0].amount);
-          const currentPaid = money2(invRows[0].paid_amount || 0);
-          const remaining = money2(totalAmount - currentPaid);
-          const applyAmt = Math.min(amt, Math.max(0, remaining));
-          if (applyAmt > 0.005) {
-            const newPaid = money2(currentPaid + applyAmt);
-            const newStatus = newPaid >= totalAmount - 0.005 ? 'Paid' : 'Partial';
-            await tx.$executeRaw`UPDATE fin_ar_invoices
-              SET paid_amount = ${newPaid}, status = ${newStatus}, receipt_voucher_number = COALESCE(receipt_voucher_number, ${voucherNumber}), updated_at = NOW(6)
-              WHERE id = ${String(invRows[0].id)}`;
-          }
-        }
+        await settleInvoiceByCredit(tx, String(note.linked_invoice), amt, voucherNumber);
       }
       return { ...note, status: 'POSTED', voucher_number: voucherNumber, party_id: note.party_id ?? customerId };
     });

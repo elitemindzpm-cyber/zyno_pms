@@ -28,3 +28,18 @@ export function takeCredit(credited: Map<string, number>, invoiceNo: string, une
   if (used > 0) credited.set(invoiceNo, money(available - used));
   return money(unearned - used);
 }
+
+/**
+ * Why a credit note cannot be given on an invoice whose rent an early move-out has reversed, or null when it can.
+ * Only what the move-out and earlier credit notes left standing may still be credited.
+ */
+export function creditNoteProblem(c: { invoiceNo: string; invoiceAmount: number; reversed: number; credited: number; amount: number; journals: string[] }): string | null {
+  if (c.reversed <= 0) return null;
+  const left = Math.max(0, money(c.invoiceAmount - c.reversed - c.credited));
+  if (c.amount <= left + 0.005) return null;
+  const by = c.journals.length ? ` (${c.journals.join(", ")})` : "";
+  const start = `The early move-out already reversed QAR ${money(c.reversed).toLocaleString("en-US")} of invoice ${c.invoiceNo}${by}.`;
+  return left > 0
+    ? `${start} At most QAR ${left.toLocaleString("en-US")} can still be credited.`
+    : `${start} Nothing is left to credit.`;
+}
