@@ -21,7 +21,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { useAppData } from "@/lib/app-data-context";
 import { fetchAssets, updateAsset, db, type Asset as DbAsset } from "@/lib/db";
 import { postVoucherWithLines } from "@/lib/finance/voucher-persist";
-import { generateLeaseAgreementBlob } from "@/components/lease-agreement-template";
+import { leaseDepositFacts, printBilingualLeaseContract } from "@/lib/qatar-lease-contract";
 import { LeaseRenewalStepperModal, type RenewalSubmitData } from "@/components/lease-renewal-stepper-modal";
 import { getTodayIST, getCurrentISTDate, formatDateDDMMYYYY } from "@/lib/date-utils";
 import {
@@ -1893,7 +1893,7 @@ function LeasingPage() {
 
   async function downloadLeaseAgreement(lease: Lease) {
     try {
-      const blob = await generateLeaseAgreementBlob({
+      printBilingualLeaseContract({
         tenantName: lease.tenantName,
         landlordName: "Landlord",
         propertyAddress: lease.property,
@@ -1901,7 +1901,7 @@ function LeasingPage() {
         startDate: lease.startDate,
         endDate: lease.endDate,
         monthlyRent: lease.monthlyRent,
-        securityDeposit: lease.securityDeposit,
+        ...leaseDepositFacts(lease, leases),
         depositNonRefundable: "QR 0 or as agreed",
         leaseNo: `LES-${lease.id}`,
         paymentFrequency: lease.paymentFrequency,
@@ -1928,14 +1928,6 @@ function LeasingPage() {
           };
         })(),
       });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${lease.tenantName.replace(/\W+/g, "-")}-${lease.unit}-Lease-Agreement.pdf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
       alert("Failed to generate lease agreement PDF. Please try again.");
