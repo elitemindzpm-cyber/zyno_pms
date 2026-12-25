@@ -2121,7 +2121,7 @@ export function BulkPdcDepositModal({
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Rent Period:</span>
-                          <span>{inspectRow.rentFromDate} to {inspectRow.rentToDate}</span>
+                          <span>{showDate(inspectRow.rentFromDate)} to {showDate(inspectRow.rentToDate)}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Amount:</span>

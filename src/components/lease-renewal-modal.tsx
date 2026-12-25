@@ -1431,7 +1431,7 @@ export function LeaseRenewalModal({
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Term Dates:</span>
-                        <span className="font-medium">{startDate} to {endDate}</span>
+                        <span className="font-medium">{showDate(startDate)} to {showDate(endDate)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Monthly Rent:</span>

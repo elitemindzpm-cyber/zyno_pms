@@ -11,6 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { db } from "@/lib/db";
+import { FinCostCentersApi } from "@/lib/db-finance";
 import { getDocumentBranding } from "@/lib/document-branding";
 
 export type EntryState = "DRAFT" | "POSTED";
@@ -24,8 +27,15 @@ type EntryLine = {
   description: string;
   property_id: string | null;
   property_name: string;
+  unit_id?: string | null;
   unit_ref?: string;
+  cost_center_id?: string | null;
+  cost_center_name?: string;
 };
+
+const HEAD_OFFICE = "head-office";
+/** Property / unit, then the cost center the line is charged to. */
+const placeOf = (l: EntryLine) => [[l.property_name, l.unit_ref].filter(Boolean).join(" / "), l.cost_center_name].filter(Boolean).join(" · ");
 
 type EntryData = {
   voucher_number: string;
@@ -96,8 +106,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid 
 <table class="meta"><tr><td><b>Voucher #</b> ${esc(e.voucher_number)}</td><td><b>Date</b> ${esc(e.date)}</td></tr>
 <tr><td><b>Reference</b> ${esc(e.reference_no || "-")}</td><td>${e.ap_invoice ? `<b>Vendor</b> ${esc(e.ap_invoice.vendor)} &nbsp; <b>Due</b> ${esc(e.ap_invoice.due_date)}` : ""}</td></tr>
 <tr><td colspan="2"><b>Narration</b> ${esc(e.description)}</td></tr></table>
-<table><thead><tr><th>#</th><th>Account</th><th>Property / Unit</th><th>Description</th><th class="r">Debit (QAR)</th><th class="r">Credit (QAR)</th></tr></thead><tbody>
-${e.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.account_code)} - ${esc(l.account_name)}</td><td>${esc([l.property_name, l.unit_ref].filter(Boolean).join(" / "))}</td><td>${esc(l.description)}</td><td class="r">${l.debit ? fmt(l.debit) : ""}</td><td class="r">${l.credit ? fmt(l.credit) : ""}</td></tr>`).join("")}
+<table><thead><tr><th>#</th><th>Account</th><th>Property / Unit / Cost Center</th><th>Description</th><th class="r">Debit (QAR)</th><th class="r">Credit (QAR)</th></tr></thead><tbody>
+${e.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.account_code)} - ${esc(l.account_name)}</td><td>${esc(placeOf(l))}</td><td>${esc(l.description)}</td><td class="r">${l.debit ? fmt(l.debit) : ""}</td><td class="r">${l.credit ? fmt(l.credit) : ""}</td></tr>`).join("")}
 <tr><th colspan="4">Total</th><th class="r">${fmt(totalDr)}</th><th class="r">${fmt(totalCr)}</th></tr></tbody></table>
 <div class="sig"><div>Prepared By</div><div>Checked By</div><div>Approved By</div></div>
 <script>window.onload=function(){window.print();}</script></body></html>`);
@@ -153,6 +163,21 @@ export function EntryVoucherDialog({
       .catch(() => setCoa([]));
   }, [editing, coa.length]);
 
+  // Choices for a line's property, unit and cost center.
+  const [places, setPlaces] = useState<{ properties: Array<{ id: string; title: string }>; units: Array<{ id: string; property_id: string; unit_ref: string }>; costCenters: Array<{ id: string; name: string }> }>({ properties: [], units: [], costCenters: [] });
+  useEffect(() => {
+    if (!editing || places.properties.length) return;
+    Promise.all([db.from("properties").select("id, title"), db.from("units").select("id, property_id, unit_ref"), FinCostCentersApi.fetchAll()])
+      .then(([p, u, cc]: any[]) => setPlaces({
+        properties: (p?.data || []).filter((x: any) => x.title).map((x: any) => ({ id: String(x.id), title: String(x.title) }))
+          .sort((a: any, b: any) => a.title.localeCompare(b.title, undefined, { numeric: true })),
+        units: (u?.data || []).filter((x: any) => x.unit_ref).map((x: any) => ({ id: String(x.id), property_id: String(x.property_id || ""), unit_ref: String(x.unit_ref) }))
+          .sort((a: any, b: any) => a.unit_ref.localeCompare(b.unit_ref, undefined, { numeric: true })),
+        costCenters: (cc || []).map((x: any) => ({ id: String(x.id), name: String(x.name) })),
+      }))
+      .catch((e: any) => toast.error(e?.message || "Could not load the properties and cost centers"));
+  }, [editing, places.properties.length]);
+
   const coaName = useMemo(() => new Map(coa.map((a) => [a.code, a.name])), [coa]);
   const totalDr = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
   const totalCr = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
@@ -160,6 +185,14 @@ export function EntryVoucherDialog({
   const isDraft = entry?.entry_state === "DRAFT";
 
   const updateLine = (i: number, patch: Partial<EntryLine>) => setLines((cur) => cur.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+
+  /** Only a changed property, unit or cost center is sent, so older lines keep what they have. */
+  function changedPlace(l: EntryLine) {
+    const was = l.id ? entry?.lines.find((x) => x.id === l.id) : undefined;
+    const out: Record<string, string | null> = {};
+    for (const k of ["property_id", "unit_id", "cost_center_id"] as const) if (!was || (was[k] || null) !== (l[k] || null)) out[k] = l[k] || null;
+    return out;
+  }
 
   async function save() {
     if (!entry) return;
@@ -171,7 +204,7 @@ export function EntryVoucherDialog({
         body: JSON.stringify({
           date,
           description,
-          lines: lines.map((l) => ({ id: l.id, account_code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description, property_id: l.property_id })),
+          lines: lines.map((l) => ({ id: l.id, account_code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description, ...changedPlace(l) })),
         }),
       } as any);
       toast.success(`${entry.voucher_number} saved`);
@@ -244,7 +277,7 @@ export function EntryVoucherDialog({
               <thead>
                 <tr className="bg-muted text-muted-foreground">
                   <th className="p-1.5 text-left">Account</th>
-                  <th className="p-1.5 text-left">Property / Unit</th>
+                  <th className="p-1.5 text-left">Property / Unit / Cost Center</th>
                   <th className="p-1.5 text-left">Description</th>
                   <th className="p-1.5 text-right w-32">Debit</th>
                   <th className="p-1.5 text-right w-32">Credit</th>
@@ -272,7 +305,41 @@ export function EntryVoucherDialog({
                         <span><span className="font-mono">{l.account_code}</span> - {l.account_name}</span>
                       )}
                     </td>
-                    <td className="p-1.5">{[l.property_name, l.unit_ref].filter(Boolean).join(" / ") || "—"}</td>
+                    <td className="p-1.5 min-w-[200px]">
+                      {editing ? (
+                        <div className="space-y-1">
+                          <SearchableSelect
+                            value={l.property_id || HEAD_OFFICE}
+                            onValueChange={(v) => {
+                              const p = places.properties.find((x) => x.id === v);
+                              if ((p?.id || null) !== l.property_id) updateLine(i, { property_id: p?.id || null, property_name: p?.title || "", unit_id: null, unit_ref: "" });
+                            }}
+                            options={[{ label: "Head Office / Corporate", value: HEAD_OFFICE }, ...places.properties.map((p) => ({ label: p.title, value: p.id }))]}
+                            placeholder="Property..." emptyText="No matching property"
+                          />
+                          {l.property_id && (
+                            <SearchableSelect
+                              value={l.unit_id || "none"}
+                              onValueChange={(v) => {
+                                const u = places.units.find((x) => x.id === v);
+                                updateLine(i, { unit_id: u?.id || null, unit_ref: u?.unit_ref || "" });
+                              }}
+                              options={[{ label: "No unit", value: "none" }, ...places.units.filter((u) => u.property_id === l.property_id).map((u) => ({ label: u.unit_ref, value: u.id }))]}
+                              placeholder="Unit..." emptyText="No matching unit"
+                            />
+                          )}
+                          <SearchableSelect
+                            value={l.cost_center_id || "none"}
+                            onValueChange={(v) => {
+                              const cc = places.costCenters.find((x) => x.id === v);
+                              updateLine(i, { cost_center_id: cc?.id || null, cost_center_name: cc?.name || "" });
+                            }}
+                            options={[{ label: "No cost center", value: "none" }, ...places.costCenters.map((x) => ({ label: x.name, value: x.id }))]}
+                            placeholder="Cost center..." emptyText="No matching cost center"
+                          />
+                        </div>
+                      ) : placeOf(l) || "—"}
+                    </td>
                     <td className="p-1.5">
                       {editing ? <Input className="h-7 text-xs" value={l.description} onChange={(e) => updateLine(i, { description: e.target.value })} /> : l.description}
                     </td>

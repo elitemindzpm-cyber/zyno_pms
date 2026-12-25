@@ -14,6 +14,34 @@ export const outstandingQty = (ordered: unknown, accepted: unknown): number => M
 export const shippableQty = (ordered: unknown, accepted: unknown, inTransit: unknown): number =>
   Math.max(0, qty(outstandingQty(ordered, accepted) - qty(inTransit)));
 
+/** Warehouses and stores in the order they were added. The main store is always first, the same as on screen. */
+export const DEFAULT_STORE = 'Main Facility Stores';
+export function storeList(saved: unknown): string[] {
+  let names: string[] = [];
+  try {
+    const parsed = JSON.parse(String(saved || '[]'));
+    if (Array.isArray(parsed)) names = parsed.map(String);
+  } catch { /* unreadable list: only the main store is known */ }
+  return [DEFAULT_STORE, ...names.filter((n) => n && n !== DEFAULT_STORE)];
+}
+
+/** A store's reference number is its place in the list (01, 02, ...). New stores are added at the end, so it never changes. */
+export function storeNumber(stores: string[], name: string): string | null {
+  const at = stores.findIndex((s) => s.toLowerCase() === name.trim().toLowerCase());
+  return at < 0 ? null : String(at + 1).padStart(2, '0');
+}
+
+/** Receipt remarks: the supplier's document numbers on their own rows, then the free text. */
+export function receiptRemarks(deliveryNote: unknown, supplierInvoice: unknown, remarks: unknown): string | null {
+  const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const rows = [
+    clean(deliveryNote) && `Delivery note: ${clean(deliveryNote)}`,
+    clean(supplierInvoice) && `Supplier invoice: ${clean(supplierInvoice)}`,
+    String(remarks ?? '').trim(),
+  ].filter(Boolean);
+  return rows.length ? rows.join('\n') : null;
+}
+
 /** Error text when a delivery cannot be received, or null when it can. */
 export function receiptError(name: string, outstanding: number, accepted: number, rejected: number): string | null {
   if (accepted < 0 || rejected < 0) return `${name}: quantities cannot be negative`;

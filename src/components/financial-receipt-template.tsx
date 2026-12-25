@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, pdf } from '@react-pdf/renderer';
 import type { FinancialReceipt } from '@/lib/finance/financial-receipt-service';
@@ -68,7 +69,7 @@ function FinancialReceiptDocument({ receipt }: { receipt: FinancialReceipt }) {
             <View style={styles.row}><Text style={styles.label}>Reference</Text><Text style={styles.value}>{receipt.reference_no || receipt.instrument_reference || '-'}</Text></View>
           </View>
           <View style={styles.column}>
-            <View style={styles.row}><Text style={styles.label}>Receipt Date</Text><Text style={styles.value}>{receipt.receipt_date}</Text></View>
+            <View style={styles.row}><Text style={styles.label}>Receipt Date</Text><Text style={styles.value}>{showDate(receipt.receipt_date)}</Text></View>
             <View style={styles.row}><Text style={styles.label}>Voucher No.</Text><Text style={styles.value}>{voucherNumber}</Text></View>
             <View style={styles.row}><Text style={styles.label}>Payment Method</Text><Text style={styles.value}>{receipt.payment_method || '-'}</Text></View>
             <View style={styles.row}><Text style={styles.label}>Source</Text><Text style={styles.value}>{receipt.source_type || '-'}</Text></View>

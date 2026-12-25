@@ -8750,14 +8750,14 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">QID / National ID No.</span>
                       <span className="font-mono font-bold text-foreground">{viewCustomerData.qatarId || "—"}</span>
                       {viewCustomerData.qidExpiryDate && (
-                        <span className="text-muted-foreground block text-[10px] mt-0.5">Expiry: {viewCustomerData.qidExpiryDate}</span>
+                        <span className="text-muted-foreground block text-[10px] mt-0.5">Expiry: {showDate(viewCustomerData.qidExpiryDate)}</span>
                       )}
                     </div>
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Passport No.</span>
                       <span className="font-mono font-bold text-foreground">{viewCustomerData.passport || "—"}</span>
                       {viewCustomerData.passportExpiryDate && (
-                        <span className="text-muted-foreground block text-[10px] mt-0.5">Expiry: {viewCustomerData.passportExpiryDate}</span>
+                        <span className="text-muted-foreground block text-[10px] mt-0.5">Expiry: {showDate(viewCustomerData.passportExpiryDate)}</span>
                       )}
                     </div>
                   </div>
@@ -8797,17 +8797,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">CR No.</span>
                       <span className="font-mono font-bold">{viewCustomerData.crNumber || "—"}</span>
-                      {viewCustomerData.crExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {viewCustomerData.crExpiryDate}</span>}
+                      {viewCustomerData.crExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {showDate(viewCustomerData.crExpiryDate)}</span>}
                     </div>
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Trade Licence No.</span>
                       <span className="font-mono font-bold">{viewCustomerData.tradeLicenceNo || "—"}</span>
-                      {viewCustomerData.tradeLicenceExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {viewCustomerData.tradeLicenceExpiryDate}</span>}
+                      {viewCustomerData.tradeLicenceExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {showDate(viewCustomerData.tradeLicenceExpiryDate)}</span>}
                     </div>
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Computer Card No.</span>
                       <span className="font-mono font-bold">{viewCustomerData.computerCardNo || "—"}</span>
-                      {viewCustomerData.computerCardExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {viewCustomerData.computerCardExpiryDate}</span>}
+                      {viewCustomerData.computerCardExpiryDate && <span className="text-muted-foreground block text-[10px] mt-0.5">Exp: {showDate(viewCustomerData.computerCardExpiryDate)}</span>}
                     </div>
                     <div className="p-2.5 rounded-lg bg-background border">
                       <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Tax Identification (TIN)</span>

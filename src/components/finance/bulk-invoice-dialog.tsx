@@ -1280,7 +1280,7 @@ export function BulkInvoiceDialog({
                       BULK INVOICE BATCH
                     </span>
                     <p className="text-xs text-muted-foreground mt-1">Period: {billingPeriodLabel}</p>
-                    <p className="text-xs text-muted-foreground">Date: {issueDate}</p>
+                    <p className="text-xs text-muted-foreground">Date: {showDate(issueDate)}</p>
                   </div>
                 </div>
 

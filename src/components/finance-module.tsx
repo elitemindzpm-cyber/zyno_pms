@@ -2,7 +2,7 @@ import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { COMMON_GL_ACCOUNTS, BANK_GL_ACCOUNTS, PARTY_VENDORS, PARTY_CUSTOMERS, EXPENSE_GL_OPTIONS, REVENUE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearch, useNavigate } from "@tanstack/react-router";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,10 @@ import { InvoiceViewDialog } from "@/components/finance/invoice-view-dialog";
 import { PropertyWiseProfitAndLossSubModule, PropertyWiseDetailedPnlSubModule } from "@/components/finance/property-wise-pnl";
 import { UnbilledUnitsReportSubModule } from "@/components/finance/unbilled-units-report";
 import { ArApAgingReportSubModule } from "@/components/finance/ar-ap-aging-report";
+import { VehicleExpenseReportSubModule } from "@/components/finance/vehicle-expense-report";
+import { BalanceSheetSubModule } from "@/components/finance/balance-sheet-submodule";
+import { parseVehicle, VEHICLE_MANAGER } from "@/lib/finance/vehicle-expenses";
+import { downloadCsv } from "@/lib/download-csv";
 import { VendorStatementSubModule } from "@/components/finance/vendor-statement-submodule";
 import { EmployeeCashCollectionStatement } from "@/components/finance/employee-cash-collection-statement";
 import { PdcMaturityForecastReportSubModule } from "@/components/finance/pdc-maturity-report";
@@ -705,20 +709,6 @@ function CustomerListSubModule() {
   );
 }
 
-export interface CompanyVehicleCostCenter {
-  sno: number;
-  vehicleNo: string;
-  code: string;
-  vehicleName: string;
-  model: string;
-  brandName: string;
-  name: string;
-  type: "Vehicle";
-  manager: string;
-}
-
-export const COMPANY_VEHICLE_COST_CENTERS: CompanyVehicleCostCenter[] = [];
-
 function CostCenterSubModule() {
   const { units: sharedUnits } = useAppData();
   const [data, setData] = useState<FinCostCenter[]>([]);
@@ -745,11 +735,8 @@ function CostCenterSubModule() {
     setOpen(false);
   }
 
-  const filteredData = data.filter((row: any) => {
-    if (filterType === "ALL") return true;
-    const rowType = row.type || (row.manager === "Fleet & Transport" || COMPANY_VEHICLE_COST_CENTERS.some(v => v.code === String(row.code)) ? "Vehicle" : "Property");
-    return rowType === filterType;
-  });
+  const typeOf = (row: any) => row.type || (row.manager === VEHICLE_MANAGER ? "Vehicle" : /^EMP/i.test(String(row.code)) ? "Employee" : "Property");
+  const filteredData = data.filter((row: any) => filterType === "ALL" || typeOf(row) === filterType);
 
   return (
     <div className="space-y-4">
@@ -772,7 +759,7 @@ function CostCenterSubModule() {
               onClick={() => setFilterType("Vehicle")}
               className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${filterType === "Vehicle" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
-              Company Vehicles ({COMPANY_VEHICLE_COST_CENTERS.length})
+              Company Vehicles ({data.filter(row => typeOf(row) === "Vehicle").length})
             </button>
             <button
               type="button"
@@ -801,8 +788,8 @@ function CostCenterSubModule() {
           </TableHeader>
           <TableBody>
             {filteredData.map((row: any) => {
-              const veh = COMPANY_VEHICLE_COST_CENTERS.find(v => v.code === String(row.code));
-              const isVehicle = row.type === "Vehicle" || Boolean(veh);
+              const isVehicle = typeOf(row) === "Vehicle";
+              const veh = isVehicle ? parseVehicle(row) : undefined;
               return (
                 <TableRow key={row.id} className="hover:bg-muted/30 text-xs">
                   <TableCell className="font-mono font-bold text-primary">{row.code}</TableCell>
@@ -812,7 +799,7 @@ function CostCenterSubModule() {
                   <TableCell>{row.brandName || veh?.brandName || "—"}</TableCell>
                   <TableCell>
                     <Badge variant={isVehicle ? "default" : "outline"} className="text-[10px]">
-                      {isVehicle ? "Company Vehicle" : (row.type || "Property")}
+                      {isVehicle ? "Company Vehicle" : typeOf(row)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-xs">{row.manager || (isVehicle ? "Fleet & Transport" : "Site Manager")}</TableCell>
@@ -4936,11 +4923,6 @@ function PayableInvoiceSubModule() {
                               <SelectItem value="Al Ameen Real Estate Head Office" className="font-semibold text-purple-700">
                                 🏢 Al Ameen Real Estate Head Office
                               </SelectItem>
-                              {COMPANY_VEHICLE_COST_CENTERS.map(veh => (
-                                <SelectItem key={veh.code} value={veh.name} className="text-xs font-medium text-blue-700">
-                                  🚗 Vehicle No: {veh.vehicleNo} — {veh.vehicleName} ({veh.brandName}{veh.model && veh.model !== "—" ? ` ${veh.model}` : ""})
-                                </SelectItem>
-                              ))}
                               {propertiesList.map(propName => (
                                 <SelectItem key={propName} value={propName} className="text-xs">
                                   {propName}
@@ -6114,11 +6096,6 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                   <SelectTrigger className="h-8 text-xs bg-background"><SelectValue placeholder={type === "Payment Voucher" ? "Not property-specific (Optional)" : "Select Property or Vehicle Cost Center"} /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All / Corporate">All / Not Property-Specific</SelectItem>
-                    {COMPANY_VEHICLE_COST_CENTERS.map(veh => (
-                      <SelectItem key={veh.code} value={veh.name}>
-                        🚗 Vehicle No: {veh.vehicleNo} — {veh.vehicleName} ({veh.brandName}{veh.model && veh.model !== "—" ? ` ${veh.model}` : ""})
-                      </SelectItem>
-                    ))}
                     {propertiesList.map(p => (
                       <SelectItem key={p} value={p}>{p}</SelectItem>
                     ))}
@@ -8337,7 +8314,7 @@ function BankReconciliationSubModule() {
             {[...bankReconciliations].sort((a, b) => String(b.statement_date || "").localeCompare(String(a.statement_date || ""))).map((r) => (
               <TableRow key={r.id} className="text-xs">
                 <TableCell className="font-mono">{r.account_number}</TableCell>
-                <TableCell>{r.statement_date}</TableCell>
+                <TableCell>{showDate(r.statement_date)}</TableCell>
                 <TableCell className="text-right font-mono">{Number(r.book_balance).toLocaleString()}</TableCell>
                 <TableCell className="text-right font-mono">{Number(r.statement_balance).toLocaleString()}</TableCell>
                 <TableCell className="text-right font-mono">{Number(r.difference ?? 0).toLocaleString()}</TableCell>
@@ -8367,7 +8344,7 @@ function BankReconciliationStatementListSubModule() {
           <div key={item.id} className="border rounded-lg p-3.5 bg-card flex justify-between items-center text-xs shadow-sm">
             <div>
               <p className="font-semibold text-foreground">{item.title}</p>
-              <p className="text-[11px] text-muted-foreground">Entry Date: <span className="font-mono">{item.entry_date}</span> • Period: {item.period} • Certified Balance: <strong className="text-emerald-600">{item.balance}</strong></p>
+              <p className="text-[11px] text-muted-foreground">Entry Date: <span className="font-mono">{showDate(item.entry_date)}</span> • Period: {item.period} • Certified Balance: <strong className="text-emerald-600">{item.balance}</strong></p>
             </div>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => toast.success(`Exporting Statement PDF for ${item.title}`)}>
               <Download className="h-3 w-3" /> PDF Statement
@@ -8390,6 +8367,8 @@ type TrialBalanceAccount = {
   debit: number;
   credit: number;
   balance: number;
+  /** Chart of accounts heading, e.g. "Current Assets". */
+  group?: string;
 };
 
 /** Trial balance accounts for a period, computed by the backend from posted voucher lines. */
@@ -8503,6 +8482,14 @@ function TrialBalanceSimpleSubModule() {
             <Label className="text-[10px] text-muted-foreground">To</Label>
             <Input type="date" className="h-8 w-36 text-xs" value={toDate} onChange={e => setToDate(e.target.value)} />
           </div>
+          <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1.5" disabled={!dbAccounts.length} onClick={() => downloadCsv(`Trial_Balance_Simple_${new Date().toISOString().slice(0, 10)}.csv`, [
+            [`Trial Balance (Simple) - ${getDocumentBranding().companyName}`, fromDate || toDate ? `${fromDate ? formatDateDDMMYYYY(fromDate) : "Start"} to ${toDate ? formatDateDDMMYYYY(toDate) : "today"}` : "All dates"], [],
+            ["Class", "Debit (QAR)", "Credit (QAR)"],
+            ...(["assets", "liabilities", "capital", "revenue", "expenses"] as const).map(k => [k[0].toUpperCase() + k.slice(1), trialBalanceSummary[k].debit.toFixed(2), trialBalanceSummary[k].credit.toFixed(2)]),
+            ["TOTAL", totalDebit.toFixed(2), totalCredit.toFixed(2)],
+          ])}>
+            <Download className="h-3 w-3" /> Export Excel / CSV
+          </Button>
           {(fromDate || toDate) && (
             <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => { setFromDate(""); setToDate(""); }}>
               All Dates
@@ -8583,6 +8570,35 @@ function TrialBalanceFullSubModule() {
   const totalDr = netAccounts.reduce((s, a) => s + (a.displayDr || 0), 0);
   const totalCr = netAccounts.reduce((s, a) => s + (a.displayCr || 0), 0);
 
+  // Accounts under their chart-of-accounts heading (Fixed Assets, Current Assets, Current Liabilities, Capital, ...).
+  const sections = useMemo(() => {
+    const map = new Map<string, { name: string; rows: typeof netAccounts; dr: number; cr: number }>();
+    [...netAccounts].sort((a, b) => a.code.localeCompare(b.code)).forEach(a => {
+      const name = a.group || a.type;
+      const sec = map.get(name) || { name, rows: [], dr: 0, cr: 0 };
+      sec.rows.push(a);
+      sec.dr += a.displayDr || 0;
+      sec.cr += a.displayCr || 0;
+      map.set(name, sec);
+    });
+    return Array.from(map.values());
+  }, [netAccounts]);
+  const amount = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function exportTrialBalance() {
+    const kind = viewMode === "net" ? "Net" : "Gross";
+    downloadCsv(`Trial_Balance_${new Date().toISOString().slice(0, 10)}.csv`, [
+      [`Trial Balance - ${getDocumentBranding().companyName}`, fromDate || toDate ? `${fromDate ? formatDateDDMMYYYY(fromDate) : "Start"} to ${toDate ? formatDateDDMMYYYY(toDate) : "today"}` : "All dates"], [],
+      ["Heading", "Code", "Account Name", "Type", `${kind} Debit (QAR)`, `${kind} Credit (QAR)`],
+      ...sections.flatMap(sec => [
+        [sec.name, "", "", "", "", ""],
+        ...sec.rows.map(a => ["", a.code, a.name, a.type, (a.displayDr || 0).toFixed(2), (a.displayCr || 0).toFixed(2)]),
+        [`Total ${sec.name}`, "", "", "", sec.dr.toFixed(2), sec.cr.toFixed(2)],
+      ]),
+      ["GRAND TOTAL", "", "", "", totalDr.toFixed(2), totalCr.toFixed(2)],
+    ]);
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -8626,6 +8642,9 @@ function TrialBalanceFullSubModule() {
               Gross Turnover Movements
             </button>
           </div>
+          <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={exportTrialBalance} disabled={!periodTrialBalance.length}>
+            <Download className="h-3 w-3" /> Export Excel / CSV
+          </Button>
           <Badge variant="outline" className="font-mono">{periodTrialBalance.length} Accounts</Badge>
         </div>
       </div>
@@ -8642,7 +8661,14 @@ function TrialBalanceFullSubModule() {
             </TableRow>
           </TableHeader>
           <TableBody className="text-xs">
-            {netAccounts.sort((a, b) => a.code.localeCompare(b.code)).map(acc => (
+            {sections.map(sec => (
+              <Fragment key={sec.name}>
+              <TableRow className="bg-muted/60 font-bold">
+                <TableCell colSpan={3}>{sec.name}</TableCell>
+                <TableCell className="text-right font-mono">{amount(sec.dr)}</TableCell>
+                <TableCell className="text-right font-mono">{amount(sec.cr)}</TableCell>
+              </TableRow>
+              {sec.rows.map(acc => (
               <TableRow key={acc.code} className="hover:bg-muted/30">
                 <TableCell className="font-mono font-bold text-primary">{acc.code}</TableCell>
                 <TableCell className="font-medium">{acc.name}</TableCell>
@@ -8651,14 +8677,16 @@ function TrialBalanceFullSubModule() {
                     {acc.type}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right font-mono text-blue-600 font-semibold">{acc.displayDr > 0 ? acc.displayDr.toLocaleString() : "—"}</TableCell>
-                <TableCell className="text-right font-mono text-emerald-600 font-semibold">{acc.displayCr > 0 ? acc.displayCr.toLocaleString() : "—"}</TableCell>
+                <TableCell className="text-right font-mono text-blue-600 font-semibold">{acc.displayDr > 0 ? amount(acc.displayDr) : "—"}</TableCell>
+                <TableCell className="text-right font-mono text-emerald-600 font-semibold">{acc.displayCr > 0 ? amount(acc.displayCr) : "—"}</TableCell>
               </TableRow>
+              ))}
+              </Fragment>
             ))}
             <TableRow className="font-bold border-t-2 bg-muted/20">
               <TableCell colSpan={3}>Grand Total ({viewMode === "net" ? "Net Period Balances" : "Gross Movements"})</TableCell>
-              <TableCell className="text-right font-mono font-bold text-primary">{totalDr.toLocaleString()} QAR</TableCell>
-              <TableCell className="text-right font-mono font-bold text-primary">{totalCr.toLocaleString()} QAR</TableCell>
+              <TableCell className="text-right font-mono font-bold text-primary">{amount(totalDr)} QAR</TableCell>
+              <TableCell className="text-right font-mono font-bold text-primary">{amount(totalCr)} QAR</TableCell>
             </TableRow>
           </TableBody>
         </Table>
@@ -9647,7 +9675,7 @@ function RevenueGenerationSubModule() {
                   Period-by-Period Revenue Recognition Schedule (Live Calculation)
                 </h4>
                 <p className="text-[10px] text-muted-foreground mt-0.5">
-                  Evaluating completed service periods vs As-Of Date: <span className="font-mono font-semibold">{asOfDate}</span>
+                  Evaluating completed service periods vs As-Of Date: <span className="font-mono font-semibold">{showDate(asOfDate)}</span>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -9783,7 +9811,7 @@ function RevenueGenerationSubModule() {
                     {savedBatches.map((b) => (
                       <TableRow key={b.batchId} className="hover:bg-muted/30">
                         <TableCell className="font-mono font-bold text-primary">{b.batchId}</TableCell>
-                        <TableCell className="font-mono">{b.asOfDate}</TableCell>
+                        <TableCell className="font-mono">{showDate(b.asOfDate)}</TableCell>
                         <TableCell className="text-muted-foreground">{new Date(b.generatedAt).toLocaleString()}</TableCell>
                         <TableCell className="text-[11px]">{b.prorationMethod}</TableCell>
                         <TableCell className="text-center font-mono">{b.totalTenants}</TableCell>
@@ -9892,7 +9920,7 @@ function RevenueGenerationSubModule() {
                   Revenue Batch Details — {selectedBatchDetails?.batchId}
                 </DialogTitle>
                 <DialogDescription className="text-xs">
-                  As-Of Date: <span className="font-mono font-bold text-slate-800">{selectedBatchDetails?.asOfDate}</span> • Generated: {selectedBatchDetails?.generatedAt ? new Date(selectedBatchDetails.generatedAt).toLocaleString() : ""}
+                  As-Of Date: <span className="font-mono font-bold text-slate-800">{showDate(selectedBatchDetails?.asOfDate)}</span> • Generated: {selectedBatchDetails?.generatedAt ? new Date(selectedBatchDetails.generatedAt).toLocaleString() : ""}
                 </DialogDescription>
               </DialogHeader>
               <ScrollArea className="flex-1 mt-2">
@@ -10450,134 +10478,6 @@ function ProfitAndLossSubModule() {
   );
 }
 
-function BalanceSheetSubModule() {
-  // The balance sheet is computed by the backend from posted voucher lines.
-  const emptyBs = { bankCashAssets: 0, pdcInHandAssets: 0, arReceivablesAssets: 0, legalReceivablesAssets: 0, fixedAssets: 0, totalAssets: 0, apLiabilities: 0, securityDepositLiabilities: 0, pdcCustomerLiabilities: 0, bankOverdraft: 0, customerAdvances: 0, totalLiabilities: 0, ownerCapital: 0, retainedNetProfit: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, isBalanced: true };
-  const [bs, setBs] = useState<typeof emptyBs>(emptyBs);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [bsError, setBsError] = useState<string | null>(null);
-  const loadBs = useCallback(async () => {
-    setIsSyncing(true);
-    try {
-      const res: any = await apiRequest("/api/accounting/balance-sheet");
-      setBs({ ...emptyBs, ...(res?.data || {}) });
-      setBsError(null);
-    } catch (e: any) {
-      setBsError(e?.message || "Could not load the balance sheet");
-    } finally {
-      setIsSyncing(false);
-    }
-  }, []);
-  useEffect(() => {
-    void loadBs();
-    const onChange = () => { void loadBs(); };
-    window.addEventListener("finance_vouchers_updated", onChange);
-    return () => window.removeEventListener("finance_vouchers_updated", onChange);
-  }, [loadBs]);
-  const refreshFinanceData = () => { void loadBs(); };
-
-  const exportBalanceSheetToCSV = () => {
-    const rows = [
-      [`Balance Sheet Statement — ${getDocumentBranding().companyName}`, `Generated: ${formatDateDDMMYYYY(new Date().toISOString().slice(0, 10))}`],
-      [],
-      ["Section", "Line Item / Ledger Group", "Amount (QAR)"],
-      ["Assets", "Bank Operating & Escrow Balances", bs.bankCashAssets.toFixed(2)],
-      ["Assets", "Post-Dated Cheques In Hand", bs.pdcInHandAssets.toFixed(2)],
-      ["Assets", "Tenant Receivables (AR Ledger)", bs.arReceivablesAssets.toFixed(2)],
-      ["Assets", "Legal Receivables (Defaulted)", bs.legalReceivablesAssets.toFixed(2)],
-      ["Assets", "Property & Fixed Assets Portfolio", bs.fixedAssets.toFixed(2)],
-      ["Assets Subtotal", "TOTAL ASSETS", (bs.totalAssets ?? 0).toFixed(2)],
-      [],
-      ["Liabilities", "Accounts Payable (Vendors)", bs.apLiabilities.toFixed(2)],
-      ["Liabilities", "Bank Overdraft", (bs.bankOverdraft || 0).toFixed(2)],
-      ["Liabilities", "Customer Advances (tenant overpayments)", (bs.customerAdvances || 0).toFixed(2)],
-      ["Liabilities", "PDC Received — Customer Liability", bs.pdcCustomerLiabilities.toFixed(2)],
-      ["Liabilities", "Tenant Security Deposits Held", bs.securityDepositLiabilities.toFixed(2)],
-      ["Equity", "Owner Capital & Reserves", bs.ownerCapital.toFixed(2)],
-      ["Equity", "Current Period Net Profit / Retained Earnings", bs.retainedNetProfit.toFixed(2)],
-      ["Liabilities & Equity Subtotal", "TOTAL LIABILITIES & EQUITY", bs.totalLiabilitiesAndEquity.toFixed(2)],
-    ];
-    const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Balance_Sheet_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Balance Sheet exported to Excel/CSV");
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center flex-wrap gap-2">
-        <h3 className="text-sm font-semibold">Balance Sheet Statement — Live</h3>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={exportBalanceSheetToCSV}
-            className="h-7 text-xs gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50"
-          >
-            <Download className="h-3 w-3" /> Export Excel / CSV
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={refreshFinanceData}
-            disabled={isSyncing}
-            className="h-7 text-xs gap-1.5"
-            title="Refresh Balance Sheet from DB"
-          >
-            <RefreshCw className={`h-3 w-3 ${isSyncing ? "animate-spin text-primary" : ""}`} />
-            {isSyncing ? "Syncing..." : "Refresh"}
-          </Button>
-          <Badge variant="outline" className={`font-mono ${bs.isBalanced ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-rose-50 text-rose-700 border-rose-300'}`}>
-            {bs.isBalanced ? '✓ Balanced' : '⚠ Discrepancy'}
-          </Badge>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <Card className="p-5 space-y-3 shadow-sm bg-card">
-          <h4 className="font-bold text-sm border-b pb-2 text-primary flex items-center gap-1.5">
-            <Building className="h-4 w-4" /> Assets
-          </h4>
-          <div className="space-y-1.5">
-            <div className="flex justify-between"><span>Bank Operating & Escrow Balances</span><span className="font-mono">QR {bs.bankCashAssets.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Post-Dated Cheques In Hand</span><span className="font-mono">QR {bs.pdcInHandAssets.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Tenant Receivables (AR Ledger)</span><span className="font-mono">QR {bs.arReceivablesAssets.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Legal Receivables (Defaulted)</span><span className="font-mono">QR {bs.legalReceivablesAssets.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Property & Fixed Assets Portfolio</span><span className="font-mono">QR {bs.fixedAssets.toLocaleString()}</span></div>
-          </div>
-          <div className="flex justify-between font-bold border-t pt-2 text-sm text-foreground">
-            <span>Total Assets</span>
-            <span className="font-mono text-primary">QR {bs.totalAssets?.toLocaleString() ?? '0'}</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 space-y-3 shadow-sm bg-card">
-          <h4 className="font-bold text-sm border-b pb-2 text-amber-600 flex items-center gap-1.5">
-            <Landmark className="h-4 w-4" /> Liabilities & Equity
-          </h4>
-          <div className="space-y-1.5">
-            <div className="flex justify-between"><span>Accounts Payable (Vendors)</span><span className="font-mono">QR {bs.apLiabilities.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Bank Overdraft</span><span className="font-mono">QR {(bs.bankOverdraft || 0).toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Customer Advances (tenant overpayments)</span><span className="font-mono">QR {(bs.customerAdvances || 0).toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>PDC Received — Customer Liability</span><span className="font-mono">QR {bs.pdcCustomerLiabilities.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>Tenant Security Deposits Held</span><span className="font-mono">QR {bs.securityDepositLiabilities.toLocaleString()}</span></div>
-            <div className="flex justify-between border-t pt-1.5"><span className="font-semibold">Owner Capital & Reserves</span><span className="font-mono">QR {bs.ownerCapital.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span className="text-emerald-700 font-semibold">Current Period Net Profit</span><span className={`font-mono ${bs.retainedNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>QR {bs.retainedNetProfit.toLocaleString()}</span></div>
-          </div>
-          <div className="flex justify-between font-bold border-t pt-2 text-sm text-foreground">
-            <span>Total Liabilities & Equity</span>
-            <span className="font-mono text-amber-600">QR {bs.totalLiabilitiesAndEquity.toLocaleString()}</span>
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-}
-
 function GeneralLedgerReportSubModule() {
   useGlAccountOptions();
   const { allLedgerTransactions, leases, units, customers, isSyncing, refreshFinanceData, resetAndInitializeGLFromPDCs, correctVoucherDate, voucherDateCorrections } = useFinanceStore() as any;
@@ -10767,6 +10667,7 @@ function GeneralLedgerReportSubModule() {
           (tx.reference || "").toLowerCase().includes(q) ||
           (tx.source || "").toLowerCase().includes(q) ||
           (tx.description || "").toLowerCase().includes(q) ||
+          (tx.narration || "").toLowerCase().includes(q) ||
           (tx.property_name || "").toLowerCase().includes(q) ||
           (tx.unit_ref || "").toLowerCase().includes(q) ||
           (tx.tenant_name || "").toLowerCase().includes(q)
@@ -10902,7 +10803,7 @@ function GeneralLedgerReportSubModule() {
             variant="outline"
             onClick={() => {
               const rows = [
-                ["Date", "Account Code", "Account Name", "Account Type", "Property", "Unit", "Customer / Tenant", "Reference", "Source", "Debit (QAR)", "Credit (QAR)", "Description"],
+                ["Date", "Account Code", "Account Name", "Account Type", "Property", "Unit", "Customer / Tenant", "Reference", "Source", "Narration", "Line Description", "Debit (QAR)", "Credit (QAR)"],
                 ...filtered.map(tx => [
                   formatDateDDMMYYYY(tx.date),
                   tx.account_code,
@@ -10913,9 +10814,10 @@ function GeneralLedgerReportSubModule() {
                   tx.tenant_name || "",
                   tx.reference || "",
                   tx.source || "",
+                  tx.narration || tx.description || "",
+                  tx.description || "",
                   (tx.debit || 0).toFixed(2),
                   (tx.credit || 0).toFixed(2),
-                  tx.description || "",
                 ]),
               ];
               const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
@@ -11278,6 +11180,7 @@ function GeneralLedgerReportSubModule() {
               <TableHead className="py-2 px-2 font-bold min-w-[140px]">Customer / Tenant</TableHead>
               <TableHead className="py-2 px-2 font-bold min-w-[110px]">Reference</TableHead>
               <TableHead className="py-2 px-2 font-bold whitespace-nowrap">Source</TableHead>
+              <TableHead className="py-2 px-2 font-bold min-w-[220px]">Narration</TableHead>
               <TableHead className="py-2 px-2.5 text-right font-bold cursor-pointer whitespace-nowrap min-w-[90px]" onClick={() => toggleSort("debit")}>
                 Debit (QAR){sortIcon("debit")}
               </TableHead>
@@ -11291,7 +11194,7 @@ function GeneralLedgerReportSubModule() {
           <TableBody className="text-[11px]">
             {paginated.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={11} className="text-center py-10 text-muted-foreground">
+                <TableCell colSpan={12} className="text-center py-10 text-muted-foreground">
                   No GL postings match the selected Property, Unit, Date, Month, or Customer filter criteria.
                 </TableCell>
               </TableRow>
@@ -11309,6 +11212,12 @@ function GeneralLedgerReportSubModule() {
                     <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                       {tx.source}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="py-1.5 px-2 max-w-[340px] whitespace-normal break-words">
+                    {tx.narration || tx.description || "—"}
+                    {tx.narration && tx.description && tx.description !== tx.narration && (
+                      <span className="block text-[10px] text-muted-foreground">{tx.description}</span>
+                    )}
                   </TableCell>
                   <TableCell className="py-1.5 px-2.5 text-right font-mono font-semibold text-blue-600 whitespace-nowrap">
                     {tx.debit > 0 ? tx.debit.toLocaleString() : "—"}
@@ -11426,7 +11335,7 @@ function GeneralLedgerReportSubModule() {
               <div className="rounded-lg border bg-muted/30 p-2.5 text-xs grid grid-cols-2 gap-2">
                 <div>
                   <span className="text-muted-foreground block text-[10px] uppercase font-bold">Current Date</span>
-                  <span className="font-mono font-semibold">{selectedVoucherForCorrection.currentDate || "Unknown"}</span>
+                  <span className="font-mono font-semibold">{showDate(selectedVoucherForCorrection.currentDate) || "Unknown"}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[10px] uppercase font-bold">Amount</span>
@@ -13300,784 +13209,6 @@ function CreditNoteSubModule() {
           )}
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setViewNote(null)}>Close</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// VEHICLE-WISE EXPENSE REPORT & COST CENTER ALLOCATION SUB-MODULE
-// ─────────────────────────────────────────────────────────────────────────────
-
-function VehicleExpenseReportSubModule() {
-  const { journalEntries, payableInvoices: payables, vouchers, addJournalEntry } = useFinanceStore() as any;
-  const [selectedVehicleNo, setSelectedVehicleNo] = useState<string>("ALL");
-  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<string>("ALL");
-  const [dateFrom, setDateFrom] = useState<string>("2026-01-01");
-  const [dateTo, setDateTo] = useState<string>("2026-12-31");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [allocateOpen, setAllocateOpen] = useState(false);
-
-  const [allocForm, setAllocForm] = useState({
-    vehicleNo: COMPANY_VEHICLE_COST_CENTERS[0]?.vehicleNo || "",
-    date: new Date().toISOString().slice(0, 10),
-    reference: `VEXP-${Date.now().toString().slice(-5)}`,
-    expenseGl: "51102002 - Vehicle Fuel, Maintenance & Running Expenses",
-    paymentGl: "1010 - Cash on Hand / Petty Cash",
-    vendor: "",
-    category: "Fuel & Running",
-    description: "",
-    amount: "",
-  });
-
-  // Match any text/property/cost-center string to one of the 11 Company Vehicles by Vehicle No
-  const matchVehicleFromText = (rawText?: string): CompanyVehicleCostCenter | undefined => {
-    if (!rawText) return undefined;
-    const text = String(rawText).trim();
-    if (!text) return undefined;
-    return COMPANY_VEHICLE_COST_CENTERS.find(v => {
-      if (text === v.vehicleNo || text === v.code || text === v.name || text === `CC-VEH-${v.vehicleNo}`) return true;
-      // Word-boundary match on the Vehicle No (e.g. "230064 - Pickup (2012 Nissan)" or "Vehicle No: 230064")
-      const regex = new RegExp(`\\b${v.vehicleNo}\\b`, "i");
-      return regex.test(text);
-    });
-  };
-
-  interface VehicleExpenseRow {
-    id: string;
-    date: string;
-    reference: string;
-    sourceType: "AP Bill" | "Payment Voucher" | "Journal Entry";
-    vehicleNo: string;
-    vehicleName: string;
-    model: string;
-    brandName: string;
-    costCenterName: string;
-    glAccount: string;
-    category: string;
-    vendorOrPayee: string;
-    description: string;
-    amount: number;
-  }
-
-  const allVehicleExpenses = useMemo<VehicleExpenseRow[]>(() => {
-    const rows: VehicleExpenseRow[] = [];
-    const seenRefs = new Set<string>();
-
-    // 1. Scan Journal Entries (authoritative double-entry ledger lines)
-    (journalEntries || []).forEach((je: any) => {
-      if (je.status === "Voided") return;
-      (je.lines || []).forEach((line: any, idx: number) => {
-        const debitAmt = Number(line.debit ?? line.debit_amount ?? 0);
-        if (debitAmt <= 0) return;
-        const accCode = String(line.accountCode || line.account_code || "");
-        const accName = String(line.accountName || line.account_name || "");
-        // Match vehicle cost center from line.property, line.description, je.description, je.narration, or je.reference
-        const matchedVeh =
-          matchVehicleFromText(line.property || line.property_name) ||
-          matchVehicleFromText(line.description) ||
-          matchVehicleFromText(je.description || je.narration);
-        if (!matchedVeh) return;
-
-        // Ensure it is an expense debit line (5xxxx) or explicitly tagged to a vehicle cost center
-        const isCreditSide = accCode.startsWith("10") || accCode.startsWith("21");
-        if (isCreditSide) return;
-
-        seenRefs.add(je.reference);
-
-        const descLower = `${accName} ${line.description || je.description || je.narration || ""}`.toLowerCase();
-        const cat = descLower.includes("insur")
-          ? "Insurance & Istimara"
-          : descLower.includes("fuel") || descLower.includes("petrol") || descLower.includes("diesel")
-          ? "Fuel & Running"
-          : descLower.includes("tyre") || descLower.includes("tire") || descLower.includes("battery") || descLower.includes("oil") || descLower.includes("service") || descLower.includes("repair") || descLower.includes("maint")
-          ? "Repair & Maintenance"
-          : "Vehicle Expense";
-
-        rows.push({
-          id: `je-${je.id}-${idx}`,
-          date: je.date || je.posting_date || "",
-          reference: je.reference,
-          sourceType: String(je.reference || "").startsWith("PV") ? "Payment Voucher" : String(je.reference || "").startsWith("BILL") || String(je.reference || "").startsWith("AP") ? "AP Bill" : "Journal Entry",
-          vehicleNo: matchedVeh.vehicleNo,
-          vehicleName: matchedVeh.vehicleName,
-          model: matchedVeh.model,
-          brandName: matchedVeh.brandName,
-          costCenterName: matchedVeh.name,
-          glAccount: `${accCode} - ${accName}`,
-          category: cat,
-          vendorOrPayee: je.tenant || je.tenant_name || "Fleet Vendor / Direct",
-          description: line.description || je.description || je.narration || "",
-          amount: debitAmt,
-        });
-      });
-    });
-
-    // 2. Scan Payable Invoices (if not already captured via JE reference)
-    (payables || []).forEach((bill: any) => {
-      const refNo = bill.invoice_no || bill.bill_no;
-      if (seenRefs.has(refNo)) return;
-      const matchedVeh = matchVehicleFromText(bill.property) || matchVehicleFromText(bill.category || bill.account);
-      if (!matchedVeh) return;
-      rows.push({
-        id: `ap-${bill.id}`,
-        date: bill.date,
-        reference: refNo,
-        sourceType: "AP Bill",
-        vehicleNo: matchedVeh.vehicleNo,
-        vehicleName: matchedVeh.vehicleName,
-        model: matchedVeh.model,
-        brandName: matchedVeh.brandName,
-        costCenterName: matchedVeh.name,
-        glAccount: bill.account_code ? `${bill.account_code} - ${bill.category || bill.account || ""}` : (bill.account || bill.category || ""),
-        category: bill.category || "Repair & Maintenance",
-        vendorOrPayee: bill.vendor,
-        description: `Vendor Bill (${bill.vendor}) allocated to Cost Center ${matchedVeh.vehicleNo}`,
-        amount: Number(bill.amount || 0),
-      });
-    });
-
-    // 3. Scan Vouchers (if not already captured via JE reference)
-    (vouchers || []).forEach((v: any) => {
-      if (v.voucher_type === "Receipt Voucher" || v.type === "Receipt Voucher") return;
-      if (seenRefs.has(v.voucher_no)) return;
-      const matchedVeh = matchVehicleFromText(v.property_name || v.property) || matchVehicleFromText(v.name || v.description);
-      if (!matchedVeh) return;
-      rows.push({
-        id: `vch-${v.id || v.voucher_no}`,
-        date: v.date,
-        reference: v.voucher_no,
-        sourceType: "Payment Voucher",
-        vehicleNo: matchedVeh.vehicleNo,
-        vehicleName: matchedVeh.vehicleName,
-        model: matchedVeh.model,
-        brandName: matchedVeh.brandName,
-        costCenterName: matchedVeh.name,
-        glAccount: v.debit || v.account || "51102002 - Vehicle Running Expenses",
-        category: "Vehicle Expense",
-        vendorOrPayee: v.tenant_name || v.party || "Fleet Vendor",
-        description: v.name || v.description || "",
-        amount: Number(v.amount || 0),
-      });
-    });
-
-    return rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [journalEntries, payables, vouchers]);
-
-  // Filtered expense rows
-  const filteredRows = useMemo(() => {
-    return allVehicleExpenses.filter(r => {
-      if (selectedVehicleNo !== "ALL" && r.vehicleNo !== selectedVehicleNo) return false;
-      if (expenseCategoryFilter !== "ALL" && r.category !== expenseCategoryFilter) return false;
-      if (dateFrom && r.date < dateFrom) return false;
-      if (dateTo && r.date > dateTo) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          r.vehicleNo.toLowerCase().includes(q) ||
-          r.vehicleName.toLowerCase().includes(q) ||
-          r.brandName.toLowerCase().includes(q) ||
-          r.reference.toLowerCase().includes(q) ||
-          r.description.toLowerCase().includes(q) ||
-          r.vendorOrPayee.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [allVehicleExpenses, selectedVehicleNo, expenseCategoryFilter, dateFrom, dateTo, searchQuery]);
-
-  // Summary per Vehicle Cost Center (all 11 Company Vehicles)
-  const vehicleSummaryList = useMemo(() => {
-    const totalAll = filteredRows.reduce((s, r) => s + r.amount, 0);
-    return COMPANY_VEHICLE_COST_CENTERS.map(v => {
-      const vehRows = filteredRows.filter(r => r.vehicleNo === v.vehicleNo);
-      const totalExpense = vehRows.reduce((s, r) => s + r.amount, 0);
-      const fuelTotal = vehRows.filter(r => r.category === "Fuel & Running").reduce((s, r) => s + r.amount, 0);
-      const maintTotal = vehRows.filter(r => r.category === "Repair & Maintenance").reduce((s, r) => s + r.amount, 0);
-      const insTotal = vehRows.filter(r => r.category === "Insurance & Istimara").reduce((s, r) => s + r.amount, 0);
-      const otherTotal = totalExpense - fuelTotal - maintTotal - insTotal;
-      return {
-        ...v,
-        txCount: vehRows.length,
-        fuelTotal,
-        maintTotal,
-        insTotal,
-        otherTotal,
-        totalExpense,
-        sharePct: totalAll > 0 ? (totalExpense / totalAll) * 100 : 0,
-      };
-    });
-  }, [filteredRows]);
-
-  const grandTotalExpense = useMemo(() => filteredRows.reduce((s, r) => s + r.amount, 0), [filteredRows]);
-
-  function handleAllocateExpense() {
-    const amt = parseFloat(allocForm.amount) || 0;
-    if (amt <= 0) {
-      toast.error("Please enter a valid expense amount greater than 0.");
-      return;
-    }
-    const veh = COMPANY_VEHICLE_COST_CENTERS.find(v => v.vehicleNo === allocForm.vehicleNo);
-    if (!veh) {
-      toast.error("Please select a valid Company Vehicle Cost Center.");
-      return;
-    }
-
-    const expCode = allocForm.expenseGl.split(" - ")[0]?.trim() || "51102002";
-    const expName = allocForm.expenseGl.split(" - ").slice(1).join(" - ").trim() || "Vehicle Fuel, Maintenance & Running Expenses";
-    const payCode = allocForm.paymentGl.split(" - ")[0]?.trim() || "1010";
-    const payName = allocForm.paymentGl.split(" - ").slice(1).join(" - ").trim() || "Cash on Hand / Petty Cash";
-
-    const desc = `[Cost Center: ${veh.vehicleNo}] ${allocForm.category}: ${allocForm.description || `${veh.vehicleName} (${veh.brandName})`}`;
-
-    addJournalEntry({
-      posting_date: allocForm.date,
-      reference: allocForm.reference,
-      narration: desc,
-      dr_account: `${expCode} - ${expName}`,
-      cr_account: `${payCode} - ${payName}`,
-      amount: amt,
-      property_name: veh.name,
-      tenant_name: allocForm.vendor || "Fleet Vendor",
-      status: "Posted",
-      lines: [
-        {
-          account_code: expCode,
-          account_name: expName,
-          debit_amount: amt,
-          credit_amount: 0,
-          description: desc,
-        },
-        {
-          account_code: payCode,
-          account_name: payName,
-          debit_amount: 0,
-          credit_amount: amt,
-          description: `Payment / Payable for Vehicle No ${veh.vehicleNo}`,
-        },
-      ],
-    });
-
-    toast.success(`Allocated QAR ${amt.toLocaleString()} exclusively to Cost Center ${veh.vehicleNo} (${veh.vehicleName} - ${veh.brandName}).`);
-    setAllocateOpen(false);
-    setAllocForm(prev => ({
-      ...prev,
-      reference: `VEXP-${Date.now().toString().slice(-5)}`,
-      description: "",
-      amount: "",
-    }));
-  }
-
-  function exportVehicleExpenseCsv() {
-    const headers = [
-      "S No",
-      "Vehicle No (Cost Center)",
-      "Vehicle Name",
-      "Model",
-      "Brand Name",
-      "Transactions",
-      "Fuel & Running (QAR)",
-      "Repair & Maintenance (QAR)",
-      "Insurance & Istimara (QAR)",
-      "Other Expense (QAR)",
-      "Total Allocated Expense (QAR)",
-    ];
-    const summaryCsvRows = vehicleSummaryList
-      .filter(v => selectedVehicleNo === "ALL" || v.vehicleNo === selectedVehicleNo)
-      .map(v =>
-        [
-          v.sno,
-          `"${v.vehicleNo}"`,
-          `"${v.vehicleName}"`,
-          `"${v.model}"`,
-          `"${v.brandName}"`,
-          v.txCount,
-          v.fuelTotal.toFixed(2),
-          v.maintTotal.toFixed(2),
-          v.insTotal.toFixed(2),
-          v.otherTotal.toFixed(2),
-          v.totalExpense.toFixed(2),
-        ].join(",")
-      );
-
-    const detailHeaders = [
-      "Date",
-      "Ref #",
-      "Source",
-      "Vehicle No (Cost Center)",
-      "Vehicle Name",
-      "Model",
-      "Brand Name",
-      "Category",
-      "GL Account",
-      "Vendor / Payee",
-      "Description",
-      "Amount (QAR)",
-    ];
-    const detailCsvRows = filteredRows.map(r =>
-      [
-        r.date,
-        `"${r.reference}"`,
-        `"${r.sourceType}"`,
-        `"${r.vehicleNo}"`,
-        `"${r.vehicleName}"`,
-        `"${r.model}"`,
-        `"${r.brandName}"`,
-        `"${r.category}"`,
-        `"${r.glAccount}"`,
-        `"${r.vendorOrPayee.replace(/"/g, '""')}"`,
-        `"${r.description.replace(/"/g, '""')}"`,
-        r.amount.toFixed(2),
-      ].join(",")
-    );
-
-    const csvContent = [
-      "COMPANY VEHICLE-WISE COST CENTER EXPENSE SUMMARY",
-      headers.join(","),
-      ...summaryCsvRows,
-      "",
-      "ITEMIZED VEHICLE EXPENSE LEDGER",
-      detailHeaders.join(","),
-      ...detailCsvRows,
-    ].join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `vehicle_wise_expense_report_${selectedVehicleNo}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Badge className="bg-blue-600 text-white text-[10px]">Cost Center Expense Report</Badge>
-            <h2 className="text-lg font-bold tracking-tight">Company Vehicle-Wise Expense Report</h2>
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Dedicated Cost Center tracking by <strong>Vehicle No</strong> for all {COMPANY_VEHICLE_COST_CENTERS.length} company vehicles — allocate expenses per vehicle and generate vehicle-wise expense statements.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={exportVehicleExpenseCsv} className="gap-1.5 text-xs">
-            <Download className="h-3.5 w-3.5" /> Export CSV
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()} className="gap-1.5 text-xs">
-            <Printer className="h-3.5 w-3.5" /> Print Report
-          </Button>
-          <Button size="sm" onClick={() => setAllocateOpen(true)} className="gap-1.5 text-xs bg-primary">
-            <Plus className="h-3.5 w-3.5" /> Allocate Vehicle Expense
-          </Button>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-xl border bg-muted/20 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
-        <div>
-          <Label className="text-[11px] font-semibold mb-1 block">Vehicle Cost Center (Vehicle No)</Label>
-          <Select value={selectedVehicleNo} onValueChange={setSelectedVehicleNo}>
-            <SelectTrigger className="h-8 text-xs bg-background">
-              <SelectValue placeholder={`All Company Vehicles (${COMPANY_VEHICLE_COST_CENTERS.length})`} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Company Vehicles ({COMPANY_VEHICLE_COST_CENTERS.length} Cost Centers)</SelectItem>
-              {COMPANY_VEHICLE_COST_CENTERS.map(v => (
-                <SelectItem key={v.vehicleNo} value={v.vehicleNo} className="text-xs">
-                  {v.vehicleNo} — {v.vehicleName} ({v.brandName}{v.model !== "—" ? ` ${v.model}` : ""})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div>
-          <Label className="text-[11px] font-semibold mb-1 block">Expense Category</Label>
-          <Select value={expenseCategoryFilter} onValueChange={setExpenseCategoryFilter}>
-            <SelectTrigger className="h-8 text-xs bg-background">
-              <SelectValue placeholder="All Categories" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Categories</SelectItem>
-              <SelectItem value="Fuel & Running">Fuel & Running</SelectItem>
-              <SelectItem value="Repair & Maintenance">Repair & Maintenance</SelectItem>
-              <SelectItem value="Insurance & Istimara">Insurance & Istimara</SelectItem>
-              <SelectItem value="Vehicle Expense">General Vehicle Expense</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div>
-          <Label className="text-[11px] font-semibold mb-1 block">From Date</Label>
-          <Input type="date" className="h-8 text-xs bg-background" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-        </div>
-
-        <div>
-          <Label className="text-[11px] font-semibold mb-1 block">To Date</Label>
-          <Input type="date" className="h-8 text-xs bg-background" value={dateTo} onChange={e => setDateTo(e.target.value)} />
-        </div>
-
-        <div>
-          <Label className="text-[11px] font-semibold mb-1 block">Search Vehicle / Ref / Vendor</Label>
-          <Input
-            placeholder="Vehicle No, brand, voucher..."
-            className="h-8 text-xs bg-background"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
-        <Card className="p-4 border-border/60">
-          <p className="text-[11px] font-semibold uppercase text-muted-foreground">Registered Vehicle Cost Centers</p>
-          <p className="text-2xl font-bold mt-1">{COMPANY_VEHICLE_COST_CENTERS.length}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Tracked individually by Vehicle No</p>
-        </Card>
-        <Card className="p-4 border-border/60">
-          <p className="text-[11px] font-semibold uppercase text-muted-foreground">Active Filter Scope</p>
-          <p className="text-lg font-bold mt-1 text-primary">
-            {selectedVehicleNo === "ALL"
-              ? `All ${COMPANY_VEHICLE_COST_CENTERS.length} Vehicles`
-              : COMPANY_VEHICLE_COST_CENTERS.find(v => v.vehicleNo === selectedVehicleNo)?.name || selectedVehicleNo}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">{filteredRows.length} allocated expense entries</p>
-        </Card>
-        <Card className="p-4 border-border/60">
-          <p className="text-[11px] font-semibold uppercase text-muted-foreground">Fuel & Maintenance Split</p>
-          <p className="text-lg font-bold mt-1 text-amber-600">
-            QAR{" "}
-            {filteredRows
-              .filter(r => r.category === "Fuel & Running" || r.category === "Repair & Maintenance")
-              .reduce((s, r) => s + r.amount, 0)
-              .toLocaleString()}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Direct fleet operating expenses</p>
-        </Card>
-        <Card className="p-4 border-rose-500/30 bg-rose-500/5">
-          <p className="text-[11px] font-semibold uppercase text-rose-600">Total Vehicle Expenses</p>
-          <p className="text-2xl font-bold mt-1 text-rose-600">QAR {grandTotalExpense.toLocaleString()}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Period: {dateFrom} to {dateTo}</p>
-        </Card>
-      </div>
-
-      {/* Vehicle-Wise Cost Center Matrix Table */}
-      <div className="border rounded-xl overflow-hidden bg-card shadow-xs">
-        <div className="px-4 py-3 border-b bg-muted/30 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold">Vehicle-Wise Cost Center Expense Summary</h3>
-            <p className="text-[11px] text-muted-foreground">Click any vehicle row to filter its itemized ledger entries below.</p>
-          </div>
-          {selectedVehicleNo !== "ALL" && (
-            <Button variant="ghost" size="sm" onClick={() => setSelectedVehicleNo("ALL")} className="h-7 text-xs">
-              Show All {COMPANY_VEHICLE_COST_CENTERS.length} Vehicles
-            </Button>
-          )}
-        </div>
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50 text-xs">
-              <TableHead className="w-14 font-bold">S No</TableHead>
-              <TableHead className="font-bold">Vehicle Name</TableHead>
-              <TableHead className="font-bold">Vehicle No (Cost Center)</TableHead>
-              <TableHead className="font-bold">Model</TableHead>
-              <TableHead className="font-bold">Brand Name</TableHead>
-              <TableHead className="text-right font-bold">Entries</TableHead>
-              <TableHead className="text-right font-bold">Fuel & Running</TableHead>
-              <TableHead className="text-right font-bold">Repair & Maint.</TableHead>
-              <TableHead className="text-right font-bold">Insurance / Other</TableHead>
-              <TableHead className="text-right font-bold">Total Expense (QAR)</TableHead>
-              <TableHead className="text-right font-bold">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {vehicleSummaryList
-              .filter(v => selectedVehicleNo === "ALL" || v.vehicleNo === selectedVehicleNo)
-              .map(v => {
-                const isSelected = selectedVehicleNo === v.vehicleNo;
-                return (
-                  <TableRow
-                    key={v.vehicleNo}
-                    className={`text-xs cursor-pointer transition-colors ${isSelected ? "bg-primary/10 font-medium" : "hover:bg-muted/30"}`}
-                    onClick={() => setSelectedVehicleNo(isSelected ? "ALL" : v.vehicleNo)}
-                  >
-                    <TableCell className="font-mono text-muted-foreground">{v.sno}</TableCell>
-                    <TableCell className="font-semibold">{v.vehicleName}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="font-mono font-bold text-primary border-primary/30">
-                        {v.vehicleNo}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{v.model}</TableCell>
-                    <TableCell>{v.brandName}</TableCell>
-                    <TableCell className="text-right font-mono">{v.txCount}</TableCell>
-                    <TableCell className="text-right font-mono">
-                      {v.fuelTotal > 0 ? v.fuelTotal.toLocaleString() : "0.00"}
-                    </TableCell>
-                    <TableCell className="text-right font-mono">
-                      {v.maintTotal > 0 ? v.maintTotal.toLocaleString() : "0.00"}
-                    </TableCell>
-                    <TableCell className="text-right font-mono">
-                      {v.insTotal + v.otherTotal > 0 ? (v.insTotal + v.otherTotal).toLocaleString() : "0.00"}
-                    </TableCell>
-                    <TableCell className="text-right font-mono font-bold text-rose-600">
-                      QAR {v.totalExpense.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </TableCell>
-                    <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-[11px]"
-                        onClick={() => {
-                          setAllocForm(prev => ({ ...prev, vehicleNo: v.vehicleNo }));
-                          setAllocateOpen(true);
-                        }}
-                      >
-                        + Add Expense
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            <TableRow className="bg-muted/60 font-bold text-xs border-t-2">
-              <TableCell colSpan={5}>TOTAL COMPANY FLEET EXPENSES</TableCell>
-              <TableCell className="text-right font-mono">{filteredRows.length}</TableCell>
-              <TableCell className="text-right font-mono">
-                {vehicleSummaryList
-                  .filter(v => selectedVehicleNo === "ALL" || v.vehicleNo === selectedVehicleNo)
-                  .reduce((s, v) => s + v.fuelTotal, 0)
-                  .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </TableCell>
-              <TableCell className="text-right font-mono">
-                {vehicleSummaryList
-                  .filter(v => selectedVehicleNo === "ALL" || v.vehicleNo === selectedVehicleNo)
-                  .reduce((s, v) => s + v.maintTotal, 0)
-                  .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </TableCell>
-              <TableCell className="text-right font-mono">
-                {vehicleSummaryList
-                  .filter(v => selectedVehicleNo === "ALL" || v.vehicleNo === selectedVehicleNo)
-                  .reduce((s, v) => s + v.insTotal + v.otherTotal, 0)
-                  .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </TableCell>
-              <TableCell className="text-right font-mono text-rose-600">
-                QAR {grandTotalExpense.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </TableCell>
-              <TableCell />
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Itemized Vehicle Expense Ledger */}
-      <div className="border rounded-xl overflow-hidden bg-card shadow-xs">
-        <div className="px-4 py-3 border-b bg-muted/30 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold">
-              Itemized Vehicle Expense Ledger{" "}
-              {selectedVehicleNo !== "ALL" && `(Filtered by Vehicle No: ${selectedVehicleNo})`}
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
-              Showing all AP Bills, Payment Vouchers, and Journal Entries allocated to company vehicle cost centers.
-            </p>
-          </div>
-        </div>
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/50 text-xs">
-              <TableHead className="font-bold">Date</TableHead>
-              <TableHead className="font-bold">Reference #</TableHead>
-              <TableHead className="font-bold">Source</TableHead>
-              <TableHead className="font-bold">Vehicle No (Cost Center)</TableHead>
-              <TableHead className="font-bold">Vehicle Details</TableHead>
-              <TableHead className="font-bold">Category</TableHead>
-              <TableHead className="font-bold">GL Account</TableHead>
-              <TableHead className="font-bold">Vendor / Payee</TableHead>
-              <TableHead className="font-bold">Description</TableHead>
-              <TableHead className="text-right font-bold">Amount (QAR)</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredRows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center py-8 text-xs text-muted-foreground">
-                  No expenses recorded for the selected vehicle cost center / period yet. Click <strong>"Allocate Vehicle Expense"</strong> or select a Vehicle Cost Center in Payable Invoices / Payment Vouchers.
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredRows.map(row => (
-                <TableRow key={row.id} className="text-xs hover:bg-muted/30">
-                  <TableCell className="font-mono">{showDate(row.date)}</TableCell>
-                  <TableCell className="font-mono font-bold text-primary">{row.reference}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="text-[10px]">{row.sourceType}</Badge>
-                  </TableCell>
-                  <TableCell className="font-mono font-bold">{row.vehicleNo}</TableCell>
-                  <TableCell>
-                    {row.vehicleName} ({row.brandName}{row.model !== "—" ? ` ${row.model}` : ""})
-                  </TableCell>
-                  <TableCell>{row.category}</TableCell>
-                  <TableCell className="font-mono text-[11px]">{row.glAccount}</TableCell>
-                  <TableCell>{row.vendorOrPayee}</TableCell>
-                  <TableCell className="max-w-xs truncate" title={row.description}>{row.description}</TableCell>
-                  <TableCell className="text-right font-mono font-bold text-rose-600">
-                    QAR {row.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Allocate Vehicle Expense Modal */}
-      <Dialog open={allocateOpen} onOpenChange={setAllocateOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-base">Allocate Expense to Vehicle Cost Center</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2 text-xs">
-            <div>
-              <Label className="font-semibold">Company Vehicle Cost Center (by Vehicle No) *</Label>
-              <Select
-                value={allocForm.vehicleNo}
-                onValueChange={v => setAllocForm({ ...allocForm, vehicleNo: v })}
-              >
-                <SelectTrigger className="h-9 text-xs mt-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {COMPANY_VEHICLE_COST_CENTERS.map(v => (
-                    <SelectItem key={v.vehicleNo} value={v.vehicleNo} className="text-xs">
-                      Vehicle No: {v.vehicleNo} — {v.vehicleName} ({v.brandName}{v.model !== "—" ? ` ${v.model}` : ""})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="font-semibold">Expense Date *</Label>
-                <Input
-                  type="date"
-                  className="h-8 text-xs mt-1"
-                  value={allocForm.date}
-                  onChange={e => setAllocForm({ ...allocForm, date: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label className="font-semibold">Voucher / Bill Reference # *</Label>
-                <Input
-                  className="h-8 text-xs font-mono mt-1"
-                  value={allocForm.reference}
-                  onChange={e => setAllocForm({ ...allocForm, reference: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="font-semibold">Expense Category *</Label>
-                <Select
-                  value={allocForm.category}
-                  onValueChange={v => setAllocForm({ ...allocForm, category: v })}
-                >
-                  <SelectTrigger className="h-8 text-xs mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Fuel & Running">Fuel & Running</SelectItem>
-                    <SelectItem value="Repair & Maintenance">Repair & Maintenance</SelectItem>
-                    <SelectItem value="Insurance & Istimara">Insurance & Istimara</SelectItem>
-                    <SelectItem value="Vehicle Expense">General Vehicle Expense</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="font-semibold">Amount (QAR) *</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  placeholder="0.00"
-                  className="h-8 text-xs font-mono mt-1"
-                  value={allocForm.amount}
-                  onChange={e => setAllocForm({ ...allocForm, amount: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label className="font-semibold">Expense GL Account (Debit) *</Label>
-              <Select
-                value={allocForm.expenseGl}
-                onValueChange={v => setAllocForm({ ...allocForm, expenseGl: v })}
-              >
-                <SelectTrigger className="h-8 text-xs mt-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="51102002 - Vehicle Fuel, Maintenance & Running Expenses">
-                    51102002 - Vehicle Fuel, Maintenance & Running Expenses
-                  </SelectItem>
-                  <SelectItem value="51102001 - Vehicles & Other Insurance Expenses">
-                    51102001 - Vehicles & Other Insurance Expenses
-                  </SelectItem>
-                  <SelectItem value="51004001 - Repair and Maintenance Cost">
-                    51004001 - Repair and Maintenance Cost
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label className="font-semibold">Payment / Payable Account (Credit) *</Label>
-              <Select
-                value={allocForm.paymentGl}
-                onValueChange={v => setAllocForm({ ...allocForm, paymentGl: v })}
-              >
-                <SelectTrigger className="h-8 text-xs mt-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1010 - Cash on Hand / Petty Cash">1010 - Cash on Hand / Petty Cash</SelectItem>
-                  <SelectItem value="1020 - Main Operating Bank Account">1020 - Main Operating Bank Account</SelectItem>
-                  <SelectItem value="21100 - Trade Accounts Payable">21100 - Trade Accounts Payable</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label className="font-semibold">Vendor / Workshop / Station</Label>
-              <Input
-                placeholder="e.g. Woqod Fuel Station / Nissan Service Center"
-                className="h-8 text-xs mt-1"
-                value={allocForm.vendor}
-                onChange={e => setAllocForm({ ...allocForm, vendor: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <Label className="font-semibold">Description / Particulars</Label>
-              <Input
-                placeholder="e.g. Full tank petrol, periodic oil change, brake pads..."
-                className="h-8 text-xs mt-1"
-                value={allocForm.description}
-                onChange={e => setAllocForm({ ...allocForm, description: e.target.value })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setAllocateOpen(false)}>Cancel</Button>
-            <Button size="sm" onClick={handleAllocateExpense}>Post to Vehicle Cost Center</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

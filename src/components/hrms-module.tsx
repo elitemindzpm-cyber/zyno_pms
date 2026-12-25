@@ -1967,7 +1967,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                           {l.hrms_leave_types?.name || "Annual Leave"}
                         </TableCell>
                         <TableCell className="text-xs">
-                          <div className="font-mono font-medium">{refDate || "—"}</div>
+                          <div className="font-mono font-medium">{showDate(refDate) || "—"}</div>
                           <div className="text-[11px] text-muted-foreground">
                             {calc.serviceDaysSinceReference} service days
                           </div>
@@ -2450,7 +2450,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                         {claim.employees ? `${claim.employees.first_name} ${claim.employees.last_name}` : "Employee"}
                       </TableCell>
                       <TableCell className="text-sm font-semibold">{claim.title}</TableCell>
-                      <TableCell className="text-xs">{claim.expense_date}</TableCell>
+                      <TableCell className="text-xs">{showDate(claim.expense_date)}</TableCell>
                       <TableCell className="text-sm font-bold">{Number(claim.amount).toLocaleString()} QAR</TableCell>
                       <TableCell>
                         <Badge
@@ -2543,7 +2543,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                       <TableCell className="font-medium text-sm">
                         {res.employees ? `${res.employees.first_name} ${res.employees.last_name}` : "Employee"}
                       </TableCell>
-                      <TableCell className="text-xs">{res.resignation_date}</TableCell>
+                      <TableCell className="text-xs">{showDate(res.resignation_date)}</TableCell>
                       <TableCell className="text-xs font-semibold">{res.requested_last_working_date}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-xs truncate">{res.reason}</TableCell>
                       <TableCell>
@@ -3459,7 +3459,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <span className="text-[10px] text-muted-foreground block">{calc.serviceReferenceType}</span>
-                      <span className="font-mono font-semibold">{calc.serviceReferenceDate || "—"}</span>
+                      <span className="font-mono font-semibold">{showDate(calc.serviceReferenceDate) || "—"}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-muted-foreground block">Service Since Last Rejoin</span>

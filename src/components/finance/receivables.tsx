@@ -1,3 +1,4 @@
+import { showDate } from "@/lib/date-utils";
 import { runSave } from "@/lib/api-client";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -283,7 +284,7 @@ export function ReceivablesLegal() {
                   <TableRow key={rec.id} className="hover:bg-muted/30 text-xs">
                     <TableCell>
                       <div className="font-mono font-bold text-primary">{rec.legal_case_id || `LGL-${rec.id}`}</div>
-                      <div className="text-[10px] text-muted-foreground">{rec.escalation_date}</div>
+                      <div className="text-[10px] text-muted-foreground">{showDate(rec.escalation_date)}</div>
                     </TableCell>
                     <TableCell className="font-medium">{rec.property_name || '—'}</TableCell>
                     <TableCell className="font-mono">{rec.unit_ref || '—'}</TableCell>
