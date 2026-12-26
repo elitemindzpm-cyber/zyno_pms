@@ -23,7 +23,9 @@ import {
 } from "lucide-react";
 import { fetchProperties, fetchUnits, type Property, type Unit } from "@/lib/db";
 import { db } from "@/lib/db";
-import { request as apiRequest } from "@/lib/api-client";
+import { request as apiRequest, runSave } from "@/lib/api-client";
+import { BusyOverlay } from "@/components/busy-overlay";
+import { ReceiptAssetFields, defaultReceiptAsset, type ReceiptAsset } from "@/components/procurement/receipt-asset-fields";
 import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describeSchedule, newSplit, scheduleAmounts, scheduleError, totalPercent, type PaymentSplit } from "@/lib/payment-schedule";
 import { FinVendorsApi, type FinVendor } from "@/lib/db-finance";
 import { nextProcurementDocumentNumber } from "@/lib/procurement/numbering";
@@ -901,6 +903,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     rejectedQty: number;
     unitRate: number;
     uom: string;
+    /** Set when the item is a fixed asset: how it is entered in the asset register. */
+    asset?: ReceiptAsset;
   };
 
   // Forms
@@ -936,6 +940,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     lines: [createDefaultLineItem()],
   });
 
+  // One id per opened receipt: sending it again returns the saved receipt instead of making another.
+  const receiptId = useRef("");
   const [receiveForm, setReceiveForm] = useState<{
     shipmentId: string;
     grnDate: string;
@@ -1288,6 +1294,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   /** Payment made against a GRN through Payment Vouchers. */
   function grnPayment(g: GoodsReceipt) {
+    if (isDead(g.status)) return { paid: 0, due: 0, label: "Cancelled" };
     const total = Number(g.total_amount) || 0;
     const settled = g.status === "CLOSED" || apInvoices.some(i => i.grn_number === g.grn_number && i.status === "PAID");
     const paid = settled ? total : Math.min(total, grnReceipts.filter(x => x.grn_number === g.grn_number).reduce((t, x) => t + Number(x.amount_paid || 0), 0));
@@ -1298,7 +1305,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     return (
       <div className="flex flex-col gap-0.5">
         <Badge variant={pay.label === "Paid" ? "default" : "outline"} className={`w-fit text-[10px] h-4 py-0 ${pay.label === "Paid" ? "bg-emerald-600" : "text-amber-700 border-amber-500/40 bg-amber-500/10"}`}>{pay.label}</Badge>
-        {pay.label !== "Paid" && <span className="text-[10px] text-muted-foreground font-mono">Due QAR {pay.due.toLocaleString()}</span>}
+        {pay.due > 0 && <span className="text-[10px] text-muted-foreground font-mono">Due QAR {pay.due.toLocaleString()}</span>}
       </div>
     );
   }
@@ -1370,6 +1377,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       item_name: l.itemName || l.description,
       description: l.description,
       item_code: l.itemCode || null,
+      item_type: l.itemType === "asset" || (!l.itemType && l.budgetType === "CAPEX") ? "CAPEX" : null,
       quantity: Number(l.quantity) || 0,
       unit_rate: Number(l.unitRate) || 0,
       line_total: (Number(l.quantity) || 0) * (Number(l.unitRate) || 0),
@@ -1523,6 +1531,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     }
   }
 
+  // The same rule the server uses to send a received item to the asset register.
+  function isFixedAsset(l: PurchaseOrderLine): boolean {
+    const item = catalog.find(c => c.item_code === l.item_code);
+    return /^(AST|FUR|APP)-/.test(l.item_code || "") || (l.item_type === "CAPEX" && item?.stockable !== false);
+  }
+
   function receiveLines(po: PurchaseOrder, shipmentId: string): ReceiveLineItem[] {
     const shipment = shipments.find(x => x.id === shipmentId);
     return poLinesFor(po).map(l => {
@@ -1535,6 +1549,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         location: placeOf(storeOf(l.remarks), l.property_id, l.unit_id), orderedQty: Number(l.quantity || 0),
         prevReceivedQty: Number(l.accepted_quantity || 0), maxQty: max, acceptedQty: max, rejectedQty: 0,
         unitRate: Number(l.unit_rate || 0), uom: l.uom || "Nos",
+        asset: isFixedAsset(l) ? defaultReceiptAsset(catalog.find(c => c.item_code === l.item_code)?.category) : undefined,
       };
     }).filter(l => l.maxQty > 0);
   }
@@ -1542,6 +1557,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   function openReceiveModal(po: PurchaseOrder, shipmentId?: string) {
     const lines = poLinesFor(po);
     const chosen = shipmentId ?? openShipments(po.id)[0]?.id ?? "";
+    receiptId.current = crypto.randomUUID();
     setSelectedPOForReceive(po);
     setReceiveForm({
       grnDate: new Date().toISOString().slice(0, 10),
@@ -1561,9 +1577,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setSaving(true);
     try {
       // One server step: receipt, items, order balance, stock and ledger entry are all saved, or none are.
-      const res = await apiRequest<{ data: { grn_number: string; order_closed: boolean; vendor_ledger_code: string | null } }>("/api/procurement/receipts", {
+      const res = await apiRequest<{ data: { grn_number: string; order_closed: boolean; vendor_ledger_code: string | null; assets_created: number } }>("/api/procurement/receipts", {
         method: "POST",
         body: JSON.stringify({
+          request_id: receiptId.current,
           purchase_order_id: selectedPOForReceive.id,
           shipment_id: receiveForm.shipmentId || null,
           grn_date: receiveForm.grnDate,
@@ -1572,13 +1589,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           supplier_invoice_number: receiveForm.supplierInvoice,
           delivery_note_number: receiveForm.deliveryNote,
           remarks: receiveForm.remarks,
-          lines: receiveForm.lines.map(l => ({ po_line_id: l.poLineId, accepted: Number(l.acceptedQty) || 0, rejected: Number(l.rejectedQty) || 0 })),
+          lines: receiveForm.lines.map(l => ({ po_line_id: l.poLineId, accepted: Number(l.acceptedQty) || 0, rejected: Number(l.rejectedQty) || 0, asset: l.asset })),
         }),
       });
       window.dispatchEvent(new Event("finance_vouchers_updated"));
       window.dispatchEvent(new Event("fin_custom_coa_updated"));
       toast.success(`GRN ${res.data.grn_number} saved${res.data.vendor_ledger_code ? ` and posted to ${res.data.vendor_ledger_code}` : ""}. ${
-        res.data.order_closed ? `${selectedPOForReceive.doc_number} is fully received.` : `${selectedPOForReceive.doc_number} stays open for the balance.`}`);
+        res.data.order_closed ? `${selectedPOForReceive.doc_number} is fully received.` : `${selectedPOForReceive.doc_number} stays open for the balance.`}${
+        res.data.assets_created ? ` ${res.data.assets_created} asset(s) added to the Asset Register, ready to allocate.` : ""}`);
       setShowReceiveModal(false);
       await loadAll();
     } catch (e: any) {
@@ -1718,6 +1736,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
   return (
     <div className="flex flex-col h-[calc(100vh-80px)] overflow-hidden">
+      <BusyOverlay syncing={saving || issueSaving} />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <main className="flex-1 overflow-auto p-6 space-y-6">
         {/* Header bar */}
@@ -1973,12 +1992,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 <Eye className="h-3 w-3" /> View
                               </Button>
                               {pr.status === "DRAFT" && (
-                                <Button size="sm" variant="secondary" className="h-7 text-xs gap-1" onClick={() => handleSubmitPR(pr)} disabled={saving}>
+                                <Button size="sm" variant="secondary" className="h-7 text-xs gap-1" onClick={() => runSave(() => handleSubmitPR(pr))} disabled={saving}>
                                   <ArrowUpRight className="h-3 w-3" /> Submit
                                 </Button>
                               )}
                               {pr.status === "SUBMITTED" && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleApprovePR(pr)} disabled={saving}>
+                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => runSave(() => handleApprovePR(pr))} disabled={saving}>
                                   <CheckCheck className="mr-1 h-3.5 w-3.5 text-emerald-500" /> Approve
                                 </Button>
                               )}
@@ -2089,7 +2108,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                   size="sm"
                                   variant="secondary"
                                   className="h-7 text-xs gap-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
-                                  onClick={async () => {
+                                  onClick={() => runSave(async () => {
                                     setSaving(true);
                                     try {
                                       await db.from("proc_purchase_orders").update({ status: "APPROVED" }).eq("id", po.id);
@@ -2100,14 +2119,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                     } finally {
                                       setSaving(false);
                                     }
-                                  }}
+                                  })}
                                   disabled={saving}
                                 >
                                   <CheckCheck className="h-3.5 w-3.5 text-emerald-300" /> Approve PO
                                 </Button>
                               )}
                               {po.status === "SUBMITTED" && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-50" onClick={() => handleApprovePO(po)} disabled={saving}>
+                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-50" onClick={() => runSave(() => handleApprovePO(po))} disabled={saving}>
                                   <CheckCheck className="h-3.5 w-3.5 text-emerald-500" /> Approve Order
                                 </Button>
                               )}
@@ -2440,7 +2459,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 ["Pending PR Approvals", prs.filter(p => p.status === "SUBMITTED").length, "text-amber-500"],
                 ["Pending PO Approvals", pos.filter(p => p.status === "SUBMITTED").length, "text-cyan-500"],
                 ["In-Transit Shipments", shipments.filter(s => s.status === "APPROVED" || s.status === "DRAFT").length, "text-violet-500"],
-                ["GRNs to Pay", grns.filter(g => grnPayment(g).label !== "Paid").length, "text-emerald-500"],
+                ["GRNs to Pay", grns.filter(g => !["Paid", "Cancelled"].includes(grnPayment(g).label)).length, "text-emerald-500"],
               ].map(([label, count, color]: any) => (
                 <Card key={label} className="bg-card/50 shadow-sm">
                   <CardContent className="p-4">
@@ -2485,7 +2504,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell><Badge variant="outline">{pr.priority || "NORMAL"}</Badge></TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(pr.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
-                            <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handleApprovePR(pr)}>
+                            <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => runSave(() => handleApprovePR(pr))}>
                               <CheckCircle2 className="h-3 w-3" /> Approve PR
                             </Button>
                           </TableCell>
@@ -2531,7 +2550,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell>{po.payment_terms || "Net 30 Days"}</TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(po.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
-                            <Button size="sm" className="h-7 text-xs gap-1 bg-cyan-600 hover:bg-cyan-700 text-white" onClick={() => handleApprovePO(po)}>
+                            <Button size="sm" className="h-7 text-xs gap-1 bg-cyan-600 hover:bg-cyan-700 text-white" onClick={() => runSave(() => handleApprovePO(po))}>
                               <CheckCircle2 className="h-3 w-3" /> Approve PO
                             </Button>
                           </TableCell>
@@ -3060,11 +3079,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                   <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={() => setShowBulkCatalogModal(true)}>
                                     <Upload className="h-3.5 w-3.5" /> Bulk Import
                                   </Button>
-                                  <Button size="sm" className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={async () => {
+                                  <Button size="sm" className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => runSave(async () => {
                                     const seeded = await persistCatalogBatch(defaultCatalogItems, []);
                                     setCatalog(seeded);
                                     toast.success(`Loaded ${seeded.length} baseline catalog items.`);
-                                  }}>
+                                  })}>
                                     <PackageCheck className="h-3.5 w-3.5" /> Load Baseline ({defaultCatalogItems.length})
                                   </Button>
                                 </div>
@@ -3106,7 +3125,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 <Pencil className="h-3 w-3" /> Edit
                               </Button>
                               <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-red-600 border-red-500/40 hover:bg-red-50"
-                                onClick={() => handleDeleteCatalogItem(item)}>
+                                onClick={() => runSave(() => handleDeleteCatalogItem(item))}>
                                 <Trash2 className="h-3 w-3" /> Delete
                               </Button>
                             </div>
@@ -3427,12 +3446,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       <BulkCatalogImportModal
         open={showBulkCatalogModal}
         onClose={() => setShowBulkCatalogModal(false)}
-        onImport={async (newItems) => {
+        onImport={(newItems) => runSave(async () => {
           const merged = await persistCatalogBatch(newItems, catalog);
           setCatalog(merged);
           toast.success(`${newItems.length} item(s) imported to Item Catalog & synced to database.`);
           setShowBulkCatalogModal(false);
-        }}
+        })}
       />
 
       {/* New PR Dialog */}
@@ -3758,7 +3777,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
             <Button variant="outline" onClick={() => setShowNewPR(false)}>Cancel</Button>
             <Button
-              onClick={handleCreatePR}
+              onClick={() => runSave(handleCreatePR)}
               disabled={saving || prForm.lines.every(l => !l.itemName)}
               className="gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
             >
@@ -4200,7 +4219,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
             <Button variant="outline" onClick={() => setShowNewPO(false)}>Cancel</Button>
             <Button
-              onClick={handleCreatePO}
+              onClick={() => runSave(handleCreatePO)}
               disabled={saving || !poForm.vendorId || poForm.lines.every(l => (!l.itemName && !l.description))}
               className="gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
             >
@@ -4444,6 +4463,18 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           </div>
                         </div>
                       </div>
+                      {rl.asset && (
+                        <ReceiptAssetFields
+                          value={rl.asset}
+                          unitCost={rl.unitRate}
+                          units={Number(rl.acceptedQty) || 0}
+                          onChange={(asset) => {
+                            const newLines = [...receiveForm.lines];
+                            newLines[idx] = { ...newLines[idx], asset };
+                            setReceiveForm({ ...receiveForm, lines: newLines });
+                          }}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -4471,7 +4502,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
             <Button variant="outline" onClick={() => setShowReceiveModal(false)}>Cancel</Button>
             <Button
-              onClick={handleConfirmReceive}
+              onClick={() => runSave(handleConfirmReceive)}
               disabled={saving || receiveForm.lines.every(l => (Number(l.acceptedQty) || 0) <= 0)}
               className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5"
             >
@@ -4647,7 +4678,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
             <Button variant="outline" onClick={() => setShowShipmentModal(false)}>Cancel</Button>
             <Button
-              onClick={handleSaveShipment}
+              onClick={() => runSave(handleSaveShipment)}
               disabled={saving || !shipmentForm.purchaseOrderId || (!editShipment && !shipmentQty.some(l => Number(l.quantity) > 0))}
               className="gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
             >
@@ -4673,8 +4704,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           )}
           <div className="flex gap-2">
             <Input value={newTradeCat} onChange={e => setNewTradeCat(e.target.value)} placeholder="New trade category name"
-              onKeyDown={e => { if (e.key === "Enter") void addTradeCategory(); }} disabled={!tradeCatTableReady} />
-            <Button onClick={() => void addTradeCategory()} disabled={!tradeCatTableReady || !newTradeCat.trim()}>Add</Button>
+              onKeyDown={e => { if (e.key === "Enter") void runSave(addTradeCategory); }} disabled={!tradeCatTableReady} />
+            <Button onClick={() => runSave(() => addTradeCategory())} disabled={!tradeCatTableReady || !newTradeCat.trim()}>Add</Button>
           </div>
           <ScrollArea className="h-64 border rounded-md">
             <div className="divide-y text-xs">
@@ -4684,7 +4715,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <div key={cat.id || cat.name} className="flex items-center justify-between px-3 py-2">
                     <span>{cat.name} {used > 0 && <span className="text-muted-foreground">({used} item{used > 1 ? "s" : ""})</span>}</span>
                     <Button variant="ghost" size="sm" className="h-7 text-red-600" disabled={!tradeCatTableReady || used > 0}
-                      onClick={() => void removeTradeCategory(cat)}>Delete</Button>
+                      onClick={() => runSave(() => removeTradeCategory(cat))}>Delete</Button>
                   </div>
                 );
               })}
@@ -4849,7 +4880,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" onClick={() => setShowCatalogModal(false)}>Cancel</Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-              onClick={async () => {
+              onClick={() => runSave(async () => {
                 const existing = editingCatalogCode ? catalog.find(c => c.item_code === editingCatalogCode) : undefined;
                 const newItem: CatalogItem = { ...catalogForm, id: existing?.id ?? `cat-${Date.now()}` };
                 try {
@@ -4863,7 +4894,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 toast.success(editingCatalogCode
                   ? `Item "${newItem.name}" (${newItem.item_code}) updated & synced to database.`
                   : `Item "${newItem.name}" (${newItem.item_code}) added & synced to database.`);
-              }}
+              })}
               disabled={!catalogForm.name || !catalogForm.item_code || !catalogForm.category}
             >
               <Package className="h-4 w-4" /> {editingCatalogCode ? "Update Item" : "Save Item to Catalog"}
@@ -5023,7 +5054,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     <Button
                       size="sm"
                       className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground font-semibold shadow-sm"
-                      onClick={async () => {
+                      onClick={() => runSave(async () => {
                         setSaving(true);
                         try {
                           await db.from("proc_purchase_orders").update({ status: "APPROVED" }).eq("id", viewPo.id);
@@ -5035,7 +5066,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         } finally {
                           setSaving(false);
                         }
-                      }}
+                      })}
                       disabled={saving}
                     >
                       <CheckCheck className="h-3.5 w-3.5 text-emerald-300" /> Approve Purchase Order
@@ -5198,7 +5229,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                         <PackageCheck className="h-5 w-5" />
                         {viewGrn.grn_number}
                       </DialogTitle>
-                      <Badge variant="default" className="bg-emerald-600">{viewGrn.status}</Badge>
+                      <Badge variant={isDead(viewGrn.status) ? "destructive" : "default"} className={isDead(viewGrn.status) ? "" : "bg-emerald-600"}>{viewGrn.status}</Badge>
                     </div>
                     <DialogDescription className="text-xs mt-0.5">
                       Goods Receipt Note • Received on {showDate(viewGrn.grn_date)} • Vendor: {getVendorName(viewGrn.vendor_id)}
@@ -5438,7 +5469,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
             <Button variant="outline" size="sm" onClick={() => setShowIssueToJobCardModal(false)}>
               Cancel
             </Button>
-            <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5" onClick={handleIssueMaterialToJobCard} disabled={issueSaving}>
+            <Button size="sm" className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5" onClick={() => runSave(handleIssueMaterialToJobCard)} disabled={issueSaving}>
               <Wrench className="h-3.5 w-3.5" /> Confirm &amp; Issue to Job Card
             </Button>
           </DialogFooter>

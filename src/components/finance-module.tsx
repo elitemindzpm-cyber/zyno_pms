@@ -3693,7 +3693,7 @@ function GrnCostMappingSubModule() {
 
       if (dbGrns && dbGrns.length > 0) {
         dbGrns.forEach((g: any) => {
-          if (!seenGrnNos.has(g.grn_number)) {
+          if (!seenGrnNos.has(g.grn_number) && g.status !== "CANCELLED") {
             const matchedPo = dbPos?.find((p: any) => p.id === g.purchase_order_id);
             const matchedVendor = dbVendors?.find((v: any) => Number(v.id) === Number(g.vendor_id) || Number(v.id) === Number(matchedPo?.vendor_id));
             
