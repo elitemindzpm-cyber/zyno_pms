@@ -19,7 +19,7 @@ import { coaAdapter } from './adapters/coa-adapter';
 import { unitLedgerAdapter } from './adapters/unit-ledger-adapter';
 import { getMasterOptions } from './master-options';
 import { saveImportBatch, recordAuditEvents, type AuditLogEntry } from './storage-service';
-import { batchForHistory, forEachLimited, maxImportRows } from './import-limits';
+import { forEachLimited, maxImportRows } from './import-limits';
 
 export const ADAPTER_REGISTRY: Record<ImportModule, EntityImportAdapter> = {
   property: propertyAdapter,
@@ -238,7 +238,7 @@ export class ExcelImportEngine {
       records: parsedRecords,
     };
 
-    saveImportBatch(batchForHistory(batch));
+    saveImportBatch(batch);
     return batch;
   }
 
@@ -252,10 +252,11 @@ export class ExcelImportEngine {
   ): Promise<ImportBatch> {
     const adapter = ADAPTER_REGISTRY[batch.module];
     if (!adapter) throw new Error(`Module ${batch.module} adapter not found`);
+    if (batch.fromHistory) throw new Error('An import from the history can only be viewed. Upload the file again to run it.');
 
     batch.status = 'PROCESSING';
     batch.startedAt = new Date().toISOString();
-    saveImportBatch(batchForHistory(batch));
+    saveImportBatch(batch);
 
     const validRecords = batch.records.filter(r => r.status === 'READY' || r.status === 'WARNING');
     const keysToProcess = validRecords.map(r => r.recordKey);
@@ -376,7 +377,7 @@ export class ExcelImportEngine {
       batch.status = 'FAILED';
     }
 
-    saveImportBatch(batchForHistory(batch));
+    saveImportBatch(batch);
     return batch;
   }
 }

@@ -94,8 +94,10 @@ export interface ImportBatch {
   status: ImportBatchStatus;
   summary: ImportValidationSummary;
   records: ImportParsedRecord[];
-  /** History copy of a large import: `records` holds only the rows that had a problem. */
+  /** History copy whose row details were cleared: `records` holds at most the rows that had a problem. */
   recordsTrimmed?: boolean;
+  /** Read back from history: for viewing only, because its rows are not complete enough to run. */
+  fromHistory?: boolean;
   originalFileBase64?: string;
   errorMessage?: string;
 }

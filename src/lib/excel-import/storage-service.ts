@@ -1,5 +1,6 @@
 import { kvStore } from "@/lib/kv-store";
 import type { ImportBatch, ImportModule, ImportOperation } from './types';
+import { fitHistory } from './import-limits';
 
 const STORAGE_KEY = 'zyno_pms_import_batches_history_v2';
 const AUDIT_STORAGE_KEY = 'zyno_pms_import_audit_trail_v2';
@@ -52,6 +53,7 @@ export function getImportBatchHistory(): ImportBatch[] {
       }
       return {
         ...batch,
+        fromHistory: true,
         summary: {
           totalRows: total,
           validRows: batch.summary?.validRows ?? success,
@@ -78,20 +80,13 @@ export function saveImportBatch(batch: ImportBatch): void {
     const existing = getImportBatchHistory();
     const idx = existing.findIndex(b => b.id === batch.id);
 
-    // Keep payload lean in storage (omit huge raw snapshots if necessary)
-    const leanBatch: ImportBatch = {
-      ...batch,
-    };
-
     if (idx >= 0) {
-      existing[idx] = leanBatch;
+      existing[idx] = batch;
     } else {
-      existing.unshift(leanBatch);
+      existing.unshift(batch);
     }
 
-    // Keep up to 50 historical batches
-    const trimmed = existing.slice(0, 50);
-    kvStore.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    kvStore.setItem(STORAGE_KEY, JSON.stringify(fitHistory(existing)));
   } catch (e) {
     console.error('Failed to save import batch:', e);
   }

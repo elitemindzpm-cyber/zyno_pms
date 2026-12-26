@@ -39,7 +39,7 @@ export class ResultExcelGenerator {
       ['No Change Detected', batch.summary.noChangeRows],
       ['Blocked (Dependencies)', batch.summary.blockedRows],
       ['Warning Rows', batch.summary.warningRows],
-      ...(batch.recordsTrimmed ? [[], ['Note', 'Large import: the other sheets list only the rows that had a problem (up to 500).']] : []),
+      ...(batch.recordsTrimmed ? [[], ['Note', 'Row details of this import are no longer kept: the other sheets list only rows that had a problem, if any.']] : []),
     ];
 
     const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
