@@ -747,7 +747,10 @@ export function AdminExcelImportPage() {
               <Button variant="outline" size="sm" onClick={resetUploadState} className="h-8 text-xs">
                 Upload Another
               </Button>
-              {currentBatch.summary.validRows > 0 && (
+              {currentBatch.fromHistory && (
+                <span className="text-xs text-muted-foreground">From history, view only. Upload the file again to run it.</span>
+              )}
+              {!currentBatch.fromHistory && currentBatch.summary.validRows > 0 && (
                 <Button
                   size="sm"
                   onClick={handleConfirmAndProcess}
@@ -814,7 +817,7 @@ export function AdminExcelImportPage() {
             <CardContent className="p-0 flex-1 min-h-0 overflow-y-auto">
               {filteredRecords.length === 0 ? (
                 <div className="h-full flex items-center justify-center py-12 text-muted-foreground text-xs">
-                  No records matching the selected filter criteria.
+                  {currentBatch.recordsTrimmed ? "Row details of this import are no longer kept." : "No records matching the selected filter criteria."}
                 </div>
               ) : (
                 <Table>

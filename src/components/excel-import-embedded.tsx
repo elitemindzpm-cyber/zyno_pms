@@ -497,7 +497,10 @@ export function ExcelImportEmbedded({
               <Button variant="outline" size="sm" disabled={isBusy} onClick={resetUploadState} className="h-8 text-xs">
                 Upload Another
               </Button>
-              {currentBatch.summary.validRows > 0 && (
+              {currentBatch.fromHistory && (
+                <span className="text-xs text-muted-foreground">From history, view only. Upload the file again to run it.</span>
+              )}
+              {!currentBatch.fromHistory && currentBatch.summary.validRows > 0 && (
                 <Button
                   size="sm"
                   onClick={handleExecuteImport}
@@ -579,7 +582,7 @@ export function ExcelImportEmbedded({
                     {filteredRecords.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={8} className="text-center py-8 text-xs text-muted-foreground">
-                          No records match current filter.
+                          {currentBatch.recordsTrimmed ? "Row details of this import are no longer kept." : "No records match current filter."}
                         </TableCell>
                       </TableRow>
                     ) : (

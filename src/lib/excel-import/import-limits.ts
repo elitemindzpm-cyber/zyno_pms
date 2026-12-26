@@ -7,17 +7,42 @@ const MAX_ROWS: Partial<Record<ImportModule, number>> = { asset: 20000 };
 export const maxImportRows = (module: ImportModule): number => MAX_ROWS[module] ?? DEFAULT_MAX_ROWS;
 
 // Import history is one shared value the server caps at 10 MB, and every user loads it at sign-in.
+const HISTORY_BATCHES = 50;
 const HISTORY_FULL_ROWS = 1000;
 const HISTORY_PROBLEM_ROWS = 500;
+const HISTORY_MAX_CHARS = 2_000_000;
 
-/** The copy of a batch kept in history. A large one keeps its totals and only the rows that had a problem. */
+/** The copy of a batch kept in history. The original is never changed. */
 export function batchForHistory(batch: ImportBatch): ImportBatch {
-  if (batch.records.length <= HISTORY_FULL_ROWS) return batch;
-  const records = batch.records
-    .filter((r) => r.errors.length > 0 || r.status === 'BLOCKED')
+  const records = batch.records ?? [];
+  if (records.length > HISTORY_FULL_ROWS) return problemRowsOnly(batch);
+  // The row as uploaded is enough; the converted copy repeats it.
+  return { ...batch, records: records.map((r) => (r.rawRowData ? { ...r, normalizedData: {}, originalDbData: undefined } : r)) };
+}
+
+/** Totals plus only the rows that had a problem. */
+function problemRowsOnly(batch: ImportBatch): ImportBatch {
+  const records = (batch.records ?? [])
+    .filter((r) => r.errors?.length > 0 || r.status === 'BLOCKED')
     .slice(0, HISTORY_PROBLEM_ROWS)
     .map((r) => ({ ...r, normalizedData: {}, originalDbData: undefined }));
   return { ...batch, records, recordsTrimmed: true };
+}
+
+/** Newest first. Every batch keeps its totals; when the list is too big, the oldest batches lose their row details first. */
+export function fitHistory(batches: ImportBatch[], maxChars = HISTORY_MAX_CHARS): ImportBatch[] {
+  const kept = batches.slice(0, HISTORY_BATCHES).map(batchForHistory);
+  const sizes = kept.map((b) => JSON.stringify(b).length);
+  let total = sizes.reduce((sum, n) => sum + n, 0);
+  for (const shrink of [problemRowsOnly, (b: ImportBatch) => ({ ...b, records: [], recordsTrimmed: true })]) {
+    for (let i = kept.length - 1; i >= 0 && total > maxChars; i--) {
+      kept[i] = shrink(kept[i]);
+      const size = JSON.stringify(kept[i]).length;
+      total += size - sizes[i];
+      sizes[i] = size;
+    }
+  }
+  return kept;
 }
 
 export function inChunks<T>(items: T[], size: number): T[][] {
