@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { ppmScheduleFromRow, technicianFromRow, workOrderFromRow, workOrderToRow } from "@/lib/maintenance-rows";
 
 const ASSET_RECORD_TYPES = new Set([
   "asset_revaluation_records_v2",
@@ -34,13 +35,13 @@ export async function getDbState<T>(key: string, defaultValue: T): Promise<T> {
       if (!error && Array.isArray(data) && data.length > 0) return data as unknown as T;
     } else if (key === "maintenance_work_orders") {
       const { data, error } = await db.from("maintenance_work_orders").select("*").order("created_at", { ascending: false });
-      if (!error && Array.isArray(data) && data.length > 0) return data as unknown as T;
+      if (!error && Array.isArray(data) && data.length > 0) return data.map(workOrderFromRow) as unknown as T;
     } else if (key === "maintenance_ppm_schedules") {
       const { data, error } = await db.from("maintenance_ppm_schedules").select("*").order("next_due_date", { ascending: true });
-      if (!error && Array.isArray(data) && data.length > 0) return data as unknown as T;
+      if (!error && Array.isArray(data) && data.length > 0) return data.map(ppmScheduleFromRow) as unknown as T;
     } else if (key === "maintenance_technicians") {
       const { data, error } = await db.from("maintenance_technicians").select("*").order("name", { ascending: true });
-      if (!error && Array.isArray(data) && data.length > 0) return data as unknown as T;
+      if (!error && Array.isArray(data) && data.length > 0) return data.map(technicianFromRow) as unknown as T;
     }
   } catch (err) {
     console.warn(`[DbState] Notice reading ${key} from Db:`, err);
@@ -62,21 +63,7 @@ export async function setDbState<T>(key: string, value: T): Promise<void> {
       return;
     }
     if (key === "maintenance_work_orders") {
-      const rows = value.map((w: any) => ({
-        id: String(w.id || crypto.randomUUID()).slice(0, 36),
-        wo_number: String(w.woNumber || w.wo_number || w.id),
-        ticket_id: w.ticketId || w.ticket_id || null,
-        property: w.property || null,
-        unit_ref: w.unit || w.unit_ref || null,
-        title: String(w.title || w.subject || "Work Order"),
-        category: w.category || null,
-        priority: String(w.priority || "medium"),
-        status: String(w.status || "open"),
-        assigned_to: w.assignedTo || w.assigned_to || null,
-        estimated_cost: Number(w.estimatedCost || w.estimated_cost || 0),
-        actual_cost: Number(w.actualCost || w.actual_cost || 0),
-        budget_head_code: w.budgetHeadCode || w.budget_head_code || null,
-      }));
+      const rows = value.map(workOrderToRow);
       await db.from("maintenance_work_orders").upsert(rows, { onConflict: "wo_number" });
     } else if (key === "maintenance_technicians") {
       const rows = value.map((t: any) => ({
@@ -87,7 +74,7 @@ export async function setDbState<T>(key: string, value: T): Promise<void> {
         specialty: t.specialty || null,
         status: String(t.status || "available"),
         rating: Number(t.rating || 5),
-        active_jobs: Number(t.activeJobs || t.active_jobs || 0),
+        active_jobs: Number(t.activeWorkload ?? t.active_jobs ?? 0),
       }));
       await db.from("maintenance_technicians").upsert(rows, { onConflict: "id" });
     }

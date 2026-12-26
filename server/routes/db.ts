@@ -16,7 +16,14 @@ import { syncBankAccountsToCoa } from '../services/bank-accounts';
 import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
+// Receipts are saved by /api/procurement/receipts in one step. A browser tab left open from before that change
+// still sends them piece by piece, which left a receipt and its ledger entry behind each time a later piece failed.
+const outdatedPage = async () => {
+  throw new HttpError(409, 'This page is out of date and nothing was saved. Refresh the page (Ctrl + F5) and try again.');
+};
 const DOMAIN_INSERT: Record<string, (row: any) => Promise<any>> = {
+  proc_goods_receipts: outdatedPage,
+  proc_grn_lines: outdatedPage,
   leases: createLease,
   reservations: createReservation,
   units: createUnit,
