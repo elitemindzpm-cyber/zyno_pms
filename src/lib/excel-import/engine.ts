@@ -18,7 +18,8 @@ import { vendorAdapter } from './adapters/vendor-adapter';
 import { coaAdapter } from './adapters/coa-adapter';
 import { unitLedgerAdapter } from './adapters/unit-ledger-adapter';
 import { getMasterOptions } from './master-options';
-import { saveImportBatch, updateImportBatchRecord, recordAuditEvent } from './storage-service';
+import { saveImportBatch, recordAuditEvents, type AuditLogEntry } from './storage-service';
+import { batchForHistory, forEachLimited, maxImportRows } from './import-limits';
 
 export const ADAPTER_REGISTRY: Record<ImportModule, EntityImportAdapter> = {
   property: propertyAdapter,
@@ -76,8 +77,9 @@ export class ExcelImportEngine {
     }
 
     // Limit check
-    if (rawRows.length > 5000) {
-      throw new Error(`FILE_002: Maximum row limit exceeded (5,000 rows max per batch).`);
+    const maxRows = maxImportRows(module);
+    if (rawRows.length > maxRows) {
+      throw new Error(`FILE_002: Maximum row limit exceeded (${maxRows.toLocaleString('en-US')} rows max per batch, this file has ${rawRows.length.toLocaleString('en-US')}).`);
     }
 
     // 2. Column Structure Validation
@@ -113,6 +115,8 @@ export class ExcelImportEngine {
 
     // 4. Validate Each Row
     const inBatchKeys = new Set<string>();
+    const allExistingKeys = new Set(existingDbMap.keys());
+    const lookups = new Map<string, Promise<any[]>>();
     const parsedRecords: ImportParsedRecord[] = [];
 
     let readyCount = 0;
@@ -133,7 +137,8 @@ export class ExcelImportEngine {
         rowNumber,
         existingRecord,
         inBatchKeys,
-        allExistingKeys: new Set(existingDbMap.keys()),
+        allExistingKeys,
+        lookups,
         dropdownMasters: dropdownMasters as any,
       });
 
@@ -233,7 +238,7 @@ export class ExcelImportEngine {
       records: parsedRecords,
     };
 
-    saveImportBatch(batch);
+    saveImportBatch(batchForHistory(batch));
     return batch;
   }
 
@@ -250,7 +255,7 @@ export class ExcelImportEngine {
 
     batch.status = 'PROCESSING';
     batch.startedAt = new Date().toISOString();
-    saveImportBatch(batch);
+    saveImportBatch(batchForHistory(batch));
 
     const validRecords = batch.records.filter(r => r.status === 'READY' || r.status === 'WARNING');
     const keysToProcess = validRecords.map(r => r.recordKey);
@@ -261,20 +266,25 @@ export class ExcelImportEngine {
     let processedCount = 0;
     let successCount = 0;
     let failedCount = 0;
-    let noChangeCount = batch.summary.noChangeRows;
+    // The audit trail is one stored list, so it is written in groups rather than once per row.
+    let auditEntries: Omit<AuditLogEntry, 'id'>[] = [];
+    const saveAudit = () => {
+      if (auditEntries.length) recordAuditEvents(auditEntries);
+      auditEntries = [];
+    };
 
-    for (const record of batch.records) {
+    await forEachLimited(batch.records, adapter.parallelSaves ?? 1, async (record) => {
       if (record.status === 'NO_CHANGE') {
         record.processedResult = 'Skipped';
         record.processedAt = new Date().toISOString();
-        continue;
+        return;
       }
 
       if (record.status === 'ERROR' || record.status === 'BLOCKED') {
         record.processedResult = 'Failed';
         record.processedAt = new Date().toISOString();
         failedCount++;
-        continue;
+        return;
       }
 
       // Concurrency check for UPDATE
@@ -294,7 +304,7 @@ export class ExcelImportEngine {
           record.processedResult = 'Failed';
           record.processedAt = new Date().toISOString();
           failedCount++;
-          continue;
+          return;
         }
       }
 
@@ -309,7 +319,7 @@ export class ExcelImportEngine {
           successCount++;
 
           // Audit log
-          recordAuditEvent({
+          auditEntries.push({
             batchId: batch.id,
             batchIdentifier: batch.batchIdentifier,
             module: batch.module,
@@ -321,6 +331,7 @@ export class ExcelImportEngine {
             changes: record.changes,
             result: 'SUCCESS',
           });
+          if (auditEntries.length >= 100) saveAudit();
         } else {
           record.status = 'FAILED';
           record.processedResult = 'Failed';
@@ -350,7 +361,8 @@ export class ExcelImportEngine {
       if (onProgress) {
         onProgress(processedCount, validRecords.length, successCount, failedCount);
       }
-    }
+    });
+    saveAudit();
 
     batch.completedAt = new Date().toISOString();
     batch.summary.successRows = successCount;
@@ -364,7 +376,7 @@ export class ExcelImportEngine {
       batch.status = 'FAILED';
     }
 
-    saveImportBatch(batch);
+    saveImportBatch(batchForHistory(batch));
     return batch;
   }
 }

@@ -94,6 +94,8 @@ export interface ImportBatch {
   status: ImportBatchStatus;
   summary: ImportValidationSummary;
   records: ImportParsedRecord[];
+  /** History copy of a large import: `records` holds only the rows that had a problem. */
+  recordsTrimmed?: boolean;
   originalFileBase64?: string;
   errorMessage?: string;
 }
@@ -126,6 +128,8 @@ export interface EntityImportAdapter {
   columns: ColumnDefinition[];
   getTemplateColumns(operation: ImportOperation): ColumnDefinition[];
   resolveRecordKey(row: Record<string, any>): string;
+  /** How many rows may be saved at the same time (default 1). Only for records that do not depend on each other. */
+  parallelSaves?: number;
   fetchExistingRecords(keys: string[]): Promise<Map<string, Record<string, any>>>;
   validateRow(
     row: Record<string, any>,
@@ -137,6 +141,8 @@ export interface EntityImportAdapter {
       allExistingKeys: Set<string>;
       dropdownMasters: Record<string, string[]>;
       referencedRecords?: Record<string, any>;
+      /** Lists loaded once and shared by every row of the file. */
+      lookups?: Map<string, Promise<any[]>>;
     }
   ): Promise<{
     errors: ImportErrorDetail[];
