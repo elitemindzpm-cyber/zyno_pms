@@ -32,7 +32,7 @@ export const ASSET_COLUMNS: ColumnDefinition[] = [
   { key: 'assignment_date', label: 'Assignment Date', type: 'date', required: false, sampleValue: '2025-01-10' },
   { key: 'asset_condition', label: 'Asset Condition', type: 'enum', required: false, allowedValues: ['Fair', 'Good', 'Brand New', 'Needs Repair', 'Scrap / Disposed'], sampleValue: 'Fair' },
   { key: 'asset_status', label: 'Asset Status', type: 'enum', required: false, allowedValues: ['Available', 'In Use', 'Under Maintenance', 'Damaged', 'Disposed'], sampleValue: 'Available' },
-  { key: 'life_of_asset', label: 'Life Of Asset', type: 'number', required: false, sampleValue: 5 },
+  { key: 'life_of_asset', label: 'Life Of Asset', type: 'number', required: false, sampleValue: 5, description: 'In years' },
   { key: 'depreciation_method', label: 'Depreciation Method', type: 'enum', required: false, allowedValues: ['Straight Line (SLM)', 'Written Down Value (WDV)', 'None'], sampleValue: 'Straight Line (SLM)' },
   { key: 'depreciation_rate', label: 'Depreciation Rate (%)', type: 'number', required: false, sampleValue: 20 },
   { key: 'opening_cost', label: 'Opening Cost', type: 'number', required: false, sampleValue: 1200 },
@@ -187,7 +187,8 @@ export const assetAdapter: EntityImportAdapter = {
               severity: 'ERROR',
             });
           } else {
-            normalized[col.key] = num;
+            // The sheet holds years; the asset record holds months
+            normalized[col.key] = col.key === 'life_of_asset' ? Math.round(num * 12) : num;
           }
         } else {
           normalized[col.key] = strVal;

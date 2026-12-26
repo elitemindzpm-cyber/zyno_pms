@@ -43,6 +43,9 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toast } from "sonner";
 import { AssetBarcodeDialog, nextAssetTag, type BarcodeLabel } from "@/components/asset-barcode-dialog";
 import { request as apiRequest, runSave } from "@/lib/api-client";
+import { AssetBarcode } from "@/components/assets/asset-barcode";
+import { AssetDepreciationDetails } from "@/components/assets/asset-depreciation-details";
+import { depreciationAsOf, depreciationMethodOf, METHOD_LABEL, type DepreciationMethod } from "@/lib/asset-depreciation";
 import { QRCodeSVG } from 'qrcode.react';
 import { getDbState, setDbState } from "@/lib/database-state";
 
@@ -146,23 +149,6 @@ export interface AssetWarrantyRecord {
   status: "ACTIVE" | "EXPIRING_SOON" | "EXPIRED" | "EXTENDED";
   documents: AssetWarrantyDocument[];
   created_at: string;
-}
-
-export interface AssetDepreciationRecord {
-  id: string;
-  asset_id: string;
-  asset_name: string;
-  asset_code: string;
-  category: string;
-  purchase_date: string;
-  acquisition_cost: number;
-  depreciation_method: "Straight Line Method (SLM)" | "Written Down Value (WDV)";
-  useful_life_years: number;
-  depreciation_rate_pct: number;
-  accumulated_depreciation: number;
-  current_book_value: number;
-  last_depreciation_date?: string;
-  fiscal_year: string;
 }
 
 // ── Reusable Standard Pagination Footer ───────────────────────────────────
@@ -298,6 +284,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
 
   // ── Selected Asset for Detail View Modal ──
   const [selectedAssetForDetail, setSelectedAssetForDetail] = useState<Asset | null>(null);
+  const [detailTab, setDetailTab] = useState("overview");
 
   // ── Edit Asset Modal State ──
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
@@ -331,6 +318,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     life_of_asset: "",
     depreciation_method: "",
     depreciation_rate: "",
+    salvage_value: "",
     opening_cost: "",
     addition_during_year: "",
     total_asset_value: "",
@@ -455,11 +443,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
   const [showDepreciationModal, setShowDepreciationModal] = useState(false);
   const [selectedAssetForDepr, setSelectedAssetForDepr] = useState<Asset | null>(null);
   const [depreciationForm, setDepreciationForm] = useState({
-    fiscal_year: "2025-2026",
     posting_date: getTodayIST(),
-    depreciation_method: "Straight Line Method (SLM)" as "Straight Line Method (SLM)" | "Written Down Value (WDV)",
-    useful_life_years: "5",
-    depreciation_rate_pct: "20",
+    method: "SLM" as DepreciationMethod,
     charge_amount: "",
     remarks: "",
   });
@@ -560,6 +545,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     useful_life_years: "5",
     depreciation_rate: "20",
     depreciation_method: "Straight Line Method (SLM)",
+    salvage_value: "",
 
     // Initial Assignment & Custody (Optional at registration)
     assigned_property_id: "",
@@ -911,61 +897,24 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
   }, [writeoffs, writeoffPage, writeoffPageSize]);
 
   // ── Asset Depreciation Computed Calculations ──
+  // Method, rate and life come from the asset record. Disposed and written-off assets are left out.
   const assetDepreciationList = useMemo(() => {
-    return assets.map((a, idx) => {
-      const cost = Number(a.purchase_cost) || 0;
-      const purchaseYear = a.purchase_date ? new Date(a.purchase_date).getFullYear() : 2024;
-      const currentYear = new Date().getFullYear();
-      const yearsElapsed = Math.max(0, currentYear - purchaseYear);
-      const usefulYears = a.life_of_asset ? Math.max(1, Math.round(Number(a.life_of_asset) / 12)) : 5;
-      const deprMethod: "Straight Line Method (SLM)" | "Written Down Value (WDV)" = 
-        a.brand?.includes("WDV") || (idx % 3 === 0) ? "Written Down Value (WDV)" : "Straight Line Method (SLM)";
-      const ratePct = deprMethod === "Straight Line Method (SLM)" ? +(100 / usefulYears).toFixed(1) : +(150 / usefulYears).toFixed(1);
-
-      let accumulated = 0;
-      if (deprMethod === "Straight Line Method (SLM)") {
-        const annualDepr = cost / usefulYears;
-        accumulated = Math.min(cost, annualDepr * Math.min(yearsElapsed, usefulYears));
-      } else {
-        let remaining = cost;
-        for (let y = 0; y < Math.min(yearsElapsed, usefulYears); y++) {
-          const yearDepr = remaining * (ratePct / 100);
-          accumulated += yearDepr;
-          remaining -= yearDepr;
-        }
-      }
-      accumulated = Math.round(accumulated);
-      const bookValue = Math.max(0, cost - accumulated);
-
-      return {
-        id: `DEPR-${a.id}`,
-        asset_id: a.id,
-        asset_name: a.asset_name,
-        asset_code: a.asset_code || `AST-${1000 + idx}`,
-        category: a.category || "General Asset",
-        purchase_date: a.purchase_date || "2024-01-01",
-        acquisition_cost: cost,
-        depreciation_method: deprMethod,
-        useful_life_years: usefulYears,
-        depreciation_rate_pct: ratePct,
-        accumulated_depreciation: accumulated,
-        current_book_value: bookValue,
-        last_depreciation_date: `${currentYear}-01-01`,
-        fiscal_year: "2025-2026",
-      };
-    });
-  }, [assets]);
+    const today = getTodayIST();
+    return assets
+      .filter(a => getAssetStatus(a).key !== "disposed")
+      .map(a => ({ asset: a, ...depreciationAsOf(a, today) }));
+  }, [assets, getAssetStatus]);
 
   const filteredDepreciationList = useMemo(() => {
     return assetDepreciationList.filter(item => {
-      if (deprMethodFilter === "slm" && item.depreciation_method !== "Straight Line Method (SLM)") return false;
-      if (deprMethodFilter === "wdv" && item.depreciation_method !== "Written Down Value (WDV)") return false;
+      if (deprMethodFilter === "slm" && item.method !== "SLM") return false;
+      if (deprMethodFilter === "wdv" && item.method !== "WDV") return false;
       if (deprSearch.trim()) {
         const q = deprSearch.toLowerCase();
         return (
-          item.asset_name?.toLowerCase().includes(q) ||
-          item.asset_code?.toLowerCase().includes(q) ||
-          item.category?.toLowerCase().includes(q)
+          item.asset.asset_name?.toLowerCase().includes(q) ||
+          item.asset.asset_code?.toLowerCase().includes(q) ||
+          item.asset.category?.toLowerCase().includes(q)
         );
       }
       return true;
@@ -982,9 +931,9 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     let totalAccum = 0;
     let totalNetBook = 0;
     assetDepreciationList.forEach(item => {
-      totalCost += item.acquisition_cost;
-      totalAccum += item.accumulated_depreciation;
-      totalNetBook += item.current_book_value;
+      totalCost += item.cost;
+      totalAccum += item.accumulated;
+      totalNetBook += item.bookValue;
     });
     return {
       totalAssets: assetDepreciationList.length,
@@ -994,74 +943,77 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
     };
   }, [assetDepreciationList]);
 
-  // Open Post Depreciation Dialog for a single or global batch
-  function openDepreciationModal(targetAsset?: Asset) {
-    if (targetAsset) {
-      setSelectedAssetForDepr(targetAsset);
-      const cost = Number(targetAsset.purchase_cost) || 0;
-      const usefulYears = targetAsset.life_of_asset ? Math.max(1, Math.round(Number(targetAsset.life_of_asset) / 12)) : 5;
-      const isWdv = targetAsset.brand?.includes("WDV");
-      const deprMethod: "Straight Line Method (SLM)" | "Written Down Value (WDV)" = isWdv ? "Written Down Value (WDV)" : "Straight Line Method (SLM)";
-      const ratePct = isWdv ? (150 / usefulYears) : (100 / usefulYears);
-      const annualCharge = Math.round(cost * (ratePct / 100));
+  /** Assets with depreciation still to post on the given date. Used by the batch run. */
+  const depreciationDue = (postingDate: string) => assetDepreciationList
+    .map(item => ({ asset: item.asset, method: item.method, due: depreciationAsOf(item.asset, postingDate).due }))
+    .filter(item => item.due > 0);
 
-      setDepreciationForm({
-        fiscal_year: "2025-2026",
-        posting_date: getTodayIST(),
-        depreciation_method: deprMethod,
-        useful_life_years: String(usefulYears),
-        depreciation_rate_pct: String(ratePct),
-        charge_amount: String(annualCharge),
-        remarks: `Annual Depreciation Charge FY 2025-26 for ${targetAsset.asset_name} (${targetAsset.asset_code || ""})`,
-      });
-    } else {
-      setSelectedAssetForDepr(null);
-      setDepreciationForm({
-        fiscal_year: "2025-2026",
-        posting_date: getTodayIST(),
-        depreciation_method: "Straight Line Method (SLM)",
-        useful_life_years: "5",
-        depreciation_rate_pct: "20",
-        charge_amount: String(Math.round(depreciationMetrics.totalCost * 0.15)),
-        remarks: "Portfolio-wide Periodic Depreciation Run for FY 2025-2026",
-      });
-    }
+  // Open Post Depreciation Dialog for a single asset, or for every asset with an amount due
+  function openDepreciationModal(targetAsset?: Asset) {
+    const posting_date = getTodayIST();
+    setSelectedAssetForDepr(targetAsset ?? null);
+    setDepreciationForm({
+      posting_date,
+      method: depreciationMethodOf(targetAsset?.depreciation_method),
+      charge_amount: targetAsset ? String(depreciationAsOf(targetAsset, posting_date).due) : "",
+      remarks: targetAsset ? `Depreciation for ${targetAsset.asset_name} (${targetAsset.asset_code || "no code"})` : "",
+    });
     setShowDepreciationModal(true);
   }
 
-  // Handle Post Depreciation Run to General Ledger
-  function handlePostDepreciation() {
-    const charge = Number(depreciationForm.charge_amount) || 0;
-    if (charge <= 0) {
-      toast.error("Please enter a valid depreciation charge amount.");
+  // Changing the method or the date recalculates the amount due
+  function changeDepreciationForm(change: { method?: DepreciationMethod; posting_date?: string }) {
+    setDepreciationForm(f => {
+      const next = { ...f, ...change };
+      if (selectedAssetForDepr && next.posting_date) {
+        next.charge_amount = String(depreciationAsOf({ ...selectedAssetForDepr, depreciation_method: METHOD_LABEL[next.method] }, next.posting_date).due);
+      }
+      return next;
+    });
+  }
+
+  // Posts through the server, which writes the voucher and then updates the asset's balances
+  async function handlePostDepreciation() {
+    const { posting_date, method, charge_amount, remarks } = depreciationForm;
+    if (!posting_date) {
+      toast.error("Please choose a posting date.");
+      return;
+    }
+    const jobs = selectedAssetForDepr
+      ? [{ asset: selectedAssetForDepr, method, due: Number(charge_amount) || 0 }]
+      : depreciationDue(posting_date);
+    if (jobs.length === 0 || jobs.some(j => j.due <= 0)) {
+      toast.error(selectedAssetForDepr ? "Please enter a depreciation charge above zero." : "No asset has depreciation due on this date.");
       return;
     }
 
     setSaving(true);
-    try {
-      const jeNumber = `JE-DEPR-${Date.now().toString().slice(-6)}`;
-      addJournalEntry({
-        je_no: jeNumber,
-        posting_date: depreciationForm.posting_date || getTodayIST(),
-        reference: selectedAssetForDepr ? (selectedAssetForDepr.asset_code || selectedAssetForDepr.id) : "PORTFOLIO-BATCH",
-        narration: depreciationForm.remarks || `Depreciation Expense: ${selectedAssetForDepr ? selectedAssetForDepr.asset_name : "Portfolio Batch"} (FY ${depreciationForm.fiscal_year})`,
-        dr_account: "Depreciation Expense on Fixed Assets",
-        dr_code: "54100001",
-        cr_account: "Accumulated Depreciation - Fixed Assets",
-        cr_code: "12400001",
-        amount: charge,
-      });
+    let posted = 0;
+    let total = 0;
+    const failures: string[] = [];
+    for (const job of jobs) {
+      try {
+        const res: any = await apiRequest(`/api/assets/${job.asset.id}/depreciate`, {
+          method: "POST",
+          body: JSON.stringify({ posting_date, amount: job.due, method: METHOD_LABEL[job.method], description: remarks || undefined }),
+        });
+        posted += 1;
+        total += Number(res.amount) || 0;
+      } catch (err: any) {
+        failures.push(`${job.asset.asset_name}: ${err?.message || "not posted"}`);
+      }
+    }
+    setSaving(false);
 
-      toast.success(
-        selectedAssetForDepr
-          ? `Depreciation of QAR ${charge.toLocaleString()} posted to GL for ${selectedAssetForDepr.asset_name} (${jeNumber}).`
-          : `Batch depreciation of QAR ${charge.toLocaleString()} posted to GL (${jeNumber}).`
-      );
+    if (posted > 0) {
+      window.dispatchEvent(new Event("finance_vouchers_updated"));
+      toast.success(`Depreciation of QAR ${total.toLocaleString()} posted for ${posted} asset${posted === 1 ? "" : "s"}.`);
+      await load();
+    }
+    if (failures.length > 0) {
+      toast.error(`${failures.length} not posted. ${failures.slice(0, 3).join("; ")}`);
+    } else {
       setShowDepreciationModal(false);
-    } catch (err: any) {
-      toast.error(`Depreciation posting failed: ${err.message}`);
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -1096,8 +1048,9 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       asset_status: a.asset_status || "",
       // Financials
       life_of_asset: a.life_of_asset ? String(a.life_of_asset) : "",
-      depreciation_method: a.depreciation_method || "",
+      depreciation_method: a.depreciation_method ? METHOD_LABEL[depreciationMethodOf(a.depreciation_method)] : "",
       depreciation_rate: a.depreciation_rate ? String(a.depreciation_rate) : "",
+      salvage_value: a.salvage_value ? String(a.salvage_value) : "",
       opening_cost: a.opening_cost ? String(a.opening_cost) : "",
       addition_during_year: a.addition_during_year ? String(a.addition_during_year) : "",
       total_asset_value: a.total_asset_value ? String(a.total_asset_value) : "",
@@ -1157,6 +1110,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         life_of_asset: toNum(editForm.life_of_asset),
         depreciation_method: editForm.depreciation_method || undefined,
         depreciation_rate: toNum(editForm.depreciation_rate),
+        salvage_value: Number(editForm.salvage_value) || 0,
         opening_cost: toNum(editForm.opening_cost),
         addition_during_year: toNum(editForm.addition_during_year),
         total_asset_value: toNum(editForm.total_asset_value),
@@ -1664,7 +1618,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       return;
     }
     const acqAmount = Number(form.acquisition_amount) || 0;
-    const usefulLifeMonths = (Number(form.useful_life_years) || 5) * 12;
+    const usefulLifeMonths = Math.max(1, Math.round((Number(form.useful_life_years) || 5) * 12));
     const tagCode = form.asset_tag_id.trim() || nextAssetTag(assets.map(a => a.asset_code));
     // Two assets with one tag would share a barcode.
     if (assets.some(a => String(a.asset_code || "").toLowerCase() === tagCode.toLowerCase())) {
@@ -1690,6 +1644,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         life_of_asset: usefulLifeMonths,
         depreciation_method: form.depreciation_method,
         depreciation_rate: form.depreciation_method === "None" ? 0 : Number(form.depreciation_rate) || 0,
+        salvage_value: Number(form.salvage_value) || 0,
         supplier: vendors.find(v => v.id === form.vendor_id)?.name || form.warranty_provider || undefined,
         
         // Initial Allocation & Location
@@ -1800,6 +1755,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         useful_life_years: "5",
         depreciation_rate: "20",
         depreciation_method: "Straight Line Method (SLM)",
+        salvage_value: "",
 
         assigned_property_id: "",
         assigned_property_code: "",
@@ -1915,8 +1871,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           purchase_cost: costNum,
           purchase_date: purchaseDate || getTodayIST(),
           commission_date: purchaseDate || getTodayIST(),
-          life_of_asset: usefulLife ? String(Number(usefulLife) * 12) : "60",
-          brand: depMethod || "Straight Line Method (SLM)",
+          life_of_asset: Math.round(Number(usefulLife) * 12) || 60,
+          depreciation_method: METHOD_LABEL[depreciationMethodOf(depMethod)],
           supplier: supplier || "",
           asset_condition: condition || "Good",
           description: desc || "",
@@ -2438,16 +2394,19 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                                   <div className="font-semibold text-foreground leading-snug line-clamp-2">{asset.asset_name}</div>
                                   <div className="text-[10px] font-mono text-muted-foreground flex items-center gap-1.5 mt-0.5">
                                     <span>{asset.asset_code || "No Code"}</span>
-                                    {asset.asset_code && (
-                                      <button 
-                                        onClick={() => setBarcodeLabels([labelOf(asset)])}
-                                        className="hover:text-primary transition-colors"
-                                        title="Print Tag Barcode"
-                                      >
-                                        <span className="inline-flex items-center gap-1 underline"><Printer className="h-3 w-3" /> Barcode</span>
-                                      </button>
-                                    )}
                                   </div>
+                                  {asset.asset_code && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setBarcodeLabels([labelOf(asset)])}
+                                      className="mt-1 flex items-center gap-1.5 rounded hover:opacity-80"
+                                      title="View and print barcode tag"
+                                      aria-label={`View and print barcode tag for ${asset.asset_name}`}
+                                    >
+                                      <AssetBarcode code={asset.asset_code} height={22} width={1} showText={false} />
+                                      <Printer className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                    </button>
+                                  )}
                                 </td>
 
                                 <td className="px-2.5 py-2.5">
@@ -2596,7 +2555,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <DollarSign className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <div className="text-xl font-bold text-foreground font-mono">QAR {depreciationMetrics.totalCost.toLocaleString()}</div>
+                <div className="text-xl font-bold text-foreground font-mono">QAR {depreciationMetrics.totalCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
                 <p className="text-[10px] text-muted-foreground">Gross historical asset value</p>
               </CardContent>
             </Card>
@@ -2607,8 +2566,8 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <TrendingDown className="h-4 w-4 text-amber-500" />
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <div className="text-xl font-bold text-amber-600 font-mono">QAR {depreciationMetrics.totalAccum.toLocaleString()}</div>
-                <p className="text-[10px] text-muted-foreground">Total depreciation charged to date</p>
+                <div className="text-xl font-bold text-amber-600 font-mono">QAR {depreciationMetrics.totalAccum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
+                <p className="text-[10px] text-muted-foreground">Calculated to date from each asset's method</p>
               </CardContent>
             </Card>
 
@@ -2618,7 +2577,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <div className="text-xl font-bold text-emerald-600 font-mono">QAR {depreciationMetrics.totalNetBook.toLocaleString()}</div>
+                <div className="text-xl font-bold text-emerald-600 font-mono">QAR {depreciationMetrics.totalNetBook.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
                 <p className="text-[10px] text-muted-foreground">Current balance sheet asset value</p>
               </CardContent>
             </Card>
@@ -2673,6 +2632,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                             <th className="h-9 px-2 text-center whitespace-nowrap">Acquisition</th>
                             <th className="h-9 px-2.5 text-center">Method &amp; Rate</th>
                             <th className="h-9 px-3 text-right">Cost (QAR)</th>
+                            <th className="h-9 px-3 text-right whitespace-nowrap">Depr. This Year (QAR)</th>
                             <th className="h-9 px-3 text-right">Accum. Depr (QAR)</th>
                             <th className="h-9 px-3 text-right">Net Book Value (QAR)</th>
                             <th className="h-9 px-3 text-center">Actions</th>
@@ -2680,39 +2640,48 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                         </thead>
                         <tbody className="divide-y divide-border/60">
                           {pagedDepreciationList.map(item => {
-                            const originalAsset = assets.find(a => a.id === item.asset_id);
                             return (
-                              <tr key={item.id} className="hover:bg-muted/30 transition-colors">
+                              <tr key={item.asset.id} className="hover:bg-muted/30 transition-colors">
                                 <td className="p-3">
-                                  <div className="font-semibold text-foreground">{item.asset_name}</div>
-                                  <div className="text-[11px] font-mono text-muted-foreground">{item.asset_code}</div>
+                                  <div className="font-semibold text-foreground">{item.asset.asset_name}</div>
+                                  <div className="text-[11px] font-mono text-muted-foreground">{item.asset.asset_code || "No Code"}</div>
                                 </td>
                                 <td className="p-2.5">
-                                  <Badge variant="outline" className="text-[10px] font-medium">{item.category}</Badge>
+                                  <Badge variant="outline" className="text-[10px] font-medium">{item.asset.category || "General Asset"}</Badge>
                                 </td>
                                 <td className="p-2 text-center whitespace-nowrap font-mono text-muted-foreground">
-                                  {formatDDMMMYYYY(item.purchase_date)}
+                                  {formatDDMMMYYYY(item.asset.purchase_date)}
                                 </td>
                                 <td className="p-2.5 text-center">
-                                  <Badge variant="outline" className={`text-[10px] font-mono ${item.depreciation_method.includes("SLM") ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : "bg-purple-500/10 text-purple-600 border-purple-500/30"}`}>
-                                    {item.depreciation_method.includes("SLM") ? "SLM" : "WDV"} ({item.depreciation_rate_pct}% / {item.useful_life_years}y)
+                                  <Badge variant="outline" className={`text-[10px] font-mono ${item.method === "SLM" ? "bg-blue-500/10 text-blue-600 border-blue-500/30" : item.method === "WDV" ? "bg-purple-500/10 text-purple-600 border-purple-500/30" : ""}`}>
+                                    {item.ratePct > 0 ? `${item.method} (${item.ratePct}% / ${+(item.lifeMonths / 12).toFixed(1)}y)` : METHOD_LABEL[item.method]}
                                   </Badge>
                                 </td>
                                 <td className="p-3 text-right font-mono font-medium">
-                                  {item.acquisition_cost.toLocaleString()}
+                                  {item.cost.toLocaleString()}
+                                </td>
+                                <td className="p-3 text-right font-mono">
+                                  {item.annualCharge.toLocaleString()}
+                                  <div className="text-[10px] text-muted-foreground">{item.monthlyCharge.toLocaleString()} / month</div>
                                 </td>
                                 <td className="p-3 text-right font-mono text-amber-600 font-semibold">
-                                  {item.accumulated_depreciation.toLocaleString()}
+                                  {item.accumulated.toLocaleString()}
+                                  <div className="text-[10px] font-normal text-muted-foreground">{item.posted.toLocaleString()} posted</div>
                                 </td>
                                 <td className="p-3 text-right font-mono text-emerald-600 font-bold">
-                                  {item.current_book_value.toLocaleString()}
+                                  {item.bookValue.toLocaleString()}
                                 </td>
-                                <td className="p-3 text-center">
+                                <td className="p-3 text-center whitespace-nowrap">
+                                  <Button size="sm" variant="outline" className="h-7 text-xs gap-1 mr-1" onClick={() => { setDetailTab("financials"); setSelectedAssetForDetail(item.asset); }}>
+                                    <Eye className="h-3 w-3" /> Schedule
+                                  </Button>
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     className="h-7 text-xs gap-1 border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-                                    onClick={() => originalAsset && openDepreciationModal(originalAsset)}
+                                    disabled={item.due <= 0}
+                                    title={item.due > 0 ? `QAR ${item.due.toLocaleString()} due` : "Nothing due to post"}
+                                    onClick={() => openDepreciationModal(item.asset)}
                                   >
                                     <TrendingUp className="h-3 w-3" /> Post GL Run
                                   </Button>
@@ -4519,7 +4488,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                     value={editForm.life_of_asset}
                     onChange={e => {
                       const val = e.target.value;
-                      if (val === "" || Number(val) >= 0) setEditForm(f => ({ ...f, life_of_asset: val }));
+                      if (val === "" || Number(val) >= 0) setEditForm(f => ({
+                        ...f,
+                        life_of_asset: val,
+                        // Under SLM the rate follows the life
+                        depreciation_rate: depreciationMethodOf(f.depreciation_method) === "SLM" && Number(val) > 0 ? String(+(1200 / Number(val)).toFixed(2)) : f.depreciation_rate,
+                      }));
                     }}
                   />
                 </div>
@@ -4531,6 +4505,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       <SelectItem value="Straight Line Method (SLM)">Straight Line Method (SLM)</SelectItem>
                       <SelectItem value="Written Down Value (WDV)">Written Down Value (WDV)</SelectItem>
                       <SelectItem value="Units of Production">Units of Production</SelectItem>
+                      <SelectItem value="None">None / No Depreciation</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -4543,9 +4518,17 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                     value={editForm.depreciation_rate}
                     onChange={e => {
                       const val = e.target.value;
-                      if (val === "" || Number(val) >= 0) setEditForm(f => ({ ...f, depreciation_rate: val }));
+                      if (val === "" || Number(val) >= 0) setEditForm(f => ({
+                        ...f,
+                        depreciation_rate: val,
+                        life_of_asset: depreciationMethodOf(f.depreciation_method) === "SLM" && Number(val) > 0 ? String(Math.max(1, Math.round(1200 / Number(val)))) : f.life_of_asset,
+                      }));
                     }}
                   />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Salvage Value (QAR)</Label>
+                  <Input type="number" min={0} className="h-8 text-xs font-mono" value={editForm.salvage_value} onChange={e => setEditForm(f => ({ ...f, salvage_value: e.target.value }))} />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Opening Cost</Label>
@@ -4707,7 +4690,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       {/* ══════════════════════════════════════════════════════════════════════════ */}
       {/* ── MODAL: ASSET DETAILS & COMPLETE LIFECYCLE AUDIT (VIEW ASSET) ───────── */}
       {/* ══════════════════════════════════════════════════════════════════════════ */}
-      <Dialog open={!!selectedAssetForDetail} onOpenChange={open => !open && setSelectedAssetForDetail(null)}>
+      <Dialog open={!!selectedAssetForDetail} onOpenChange={open => { if (!open) { setSelectedAssetForDetail(null); setDetailTab("overview"); } }}>
         <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
           {selectedAssetForDetail && (
             <>
@@ -4766,7 +4749,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                 </div>
 
-                <Tabs defaultValue="overview" className="w-full">
+                <Tabs value={detailTab} onValueChange={setDetailTab} className="w-full">
                   <TabsList className="grid grid-cols-2 sm:grid-cols-6 h-9">
                     <TabsTrigger value="overview" className="text-xs gap-1">
                       <Layers className="h-3 w-3" /> Master Info
@@ -4794,6 +4777,14 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                         <Tag className="h-3.5 w-3.5 text-primary" /> Asset Identification &amp; Master Classification
                       </h4>
+                      <div className="flex flex-wrap items-center justify-between gap-3 bg-card p-3 rounded-lg border">
+                        <AssetBarcode code={selectedAssetForDetail.asset_code} />
+                        {selectedAssetForDetail.asset_code && (
+                          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setBarcodeLabels([labelOf(selectedAssetForDetail)])}>
+                            <Printer className="h-3 w-3" /> Print tag
+                          </Button>
+                        )}
+                      </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-card p-3 rounded-lg border">
                         <div>
                           <span className="text-[10px] text-muted-foreground font-semibold">Asset ID / Code</span>
@@ -4899,16 +4890,18 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                         </div>
                         <div className="p-3 rounded bg-card border">
                           <span className="text-[10px] text-muted-foreground font-semibold">Depreciation Method</span>
-                          <p className="font-medium text-foreground text-sm mt-0.5">{selectedAssetForDetail.depreciation_method || selectedAssetForDetail.brand || "Straight Line Method (SLM)"}</p>
+                          <p className="font-medium text-foreground text-sm mt-0.5">{METHOD_LABEL[depreciationMethodOf(selectedAssetForDetail.depreciation_method)]}</p>
                         </div>
                         <div className="p-3 rounded bg-card border">
                           <span className="text-[10px] text-muted-foreground font-semibold">Depreciation Rate</span>
-                          <p className="font-mono font-bold text-foreground text-sm mt-0.5">{selectedAssetForDetail.depreciation_rate ?? 20}%</p>
+                          <p className="font-mono font-bold text-foreground text-sm mt-0.5">{depreciationAsOf(selectedAssetForDetail, getTodayIST()).ratePct}%</p>
                         </div>
                       </div>
 
+                      <AssetDepreciationDetails key={selectedAssetForDetail.id} asset={selectedAssetForDetail} />
+
                       <div className="p-3.5 rounded-lg border bg-card space-y-2.5">
-                        <h5 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Accumulated Depreciation &amp; Net Book Value Breakdown</h5>
+                        <h5 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Balances recorded on the asset (posted)</h5>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                           <div className="p-2.5 rounded bg-muted/40 border">
                             <span className="text-[10px] text-muted-foreground">Opening Acc. Depreciation</span>
@@ -5143,7 +5136,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
               </div>
 
               <DialogFooter className="p-3 border-t bg-muted/20 shrink-0">
-                <Button size="sm" variant="outline" onClick={() => setSelectedAssetForDetail(null)}>Close</Button>
+                <Button size="sm" variant="outline" onClick={() => { setSelectedAssetForDetail(null); setDetailTab("overview"); }}>Close</Button>
               </DialogFooter>
             </>
           )}
@@ -5378,7 +5371,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       value={form.depreciation_method === "None" ? "0" : form.depreciation_rate}
                       onChange={e => {
                         const val = e.target.value;
-                        if (val === "" || Number(val) >= 0) setForm(f => ({ ...f, depreciation_rate: val }));
+                        if (val === "" || Number(val) >= 0) setForm(f => ({
+                          ...f,
+                          depreciation_rate: val,
+                          // Under SLM the rate and the life are the same choice
+                          useful_life_years: depreciationMethodOf(f.depreciation_method) === "SLM" && Number(val) > 0 ? String(+(100 / Number(val)).toFixed(2)) : f.useful_life_years,
+                        }));
                       }}
                     />
                   </div>
@@ -5392,13 +5390,21 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       value={form.useful_life_years}
                       onChange={e => {
                         const val = e.target.value;
-                        if (val === "" || Number(val) >= 0) setForm(f => ({ ...f, useful_life_years: val }));
+                        if (val === "" || Number(val) >= 0) setForm(f => ({
+                          ...f,
+                          useful_life_years: val,
+                          depreciation_rate: depreciationMethodOf(f.depreciation_method) === "SLM" && Number(val) > 0 ? String(+(100 / Number(val)).toFixed(2)) : f.depreciation_rate,
+                        }));
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Salvage Value (QAR)</Label>
+                    <Input type="number" min={0} placeholder="0.00" className="h-8 text-xs font-mono" disabled={form.depreciation_method === "None"} value={form.salvage_value} onChange={e => setForm(f => ({ ...f, salvage_value: e.target.value }))} />
+                  </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Commission / Purchase Date</Label>
                     <Input
@@ -6684,62 +6690,70 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
               {selectedAssetForDepr ? `Post Depreciation: ${selectedAssetForDepr.asset_name}` : "Portfolio Periodic Depreciation Run"}
             </DialogTitle>
             <DialogDescription>
-              Record periodic depreciation amortization charge and automatically post journal entry debiting Depreciation Expense (54100001) and crediting Accumulated Depreciation (12400001).
+              {selectedAssetForDepr
+                ? "The charge is everything due up to the posting date and not yet posted. It debits Depreciation (51106) and credits Fixed Assets (11000)."
+                : "Posts one voucher per asset for everything due up to the posting date, using each asset's own method."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3.5 py-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Fiscal Year *</Label>
-                <Select
-                  value={depreciationForm.fiscal_year}
-                  onValueChange={v => setDepreciationForm(f => ({ ...f, fiscal_year: v }))}
-                >
-                  <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="2024-2025">FY 2024-2025</SelectItem>
-                    <SelectItem value="2025-2026">FY 2025-2026</SelectItem>
-                    <SelectItem value="2026-2027">FY 2026-2027</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">GL Posting Date *</Label>
-                <Input
-                  type="date"
-                  className="h-8 text-xs"
-                  value={depreciationForm.posting_date}
-                  onChange={e => setDepreciationForm(f => ({ ...f, posting_date: e.target.value }))}
-                />
-              </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">GL Posting Date *</Label>
+              <Input
+                type="date"
+                className="h-8 text-xs"
+                value={depreciationForm.posting_date}
+                onChange={e => changeDepreciationForm({ posting_date: e.target.value })}
+              />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Depreciation Method</Label>
-                <Select
-                  value={depreciationForm.depreciation_method}
-                  onValueChange={(v: any) => setDepreciationForm(f => ({ ...f, depreciation_method: v }))}
-                >
-                  <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Straight Line Method (SLM)">Straight Line Method (SLM)</SelectItem>
-                    <SelectItem value="Written Down Value (WDV)">Written Down Value (WDV)</SelectItem>
-                  </SelectContent>
-                </Select>
+            {selectedAssetForDepr ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Depreciation Method</Label>
+                  <Select value={depreciationForm.method} onValueChange={(v: any) => changeDepreciationForm({ method: v })}>
+                    <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="SLM">{METHOD_LABEL.SLM}</SelectItem>
+                      <SelectItem value="WDV">{METHOD_LABEL.WDV}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {depreciationForm.method !== depreciationMethodOf(selectedAssetForDepr.depreciation_method) && (
+                    <p className="text-[10px] text-amber-700 dark:text-amber-400">Posting saves this method on the asset.</p>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Depreciation Charge (QAR) *</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    className="h-8 text-xs font-mono font-bold text-amber-600"
+                    placeholder="0.00"
+                    value={depreciationForm.charge_amount}
+                    onChange={e => setDepreciationForm(f => ({ ...f, charge_amount: e.target.value }))}
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Depreciation Charge (QAR) *</Label>
-                <Input
-                  type="number"
-                  className="h-8 text-xs font-mono font-bold text-amber-600"
-                  placeholder="0.00"
-                  value={depreciationForm.charge_amount}
-                  onChange={e => setDepreciationForm(f => ({ ...f, charge_amount: e.target.value }))}
-                />
-              </div>
-            </div>
+            ) : showDepreciationModal && depreciationForm.posting_date ? (() => {
+              const due = depreciationDue(depreciationForm.posting_date);
+              return (
+                <div className="rounded-lg border text-xs">
+                  <div className="max-h-48 overflow-y-auto divide-y">
+                    {due.map(d => (
+                      <div key={d.asset.id} className="flex justify-between gap-3 p-2">
+                        <span className="truncate">{d.asset.asset_name} <span className="text-muted-foreground">({d.method})</span></span>
+                        <span className="font-mono">{d.due.toLocaleString()}</span>
+                      </div>
+                    ))}
+                    {due.length === 0 && <p className="p-3 text-muted-foreground">No asset has depreciation due on this date.</p>}
+                  </div>
+                  <div className="flex justify-between border-t p-2 font-bold">
+                    <span>{due.length} asset{due.length === 1 ? "" : "s"}</span>
+                    <span className="font-mono">QAR {due.reduce((t, d) => t + d.due, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+              );
+            })() : null}
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Journal Narration / Audit Memo</Label>

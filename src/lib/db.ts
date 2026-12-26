@@ -1061,6 +1061,7 @@ export type Asset = {
   life_of_asset?: number;
   depreciation_method?: string;
   depreciation_rate?: number;
+  salvage_value?: number;
   opening_cost?: number;
   last_service_date?: string;
   next_service_date?: string;

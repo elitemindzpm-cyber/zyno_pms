@@ -590,7 +590,7 @@ describe('Module 7: Finance, General Ledger, Vouchers & Sub-Ledger Posting', () 
   });
 
   test('FA-001 straight-line depreciation: $120,000 over 5 years = $2,000 a month, NBV falls to $118,000, depreciation JV posted', async () => {
-    const asset = await db.assets.create({ data: { asset_name: `${TAG} truck`, purchase_cost: 120000, life_of_asset: 5, salvage_value: 0, closing_accumulated_depreciation: 0, net_book_value: 120000, asset_status: 'Available' } });
+    const asset = await db.assets.create({ data: { asset_name: `${TAG} truck`, purchase_cost: 120000, life_of_asset: 60, salvage_value: 0, closing_accumulated_depreciation: 0, net_book_value: 120000, asset_status: 'Available' } });
     const r = await call('POST', `/api/assets/${asset.id}/depreciate`, { cookie: ctx.finance.cookie, body: { period: '2026-11' } });
     expectStatus(r, 200, 'depreciate');
     assert.equal(r.body.amount, 2000, `monthly charge ${r.body.amount}`);
@@ -601,7 +601,7 @@ describe('Module 7: Finance, General Ledger, Vouchers & Sub-Ledger Posting', () 
   });
 
   test('FA-001b depreciation stops at salvage value', async () => {
-    const asset = await db.assets.create({ data: { asset_name: `${TAG} near salvage`, purchase_cost: 1000, life_of_asset: 1, salvage_value: 990, closing_accumulated_depreciation: 9.5, net_book_value: 990.5, asset_status: 'Available' } });
+    const asset = await db.assets.create({ data: { asset_name: `${TAG} near salvage`, purchase_cost: 1000, life_of_asset: 12, salvage_value: 990, closing_accumulated_depreciation: 9.5, net_book_value: 990.5, asset_status: 'Available' } });
     const r = await call('POST', `/api/assets/${asset.id}/depreciate`, { cookie: ctx.finance.cookie, body: { period: '2026-11' } });
     expectStatus(r, 200, 'depreciate near salvage');
     assert.equal(r.body.amount, 0.5, `charge should be capped at 0.5, got ${r.body.amount}`);
@@ -611,7 +611,7 @@ describe('Module 7: Finance, General Ledger, Vouchers & Sub-Ledger Posting', () 
   });
 
   test('FA-002 disposal at $14,000 on NBV $10,000 posts a $4,000 gain and derecognises the asset', async () => {
-    const asset = await db.assets.create({ data: { asset_name: `${TAG} scrap`, purchase_cost: 120000, life_of_asset: 5, closing_accumulated_depreciation: 110000, net_book_value: 10000, asset_status: 'Available' } });
+    const asset = await db.assets.create({ data: { asset_name: `${TAG} scrap`, purchase_cost: 120000, life_of_asset: 60, closing_accumulated_depreciation: 110000, net_book_value: 10000, asset_status: 'Available' } });
     const r = await call('POST', `/api/assets/${asset.id}/dispose`, { cookie: ctx.finance.cookie, body: { sale_price: 14000, disposal_date: '2026-11-23' } });
     expectStatus(r, 200, 'dispose');
     assert.equal(r.body.gain_on_disposal, 4000, `gain ${r.body.gain_on_disposal}`);
