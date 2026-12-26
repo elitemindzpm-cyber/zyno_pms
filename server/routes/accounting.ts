@@ -2018,6 +2018,8 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
       if (!invoiceNoReq || !date || amount <= 0 || !inv.account_code) return res.status(400).json({ error: 'Each invoice needs invoice_no, date, account_code and an amount above zero' });
       const period = String(inv.billingPeriod || inv.billing_period || date).slice(0, 7);
       const unit = String(inv.unit || '').trim();
+      // The screens can send the heading account (41100). Rent posts to 41100001, or reports show it on its own line.
+      const incomeCode = ROLLUP_TARGET[String(inv.account_code).trim()] ?? String(inv.account_code).trim();
       const outcome = await txn(async (tx) => {
         // An invoice belongs to one property + unit + customer + month. Unit names (Flat01...) repeat across
         // properties, so a duplicate needs the same property and the same customer as well.
@@ -2051,7 +2053,7 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
           description: `Rent invoice ${invoiceNo} — ${inv.tenant || ''} ${unit ? '(' + unit + ')' : ''}`.trim(),
           lines: [
             { account_code: AR_CONTROL_CODE, debit: amount, credit: 0 },
-            { account_code: String(inv.account_code), debit: 0, credit: amount },
+            { account_code: incomeCode, debit: 0, credit: amount },
           ],
           customer_id: dims.customer_id ?? (inv.customerId || inv.customer_id || null),
           property_id: dims.property_id, unit_id: dims.unit_id, lease_id: dims.lease_id,
@@ -2062,7 +2064,7 @@ router.post('/ar-invoices', async (req: Request, res: Response) => {
         await tx.$executeRaw`INSERT INTO fin_ar_invoices
           (id, invoice_no, tenant, property, unit, customer_id, lease_id, invoice_date, due_date, stream, account_code, amount, status, billing_period, notes, voucher_number)
           VALUES (${randomUUID()}, ${invoiceNo}, ${inv.tenant || null}, ${inv.property || null}, ${unit || null}, ${inv.customerId || inv.customer_id || null},
-                  ${dims.lease_id || inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${String(inv.account_code)}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
+                  ${dims.lease_id || inv.leaseId || inv.lease_id || null}, ${date}, ${ymd(inv.due_date)}, ${inv.stream || null}, ${incomeCode}, ${amount}, 'Pending', ${period}, ${inv.notes || null}, ${voucherNumber})`;
         // Month-end matching: cheques are posted to the tenant's receivable when they are received, before this
         // invoice exists, so the tenant may already be in credit. Where that credit covers the invoice, settle it
         // now (fully or in part) instead of leaving it Pending next to a ledger balance of zero.
