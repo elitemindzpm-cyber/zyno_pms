@@ -111,17 +111,15 @@ export function updateImportBatchRecord(batchId: string, updater: (batch: Import
   return batch;
 }
 
-export function recordAuditEvent(entry: Omit<AuditLogEntry, 'id'>): void {
+/** Adds entries (oldest first) to the audit trail in one save. */
+export function recordAuditEvents(entries: Omit<AuditLogEntry, 'id'>[]): void {
   try {
     const raw = kvStore.getItem(AUDIT_STORAGE_KEY);
     const logs: AuditLogEntry[] = raw ? JSON.parse(raw) : [];
-    logs.unshift({
-      id: crypto.randomUUID(),
-      ...entry,
-    });
+    for (const entry of entries) logs.unshift({ id: crypto.randomUUID(), ...entry });
     kvStore.setItem(AUDIT_STORAGE_KEY, JSON.stringify(logs.slice(0, 200)));
   } catch (e) {
-    console.error('Failed to record audit event:', e);
+    console.error('Failed to record audit events:', e);
   }
 }
 

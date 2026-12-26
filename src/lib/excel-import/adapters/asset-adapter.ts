@@ -9,6 +9,20 @@ import {
   getCellValue,
   sanitizeDateForPostgres
 } from '../types';
+import { inChunks, matchByCode } from '../import-limits';
+
+/** Loads a list once per file; every row then shares it. */
+function sharedList(lookups: Map<string, Promise<any[]>> | undefined, table: string, columns: string): Promise<any[]> {
+  const saved = lookups?.get(table);
+  if (saved) return saved;
+  const list = (async () => {
+    const { data, error } = await db.from(table).select(columns);
+    if (error) throw new Error(`Could not load ${table}: ${error.message}`);
+    return (data as any[]) || [];
+  })();
+  lookups?.set(table, list);
+  return list;
+}
 
 export const ASSET_COLUMNS: ColumnDefinition[] = [
   { key: 'asset_code', label: 'Asset ID', type: 'string', required: true, unique: true, immutable: true, sampleValue: 'AST-001', description: 'Unique asset identifier' },
@@ -56,6 +70,7 @@ export const assetAdapter: EntityImportAdapter = {
   primaryKeyLabel: 'Asset ID / Code',
   primaryKeyField: 'asset_code',
   columns: ASSET_COLUMNS,
+  parallelSaves: 4,
 
   getTemplateColumns(operation: ImportOperation): ColumnDefinition[] {
     if (operation === 'DELETE') {
@@ -76,21 +91,13 @@ export const assetAdapter: EntityImportAdapter = {
     const map = new Map<string, Record<string, any>>();
     if (keys.length === 0) return map;
 
-    try {
-      const { data, error } = await db
-        .from('assets')
-        .select('*')
-        .in('asset_code', keys);
-
-      if (!error && data) {
-        for (const row of data) {
-          if (row.asset_code) {
-            map.set(row.asset_code.trim().toUpperCase(), row);
-          }
-        }
+    for (const codes of inChunks(keys, 1000)) {
+      const { data, error } = await db.from('assets').select('*').in('asset_code', codes);
+      // Carrying on without this list would treat assets that already exist as new ones.
+      if (error) throw new Error(`Could not check which assets already exist: ${error.message}`);
+      for (const row of data || []) {
+        if (row.asset_code) map.set(row.asset_code.trim().toUpperCase(), row);
       }
-    } catch (e) {
-      console.error('Error fetching assets:', e);
     }
     return map;
   },
@@ -200,12 +207,7 @@ export const assetAdapter: EntityImportAdapter = {
     const assignedPropCode = normalized['assigned_property_code'];
     if (assignedPropCode && assignedPropCode !== '[NULL]') {
       try {
-        const { data: propData } = await db
-          .from('properties')
-          .select('id')
-          .ilike('property_code', assignedPropCode)
-          .limit(1)
-          .single();
+        const propData = matchByCode(await sharedList(context.lookups, 'properties', 'id, property_code'), 'property_code', assignedPropCode);
 
         if (propData) {
           normalized.assigned_property_id = propData.id;
@@ -233,12 +235,7 @@ export const assetAdapter: EntityImportAdapter = {
     const assignedEmpId = normalized['assigned_employee_id'];
     if (assignedEmpId && assignedEmpId !== '[NULL]') {
       try {
-        const { data: empData } = await db
-          .from('employees')
-          .select('id, first_name, last_name')
-          .ilike('employee_id_code', assignedEmpId)
-          .limit(1)
-          .single();
+        const empData = matchByCode(await sharedList(context.lookups, 'employees', 'id, employee_id_code, first_name, last_name'), 'employee_id_code', assignedEmpId);
 
         if (empData) {
           normalized.assigned_employee_db_id = empData.id;

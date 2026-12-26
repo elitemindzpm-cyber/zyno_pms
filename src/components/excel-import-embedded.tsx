@@ -59,6 +59,7 @@ import {
 import { toast } from "sonner";
 import type { ImportModule, ImportOperation, ImportBatch, ImportParsedRecord, ImportRowStatus } from "@/lib/excel-import/types";
 import { ExcelImportEngine } from "@/lib/excel-import/engine";
+import { maxImportRows } from "@/lib/excel-import/import-limits";
 import { generateTemplateWorkbook, downloadTemplateFile } from "@/lib/excel-import/template-generator";
 import { ResultExcelGenerator } from "@/lib/excel-import/result-generator";
 import { getImportBatchHistory, getAuditLogs, clearAllImportHistory } from "@/lib/excel-import/storage-service";
@@ -447,7 +448,7 @@ export function ExcelImportEmbedded({
                     {isParsing ? "Validating records against database..." : "Click or drag & drop Excel workbook (.xlsx)"}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Supports up to 5,000 rows with complete relational integrity checks
+                    Supports up to {maxImportRows(module).toLocaleString("en-US")} rows with complete relational integrity checks
                   </p>
                 </div>
               </div>
