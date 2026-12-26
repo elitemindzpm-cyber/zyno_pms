@@ -43,7 +43,7 @@ router.get('/api/finance/reconciliation', async (req: Request, res: Response) =>
 // Assets.
 router.post('/api/assets/:id/depreciate', async (req: Request, res: Response) => {
   try {
-    res.json(await depreciateAsset(req.params.id as string, req.body?.period));
+    res.json(await depreciateAsset(req.params.id as string, req.body || {}));
   } catch (e: any) { sendDbError(res, e, 'assets.depreciate'); }
 });
 router.post('/api/assets/:id/dispose', async (req: Request, res: Response) => {

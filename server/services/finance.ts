@@ -4,6 +4,7 @@ import prisma from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { num, money } from './leases';
 import { postGlEvent } from './posting';
+import { depreciationMethodOf, depreciationTerms, nextMonthCharge } from '../lib/asset-depreciation';
 
 // ── Reconciliation ──────────────────────────────────────────────────────────────
 /**
@@ -63,28 +64,40 @@ const periodEnd = (period: string) => {
   return new Date(Date.UTC(y, m, 0, 12));   // last day of the month
 };
 
-/** Straight-line depreciation for one month. life_of_asset is in years; the charge never takes NBV below salvage. */
-export async function depreciateAsset(assetId: string, period?: string) {
-  const per = period ?? new Date().toISOString().slice(0, 7);
+/**
+ * Posts depreciation for one asset, once per calendar month.
+ *   { period }               one month's charge by the asset's own method (SLM or WDV)
+ *   { posting_date, amount } the amount due up to that date, as shown on the depreciation screen
+ * `method` changes the asset's saved method. The charge never takes the book value below salvage.
+ */
+export async function depreciateAsset(
+  assetId: string,
+  input: { period?: string; posting_date?: string; amount?: unknown; method?: string; description?: string } = {},
+) {
+  const postingDate = input.posting_date;
+  if (postingDate && (!/^\d{4}-\d{2}-\d{2}$/.test(postingDate) || Number.isNaN(Date.parse(postingDate)))) throw new HttpError(400, 'posting_date must be YYYY-MM-DD');
+  const per = postingDate?.slice(0, 7) ?? input.period ?? new Date().toISOString().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(per)) throw new HttpError(400, 'period must be YYYY-MM');
-  const asset = await prisma.assets.findUnique({ where: { id: assetId } });
-  if (!asset) throw new HttpError(404, 'Asset not found');
-  if (String(asset.asset_status || '').toLowerCase() === 'disposed') throw new HttpError(409, 'Disposed assets are not depreciated');
-  const years = Number(asset.life_of_asset);
-  if (!(years > 0)) throw new HttpError(400, 'Asset has no useful life set (life_of_asset)');
+  const found = await prisma.assets.findUnique({ where: { id: assetId } });
+  if (!found) throw new HttpError(404, 'Asset not found');
+  if (String(found.asset_status || '').toLowerCase() === 'disposed') throw new HttpError(409, 'Disposed assets are not depreciated');
+  const asset = input.method ? { ...found, depreciation_method: input.method } : found;
+  const method = depreciationMethodOf(asset.depreciation_method);
+  if (method !== 'SLM' && method !== 'WDV') throw new HttpError(409, 'This asset\'s depreciation method is not calculated automatically');
+  if (!(Number(asset.life_of_asset) > 0) && input.amount === undefined) throw new HttpError(400, 'Asset has no useful life set (life_of_asset)');
 
-  const cost = num(asset.purchase_cost);
-  const salvage = num(asset.salvage_value);
+  const { cost, salvage } = depreciationTerms(asset);
   const accumulated = num(asset.closing_accumulated_depreciation);
-  const nbvBefore = money(cost - accumulated);
-  const monthly = money((cost - salvage) / (years * 12));
-  const amount = money(Math.max(0, Math.min(monthly, nbvBefore - salvage)));
-  if (amount <= 0) throw new HttpError(409, 'Asset is fully depreciated to salvage value');
+  const left = money(Math.max(0, cost - accumulated - salvage));
+  if (left <= 0) throw new HttpError(409, 'Asset is fully depreciated to salvage value');
+  const amount = input.amount === undefined ? nextMonthCharge(asset, accumulated) : money(Number(input.amount));
+  if (!(amount > 0)) throw new HttpError(400, 'The depreciation charge must be above zero');
+  if (amount > left) throw new HttpError(400, `The charge is more than the ${left} left to depreciate`);
 
   const posted = await postGlEvent({
     eventType: 'MANUAL_JOURNAL', sourceType: 'DEPRECIATION', sourceId: assetId,
-    idempotencyKey: `dep:${assetId}:${per}`, description: `Depreciation ${per} - ${asset.asset_name}`,
-    postingDate: periodEnd(per),
+    idempotencyKey: `dep:${assetId}:${per}`, description: input.description?.trim() || `Depreciation ${per} - ${asset.asset_name}`,
+    postingDate: postingDate ? new Date(`${postingDate}T12:00:00Z`) : periodEnd(per),
     lines: [
       { code: DEP_EXPENSE, debit: amount, credit: 0 },
       { code: PPE, debit: 0, credit: amount },
@@ -96,7 +109,7 @@ export async function depreciateAsset(assetId: string, period?: string) {
   const nbv = money(cost - newAccumulated);
   await prisma.assets.update({
     where: { id: assetId },
-    data: { closing_accumulated_depreciation: newAccumulated, net_book_value: nbv, current_year_depreciation: { increment: amount } },
+    data: { closing_accumulated_depreciation: newAccumulated, net_book_value: nbv, current_year_depreciation: { increment: amount }, ...(input.method ? { depreciation_method: input.method } : {}) },
   });
   return { asset_id: assetId, period: per, amount, accumulated_depreciation: newAccumulated, net_book_value: nbv, voucher: posted.voucherNumber };
 }
