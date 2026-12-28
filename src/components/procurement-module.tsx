@@ -34,6 +34,8 @@ import { getDocumentBranding } from "@/lib/document-branding";
 import { parseReceiptRemarks } from "@/lib/procurement/receipt-remarks";
 import { LocationSelect, VIRTUAL_STORE, storeLabel, storeOf, loadStores } from "@/components/procurement/location-select";
 import { ItemsCell, ItemsTable, type DocItem } from "@/components/procurement/document-items";
+import { SearchableSelect } from "@/components/maintenance-module";
+import { EXPENSE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import {
   type CatalogItem,
   type ItemType,
@@ -760,7 +762,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   const [showIssueToJobCardModal, setShowIssueToJobCardModal] = useState(false);
   const [jobCardIssues, setJobCardIssues] = useState<any[]>([]);
   const [issueWorkOrders, setIssueWorkOrders] = useState<any[]>([]);
-  const [issueBudgetHeads, setIssueBudgetHeads] = useState<any[]>([]);
+  useGlAccountOptions(); // loads the chart of accounts for the expense account list
   const [issueSaving, setIssueSaving] = useState(false);
   async function loadMaterialIssues() {
     try {
@@ -812,7 +814,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     setShowIssueToJobCardModal(true);
     db.from("maintenance_work_orders").select("*").order("created_at", { ascending: false })
       .then(({ data }: any) => setIssueWorkOrders((data || []).filter((w: any) => !["completed", "cancelled", "closed"].includes(String(w.status || "").toLowerCase()))));
-    apiRequest<{ data: any[] }>("/api/accounting/budget-heads").then(r => setIssueBudgetHeads(r?.data || [])).catch(() => setIssueBudgetHeads([]));
   }
 
   async function handleIssueMaterialToJobCard() {
@@ -826,7 +827,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       return;
     }
     if (!issueForm.budgetHeadCode) {
-      toast.error("Choose the budget head (kind of work). It decides which expense ledger is charged.");
+      toast.error("Choose the expense account. The cost of the material is booked to it.");
       return;
     }
     setIssueSaving(true);
@@ -2308,7 +2309,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <TableHead className="font-bold">Issue #</TableHead>
                       <TableHead className="font-bold">Issue Date</TableHead>
                       <TableHead className="font-bold">Job Card / Work Order #</TableHead>
-                      <TableHead className="font-bold">Budget Head</TableHead>
+                      <TableHead className="font-bold">Expense Account</TableHead>
                       <TableHead className="font-bold">Property &amp; Unit</TableHead>
                       <TableHead className="font-bold">Item Code &amp; Description</TableHead>
                       <TableHead className="text-right font-bold">Qty Issued</TableHead>
@@ -5339,15 +5340,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </Select>
               </div>
               <div>
-                <Label className="text-[11px] font-semibold">Budget Head (kind of work) *</Label>
-                <Select value={issueForm.budgetHeadCode} onValueChange={val => setIssueForm({ ...issueForm, budgetHeadCode: val })}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="e.g. MEP Work, Housekeeping" /></SelectTrigger>
-                  <SelectContent className="max-h-60">
-                    {issueBudgetHeads.map(h => (
-                      <SelectItem key={h.code} value={String(h.code)} className="text-xs">{h.name} ({h.code}){h.account_code ? ` → ${h.account_code}` : " — no account"}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label className="text-[11px] font-semibold">Expense Account *</Label>
+                <SearchableSelect
+                  value={issueForm.budgetHeadCode}
+                  onValueChange={val => setIssueForm({ ...issueForm, budgetHeadCode: val })}
+                  options={EXPENSE_GL_OPTIONS}
+                  placeholder="Select expense account code..."
+                  searchPlaceholder="Search by code or name..."
+                />
               </div>
             </div>
 

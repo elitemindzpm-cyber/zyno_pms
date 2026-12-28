@@ -4,7 +4,7 @@ import { createApInvoiceOnBackend, createArInvoiceOnBackend, postJournalToBacken
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { getDbState, setDbState } from "@/lib/database-state";
-import { request as budgetApiRequest } from "@/lib/api-client";
+import { EXPENSE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -319,7 +319,7 @@ export interface WorkOrder {
   tenantChargeReason?: string;
   chargebackStatus?: "AR Invoice Queued" | "Deposit Deducted" | "Billed on Next Rent" | "Absorbed in OPEX" | "Settled";
   scopeOfWork: string;
-  /** Budget head (kind of work) the materials issued to this work order are expensed to. */
+  /** Expense account code the materials issued to this work order are booked to. */
   budgetHeadCode?: string;
   notes?: string;
   spareParts?: Array<{
@@ -819,12 +819,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     tenantChargeReason: "",
     budgetHeadCode: "",
   });
-  const [budgetHeadOptions, setBudgetHeadOptions] = useState<{ code: string; name: string; account_code?: string | null }[]>([]);
-  useEffect(() => {
-    budgetApiRequest<{ data: any[] }>("/api/accounting/budget-heads")
-      .then(r => setBudgetHeadOptions((r?.data || []).map((h: any) => ({ code: String(h.code), name: String(h.name), account_code: h.account_code }))))
-      .catch(() => setBudgetHeadOptions([]));
-  }, []);
+  useGlAccountOptions(); // loads the chart of accounts for the expense account list
 
   // Form: New PPM Schedule
   const [ppmForm, setPpmForm] = useState({
@@ -1217,7 +1212,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       return;
     }
     if (!woForm.budgetHeadCode) {
-      toast.error("Please choose the kind of work (budget head). Materials issued to this work order are expensed to it.");
+      toast.error("Please choose the expense account. Materials issued to this work order are booked to it.");
       return;
     }
     const newWo: WorkOrder = {
@@ -4277,16 +4272,16 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             </div>
 
             <div>
-              <Label>Kind of work (Budget Head) *</Label>
-              <Select value={woForm.budgetHeadCode} onValueChange={v => setWoForm(f => ({ ...f, budgetHeadCode: v }))}>
-                <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder={budgetHeadOptions.length ? "e.g. MEP Work, Housekeeping" : "No budget heads yet - create them in Finance"} /></SelectTrigger>
-                <SelectContent>
-                  {budgetHeadOptions.map(h => (
-                    <SelectItem key={h.code} value={h.code} className="text-xs">{h.name} ({h.code}){h.account_code ? ` → ${h.account_code}` : " — no account mapped"}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[10px] text-muted-foreground mt-1">Materials issued to this work order are booked to this head's expense ledger.</p>
+              <Label>Expense Account *</Label>
+              <SearchableSelect
+                value={woForm.budgetHeadCode}
+                onValueChange={v => setWoForm(f => ({ ...f, budgetHeadCode: v }))}
+                options={EXPENSE_GL_OPTIONS}
+                placeholder="Select expense account code..."
+                searchPlaceholder="Search by code or name..."
+                className="mt-1"
+              />
+              <p className="text-[10px] text-muted-foreground mt-1">Materials issued to this work order are booked to this account.</p>
             </div>
 
             {/* Category & Priority */}
