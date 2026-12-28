@@ -14,6 +14,7 @@ import { createLease, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, 
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
 import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
+import { guardedChanges } from '../lib/work-order-guard';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
 // Receipts are saved by /api/procurement/receipts in one step. A browser tab left open from before that change
@@ -67,6 +68,11 @@ async function isNonStockItem(tx: any, itemCode: unknown): Promise<boolean> {
   const item = await tx.procurement_items.findFirst({ where: { item_code: String(itemCode) } });
   if (!item) return false;
   return item.is_stockable === undefined ? item.item_type === 'service' : !item.is_stockable;
+}
+
+async function workOrderChanges(existing: any, changes: Record<string, any>) {
+  const released = await prisma.material_usage.aggregate({ where: { work_order_ref: existing.wo_number }, _sum: { cost: true } });
+  return guardedChanges(existing, changes, Number(released._sum.cost) || 0);
 }
 
 // Stock is consumed with a conditional update, so on-hand quantity can never go negative.
@@ -429,7 +435,9 @@ router.post('/:table/upsert', async (req: Request, res: Response) => {
         ? await model.findFirst({ where })
         : null;
       if (existing) {
-        const { id: _ignored, ...changes } = item;
+        const { id: _ignored, ...incoming } = item;
+        const changes = modelName === 'maintenance_work_orders' ? await workOrderChanges(existing, incoming) : incoming;
+        if (!changes) { saved.push(existing); continue; }
         await assertChangeAllowed(modelName, model, { id: existing.id }, changes);
         const updated = await model.update({ where: { id: existing.id }, data: changes });
         saved.push(updated);
@@ -576,6 +584,10 @@ router.post('/:table/update', async (req: Request, res: Response) => {
     }
 
     assertPeriodStatusUntouched(modelName, data);
+    // Work orders are saved by upsert, which protects closed ones; a direct update must not bypass that.
+    if (modelName === 'maintenance_work_orders' && await prisma.maintenance_work_orders.count({ where: { AND: [where, { status: 'closed' }] } })) {
+      throw new HttpError(409, 'A closed work order cannot be changed');
+    }
     await assertChangeAllowed(modelName, model, where, data);
 
     // D5: Block edits to posted vouchers, posted accounting events, and their lines.

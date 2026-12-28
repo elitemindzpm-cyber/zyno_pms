@@ -24,6 +24,8 @@ const TABLE_RULES: Record<string, Rule> = {
   // Closing and reopening go through /api/period-locks, which checks who may reopen.
   module_period_locks: { read: STAFF_ROLES, write: [], delete: [] },
   module_period_heads: { read: STAFF_ROLES, write: [], delete: [] },
+  // Changes go through /api/maintenance, which enforces who may approve and release.
+  maintenance_material_requests: { read: STAFF_ROLES, write: [], delete: [] },
   fin_posting_periods: { read: STAFF_ROLES, write: [...ADMIN_ROLES, 'FINANCE'], delete: [] },
 };
 

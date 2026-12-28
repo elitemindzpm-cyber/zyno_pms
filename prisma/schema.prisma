@@ -4531,3 +4531,25 @@ model fin_accrual_lines {
   @@index([posting_date, status], map: "idx_fin_accrual_lines_due")
   @@index([tenant_id], map: "idx_fin_accrual_lines_tenant")
 }
+
+model maintenance_material_requests {
+  id             String    @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  request_no     String    @db.VarChar(64)
+  work_order_ref String    @db.VarChar(64)
+  item_code      String    @db.VarChar(100)
+  item_name      String    @db.VarChar(255)
+  quantity       Int
+  status         String    @default("REQUESTED") @db.VarChar(20)
+  remarks        String?   @db.VarChar(500)
+  requested_by   String?   @db.VarChar(255)
+  requested_at   DateTime  @default(now()) @db.DateTime(6)
+  decided_by     String?   @db.VarChar(255)
+  decided_at     DateTime? @db.DateTime(6)
+  released_by    String?   @db.VarChar(255)
+  released_at    DateTime? @db.DateTime(6)
+  usage_id       String?   @db.VarChar(36)
+  tenant_id      String    @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@index([tenant_id, work_order_ref], map: "idx_mmr_work_order")
+  @@index([tenant_id, status], map: "idx_mmr_status")
+}
