@@ -19,3 +19,4 @@ do not run them again.
 | `release-vacated-units.ts` | 2026-12-21 | Set BO61-39, MN31-301 and MN31-403 to Available (leases closed with a move-out date, unit still Occupied). |
 | `receivable-journal-dimensions.ts` | 2026-12-21 | Stamped customer and lease (from unit + voucher date) on the Tenant Receivables lines of 554 cheque-clearing / bank-transfer Journal vouchers that had a unit but no customer or lease. Left 63-8 (no lease on that date), 1000035-22 and 150504-3 (two overlapping leases). |
 | `pq50-502-cheque-credits.ts` | 2026-12-21 | Stamped the two PQ50-502 cheque credits (1000011-37, 1000012-42; 7,108 each) with lease LS-2026-329 (Charly Joseph Wehbe). |
+| `delete-test-procurement.ts` | 2026-12-28 | Deleted test documents PR-2026-000002/000003, PO-2026-000003/004/009/012/013 and 8 GRNs with their 12 vouchers, 4 unpaid supplier invoices and stock item ITEM-0005 (net QAR 11,075 off stock and supplier payables). The backup is kept outside the repo. |
