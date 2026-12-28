@@ -110,22 +110,23 @@ async function recordMaterialUsage(usage: any) {
   // A service has no stock value to move: its cost was expensed when it was received.
   if (cost > 0 && !nonStock) {
     try {
-      // The expense is booked to the ledger of the budget head chosen on the work order.
-      let expenseAccount = '51004006'; // Cost of CMEP Materials, used when no head (or no mapped account) is given
-      const headCode = (created as any).budget_head_code ? String((created as any).budget_head_code) : '';
-      if (headCode) {
-        const head = await prisma.fin_budget_heads.findFirst({ where: { code: headCode, is_active: true } });
-        if (!head) throw new HttpError(400, `Budget head ${headCode} was not found`);
-        if (!head.account_code) throw new HttpError(400, `Budget head ${headCode} has no expense account mapped. Set it under Finance > Budget Head & Type.`);
-        expenseAccount = head.account_code;
+      // The expense is booked to the expense account chosen on the work order (held in budget_head_code).
+      let expenseAccount = '51004006'; // Cost of CMEP Materials, used when no account is given
+      const chosen = (created as any).budget_head_code ? String((created as any).budget_head_code) : '';
+      if (chosen) {
+        const account = chosen.startsWith('5')
+          ? await prisma.fin_coa_accounts.findFirst({ where: { account_code: chosen, is_active: true } })
+          : null;
+        if (!account) throw new HttpError(400, `${chosen} is not an active expense account. Choose the expense account again.`);
+        expenseAccount = account.account_code;
       }
       await postManualVoucher({
         voucher_date: new Date((created as any).created_at ?? Date.now()).toISOString().slice(0, 10),   // the issue date
         voucher_type: 'Journal',
         reference_no: `MI-${String((created as any).id).slice(0, 18)}`,
-        description: `Material issue — ${usage.item_code ?? usage.part_id ?? ''} x ${usage.quantity}${(created as any).work_order_ref ? ' (WO ' + (created as any).work_order_ref + ')' : usage.ticket_id ? ' (ticket ' + usage.ticket_id + ')' : ''}${headCode ? ' [' + headCode + ']' : ''}`,
+        description: `Material issue — ${usage.item_code ?? usage.part_id ?? ''} x ${usage.quantity}${(created as any).work_order_ref ? ' (WO ' + (created as any).work_order_ref + ')' : usage.ticket_id ? ' (ticket ' + usage.ticket_id + ')' : ''}`,
         lines: [
-          { account_code: expenseAccount, debit: cost, credit: 0 },   // expense of the budget head (default 51004006)
+          { account_code: expenseAccount, debit: cost, credit: 0 },   // chosen expense account (default 51004006)
           { account_code: '12800001', debit: 0, credit: cost },   // Stock-Inventory
         ],
       });
