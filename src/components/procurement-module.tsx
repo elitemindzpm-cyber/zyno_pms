@@ -35,6 +35,8 @@ import { parseReceiptRemarks } from "@/lib/procurement/receipt-remarks";
 import { LocationSelect, VIRTUAL_STORE, storeLabel, storeOf, loadStores } from "@/components/procurement/location-select";
 import { ItemsCell, ItemsTable, type DocItem } from "@/components/procurement/document-items";
 import { SearchableSelect } from "@/components/maintenance-module";
+import { MaintenanceStock } from "@/components/procurement/maintenance-stock";
+import { stockMovements, stockPosition } from "@/lib/stock-ledger";
 import { EXPENSE_GL_OPTIONS, useGlAccountOptions } from "@/lib/finance/gl-account-options";
 import {
   type CatalogItem,
@@ -761,12 +763,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   // Material Issue to Job Card (GRN / Maintenance Stock -> Job Card)
   const [showIssueToJobCardModal, setShowIssueToJobCardModal] = useState(false);
   const [jobCardIssues, setJobCardIssues] = useState<any[]>([]);
+  const [usageRows, setUsageRows] = useState<any[]>([]);
   const [issueWorkOrders, setIssueWorkOrders] = useState<any[]>([]);
   useGlAccountOptions(); // loads the chart of accounts for the expense account list
   const [issueSaving, setIssueSaving] = useState(false);
   async function loadMaterialIssues() {
     try {
       const { data } = await db.from("material_usage").select("*").order("created_at", { ascending: false });
+      setUsageRows(data || []);
       const rows = (data || []).filter((r: any) => r.item_code);
       setJobCardIssues(rows.map((r: any) => ({
         id: r.id,
@@ -1538,6 +1542,25 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     return /^(AST|FUR|APP)-/.test(l.item_code || "") || (l.item_type === "CAPEX" && item?.stockable !== false);
   }
 
+  // Receipts list every line; only the fixed assets belong to Asset Linkage, only the rest went into the store.
+  function isAssetReceipt(gl: any): boolean {
+    const line = poLines.find(l => l.id === gl.purchase_order_line_id);
+    return isFixedAsset((line ?? gl) as PurchaseOrderLine);
+  }
+  const assetGrnLines = grnLines.filter(gl => Number(gl.accepted_quantity || 0) > 0 && isAssetReceipt(gl));
+  const storeMovements = stockMovements(
+    grnLines.flatMap((gl: any) => {
+      const grn: any = grns.find(g => g.id === gl.goods_receipt_id);
+      if (!grn || ["DRAFT", "CANCELLED", "REJECTED", "REVERSED"].includes(String(grn.status))) return [];
+      if (isAssetReceipt(gl) || catalog.find(c => c.item_code === gl.item_code)?.stockable === false) return [];
+      return [{ code: gl.item_code, quantity: gl.accepted_quantity, date: grn.grn_date, grnNumber: grn.grn_number, supplier: vendors.find((v: any) => v.id === grn.vendor_id)?.name }];
+    }),
+    usageRows.map((u: any) => ({
+      code: u.item_code || inventoryParts.find(p => p.id === u.part_id)?.sku, quantity: u.quantity, date: u.created_at,
+      workOrder: u.work_order_ref || u.ticket_id, place: [u.property, u.unit_ref].filter(Boolean).join(" "), issuedTo: u.issued_to,
+    })),
+  );
+
   function receiveLines(po: PurchaseOrder, shipmentId: string): ReceiveLineItem[] {
     const shipment = shipments.find(x => x.id === shipmentId);
     return poLinesFor(po).map(l => {
@@ -1813,7 +1836,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">Total CAPEX Assets</p>
-                  <p className="text-xl font-bold mt-1 text-cyan-500">{grnLines.length}</p>
+                  <p className="text-xl font-bold mt-1 text-cyan-500">{assetGrnLines.length}</p>
                 </div>
                 <Package className="h-5 w-5 text-cyan-500/60" />
               </CardContent>
@@ -1823,7 +1846,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 <div>
                   <p className="text-xs text-muted-foreground">Capitalized Value</p>
                   <p className="text-xl font-bold mt-1 text-emerald-500">
-                    QAR {grnLines.reduce((s, gl) => s + (Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)), 0).toLocaleString()}
+                    QAR {assetGrnLines.reduce((s, gl) => s + (Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)), 0).toLocaleString()}
                   </p>
                 </div>
                 <DollarSign className="h-5 w-5 text-emerald-500/60" />
@@ -1833,7 +1856,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">Auto-Registered Inward</p>
-                  <p className="text-xl font-bold mt-1 text-blue-500">{grnLines.length} Units</p>
+                  <p className="text-xl font-bold mt-1 text-blue-500">{assetGrnLines.reduce((s, gl) => s + Number(gl.accepted_quantity || 0), 0)} Units</p>
                 </div>
                 <CheckCircle2 className="h-5 w-5 text-blue-500/60" />
               </CardContent>
@@ -1842,7 +1865,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">Asset Register Linkage</p>
-                  <p className="text-xl font-bold mt-1 text-emerald-600">100% Synced</p>
+                  <p className="text-xl font-bold mt-1 text-emerald-600">{assetGrnLines.length ? "100% Synced" : "No assets yet"}</p>
                 </div>
                 <Link2 className="h-5 w-5 text-emerald-600/60" />
               </CardContent>
@@ -1850,52 +1873,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
           </div>
         )}
 
-        {activeTab === "maintenance" && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Card className="bg-card/50 shadow-sm border">
-              <CardContent className="p-4 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">Total Stock SKUs</p>
-                  <p className="text-xl font-bold mt-1 text-primary">
-                    {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).length}
-                  </p>
-                </div>
-                <Wrench className="h-5 w-5 text-primary/60" />
-              </CardContent>
-            </Card>
-            <Card className="bg-card/50 shadow-sm border">
-              <CardContent className="p-4 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">In-Stock Items</p>
-                  <p className="text-xl font-bold mt-1 text-emerald-500">
-                    {inventoryParts.filter(p => Number(p.quantity_on_hand) > 0).length}
-                  </p>
-                </div>
-                <CheckCircle2 className="h-5 w-5 text-emerald-500/60" />
-              </CardContent>
-            </Card>
-            <Card className="bg-card/50 shadow-sm border">
-              <CardContent className="p-4 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">Low / Reorder Stock</p>
-                  <p className="text-xl font-bold mt-1 text-amber-500">0</p>
-                </div>
-                <AlertTriangle className="h-5 w-5 text-amber-500/60" />
-              </CardContent>
-            </Card>
-            <Card className="bg-card/50 shadow-sm border">
-              <CardContent className="p-4 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">Inventory Valuation</p>
-                  <p className="text-xl font-bold mt-1 text-violet-500">
-                    {canSeePrices ? `QAR ${inventoryParts.reduce((s, p) => s + Number(p.quantity_on_hand || 0) * Number(p.unit_cost || 0), 0).toLocaleString()}` : "—"}
-                  </p>
-                </div>
-                <DollarSign className="h-5 w-5 text-violet-500/60" />
-              </CardContent>
-            </Card>
-          </div>
-        )}
 
         {activeTab === "catalog" && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2868,12 +2845,12 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {grnLines.length === 0 && (
+                      {assetGrnLines.length === 0 && (
                         <TableRow>
                           <TableCell colSpan={8} className="text-center py-8 text-muted-foreground text-xs">No CAPEX asset receipts found.</TableCell>
                         </TableRow>
                       )}
-                      {grnLines.map(gl => {
+                      {assetGrnLines.map(gl => {
                         const totalVal = Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0);
                         const grnRec = grns.find(g => g.id === gl.goods_receipt_id || g.grn_number === (gl as any).grn_number);
                         const poRec = pos.find(p => p.id === grnRec?.purchase_order_id);
@@ -2907,112 +2884,15 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
 
         {/* ── TAB 13: MAINTENANCE STOCK ───────────────────────────────────────── */}
         {activeTab === "maintenance" && (
-          <div className="space-y-4">
-            <Card>
-              <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-2">
-                <div>
-                  <CardTitle className="text-base">Maintenance Stock Inventory</CardTitle>
-                  <CardDescription>Spare parts and consumables stocked for facility and building maintenance operations.</CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="border-t overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/50 text-xs">
-                        <TableHead className="font-bold">Item Code</TableHead>
-                        <TableHead className="font-bold">Item Name & Spec</TableHead>
-                        <TableHead className="font-bold">Category</TableHead>
-                        <TableHead className="font-bold">Type</TableHead>
-                        <TableHead className="font-bold text-right">On-Hand Qty</TableHead>
-                        <TableHead className="font-bold text-right">Reorder Level</TableHead>
-                        <TableHead className="font-bold">UOM</TableHead>
-                        <TableHead className="font-bold text-right">Unit Cost (QAR)</TableHead>
-                        <TableHead className="font-bold">Stock Status</TableHead>
-                        <TableHead className="font-bold">Location</TableHead>
-                        <TableHead className="font-bold text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={11} className="text-center py-8 text-muted-foreground text-xs">No maintenance stock items found.</TableCell>
-                        </TableRow>
-                      )}
-                      {catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type)).map(item => {
-                        // Retrieve live onHand from DB inventory_parts API table
-                        let onHand = Number((item as any).on_hand_qty ?? (item as any).quantity_on_hand ?? 0);
-                        let storageLoc = (item as any).storage_location || (item as any).warehouse_location || "Facility Store (Rack B-04)";
-                        const matchedPart = inventoryParts.find(p => p.sku === item.item_code || p.name?.toLowerCase() === item.name.toLowerCase() || p.procurement_item_id === item.id);
-                        if (matchedPart) {
-                          onHand = Number(matchedPart.quantity_on_hand ?? 0);
-                          if (matchedPart.location) storageLoc = matchedPart.location;
-                        } else {
-                          try {
-                            const savedStock = JSON.parse(kvStore.getItem("pms_maintenance_stock") || "[]");
-                            const matched = savedStock.find((s: any) => s.code === item.item_code || s.name?.toLowerCase().includes(item.name?.toLowerCase().slice(0, 10)));
-                            if (matched && typeof matched.onHand === "number") {
-                              onHand = matched.onHand;
-                              if (matched.location) storageLoc = matched.location;
-                            }
-                          } catch {}
-                        }
-
-                        const reorder = Number(item.reorder_level ?? 10);
-                        const isLow = onHand > 0 && onHand <= reorder;
-                        const isOut = onHand === 0;
-                        return (
-                          <TableRow key={item.id} className="text-xs hover:bg-muted/30">
-                            <TableCell className="font-mono text-primary font-bold">{item.item_code}</TableCell>
-                            <TableCell className="font-semibold">{item.name}</TableCell>
-                            <TableCell className="text-muted-foreground">{item.category}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline" className="text-[10px]">{typeLabel[item.item_type] || item.item_type}</Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-mono font-bold">{onHand.toLocaleString()}</TableCell>
-                            <TableCell className="text-right font-mono text-amber-600 font-semibold">{reorder.toLocaleString()}</TableCell>
-                            <TableCell className="text-muted-foreground">{item.unit_of_measure || "EA"}</TableCell>
-                            <TableCell className="text-right font-mono">{canSeePrices ? Number((item as any).standard_cost ?? item.unit_price ?? 0).toLocaleString() : "—"}</TableCell>
-                            <TableCell>
-                              {isOut ? (
-                                <Badge variant="destructive" className="text-[10px]">Out of Stock</Badge>
-                              ) : isLow ? (
-                                <Badge className="text-[10px] bg-amber-500 hover:bg-amber-600">Low Stock</Badge>
-                              ) : (
-                                <Badge className="text-[10px] bg-emerald-600 hover:bg-emerald-700">In Stock</Badge>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">{storageLoc}</TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-xs gap-1 border-amber-500/40 text-amber-700 hover:bg-amber-50"
-                                  onClick={() =>
-                                    openIssueToJobCardModal({
-                                      itemCode: item.item_code,
-                                      itemName: item.name,
-                                    })
-                                  }
-                                >
-                                  <Wrench className="h-3 w-3" /> Issue to Job Card
-                                </Button>
-                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1"
-                                  onClick={() => setSelectedStockDetail({ ...item, current_on_hand: onHand, display_location: storageLoc })}>
-                                  <Eye className="h-3 w-3" /> Movement History
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          <MaintenanceStock
+            items={catalog.filter(c => ["maintenance_spare", "consumable"].includes(c.item_type))}
+            parts={inventoryParts}
+            movements={storeMovements}
+            canSeePrices={canSeePrices}
+            typeLabel={typeLabel}
+            onIssue={item => openIssueToJobCardModal({ itemCode: item.item_code, itemName: item.name })}
+            onHistory={setSelectedStockDetail}
+          />
         )}
 
         {/* ── TAB 14: ITEM CATALOG ───────────────────────────────────────────── */}
@@ -3262,17 +3142,17 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </div>
                 <div>
                   <p className="text-muted-foreground">Unit Cost</p>
-                  <p className="font-mono font-bold text-emerald-600">{canSeePrices ? `QAR ${Number(selectedStockDetail.unit_price || selectedStockDetail.standard_cost || 0).toLocaleString()}` : "—"}</p>
+                  <p className="font-mono font-bold text-emerald-600">{canSeePrices ? `QAR ${Number(selectedStockDetail.unit_cost ?? selectedStockDetail.unit_price ?? 0).toLocaleString()}` : "—"}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Current Stock</p>
                   <p className="text-base font-mono font-bold text-primary">
-                    {(selectedStockDetail.current_on_hand ?? selectedStockDetail.on_hand_qty ?? 25)} {selectedStockDetail.unit_of_measure || "Nos"}
+                    {selectedStockDetail.current_on_hand ?? 0} {selectedStockDetail.unit_of_measure || "Nos"}
                   </p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Reorder Threshold</p>
-                  <p className="text-base font-mono font-bold text-amber-600">{selectedStockDetail.reorder_level || 15} {selectedStockDetail.unit_of_measure || "Nos"}</p>
+                  <p className="text-base font-mono font-bold text-amber-600">{selectedStockDetail.reorder_level ?? 0} {selectedStockDetail.unit_of_measure || "Nos"}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Storage Location</p>
@@ -3285,88 +3165,39 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   <Activity className="h-4 w-4 text-amber-500" /> Stock Movement Register (Inward / Outward)
                 </h4>
                 {(() => {
-                  let movements: Array<any> = [];
-                  try {
-                    const raw = kvStore.getItem("pms_stock_movements");
-                    if (raw) {
-                      const parsed = JSON.parse(raw);
-                      if (Array.isArray(parsed)) {
-                        movements = parsed.filter((m: any) =>
-                          m &&
-                          (m.partCode === selectedStockDetail.item_code ||
-                           m.item_code === selectedStockDetail.item_code ||
-                           m.code === selectedStockDetail.item_code)
-                        );
-                      }
-                    }
-                  } catch (e) {
-                    console.warn("Failed to load stock movements", e);
-                    movements = [];
+                  const code = selectedStockDetail.stock_code || selectedStockDetail.item_code;
+                  const uom = selectedStockDetail.unit_of_measure || "Nos";
+                  const { movements, opening } = stockPosition(code, Number(selectedStockDetail.current_on_hand || 0), storeMovements);
+                  if (!movements.length && !opening) {
+                    return <p className="border rounded-lg p-4 text-center text-muted-foreground">No stock has been received or issued for this item.</p>;
                   }
-
-                  const defaultMovements = [
-                    {
-                      id: "def-1",
-                      title: "Inward Receipt (GRN-2026-000009)",
-                      subtitle: "Received from Gulf Facility Services",
-                      quantity: 10,
-                      type: "inward",
-                      date: "2026-09-02",
-                      timestamp: "Sep 2, 2026, 10:30 AM",
-                    },
-                    {
-                      id: "def-2",
-                      title: "Issue to Work Order #WO-2026-001",
-                      subtitle: "Al Sadd Commercial Tower - HVAC Maintenance",
-                      quantity: -2,
-                      type: "issue_wo",
-                      date: "2026-09-04",
-                      timestamp: "Sep 4, 2026, 11:00 AM",
-                    },
-                    {
-                      id: "def-3",
-                      title: "Opening Stock Balance",
-                      subtitle: "Initial warehouse intake verification",
-                      quantity: 17,
-                      type: "opening",
-                      date: "2026-09-01",
-                      timestamp: "Sep 1, 2026, 08:00 AM",
-                    },
-                  ];
-
-                  const displayMovements = movements.length > 0 ? [...movements, ...defaultMovements] : defaultMovements;
-
                   return (
                     <div className="border rounded-lg divide-y bg-card text-xs max-h-[220px] overflow-y-auto">
-                      {displayMovements.map((mov, idx) => {
-                        const qty = Number(mov?.quantity ?? mov?.qty ?? 0);
-                        const isPositive = qty >= 0;
-                        const titleText = mov?.title || mov?.action || (isPositive ? "Stock Inward Receipt" : "Stock Issue to Work Order");
-                        const subtitleText = mov?.subtitle || mov?.notes || mov?.property || "Warehouse Stock Movement";
-                        const timeText = mov?.timestamp || mov?.date || mov?.created_at || "";
-
+                      {opening !== 0 && (
+                        <div className="p-2.5 flex items-center justify-between">
+                          <p className="font-semibold">Balance not from a goods receipt or issue</p>
+                          <span className="font-mono font-bold">{opening > 0 ? `+${opening}` : opening} {uom}</span>
+                        </div>
+                      )}
+                      {movements.map((mov, idx) => {
+                        const isReceipt = mov.type === "receipt";
                         return (
-                          <div key={mov?.id || idx} className="p-2.5 flex items-center justify-between">
+                          <div key={idx} className="p-2.5 flex items-center justify-between">
                             <div>
-                              <p className={`font-semibold flex items-center gap-1 ${isPositive ? "text-emerald-600" : "text-blue-600"}`}>
-                                {isPositive ? <CheckCircle2 className="h-3 w-3" /> : <Wrench className="h-3 w-3" />}
-                                {titleText}
+                              <p className={`font-semibold flex items-center gap-1 ${isReceipt ? "text-emerald-600" : "text-blue-600"}`}>
+                                {isReceipt ? <CheckCircle2 className="h-3 w-3" /> : <Wrench className="h-3 w-3" />}
+                                {isReceipt ? `Inward Receipt (${mov.ref})` : `Issue to ${mov.ref}`}
                               </p>
                               <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
-                                <span>{subtitleText}</span>
-                                {timeText && (
-                                  <>
-                                    <span>•</span>
-                                    <span className="flex items-center gap-0.5 font-mono text-[10px] text-foreground/75">
-                                      <Clock className="h-2.5 w-2.5" />
-                                      {timeText}
-                                    </span>
-                                  </>
-                                )}
+                                <span>{mov.detail}</span>
+                                <span>•</span>
+                                <span className="flex items-center gap-0.5 font-mono text-[10px] text-foreground/75">
+                                  <Clock className="h-2.5 w-2.5" /> {showDate(mov.date)}
+                                </span>
                               </div>
                             </div>
-                            <span className={`font-mono font-bold ${isPositive ? "text-emerald-600" : "text-rose-500"}`}>
-                              {isPositive ? `+${qty}` : qty} {selectedStockDetail?.unit_of_measure || "Nos"}
+                            <span className={`font-mono font-bold ${isReceipt ? "text-emerald-600" : "text-rose-500"}`}>
+                              {isReceipt ? `+${mov.quantity}` : mov.quantity} {uom}
                             </span>
                           </div>
                         );

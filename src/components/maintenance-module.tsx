@@ -1,3 +1,4 @@
+import { WorkOrderMaterials, fetchMaterialRequests, fetchOpenMaterialRequests, type MaterialRequest } from "@/components/maintenance/work-order-materials";
 import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { createApInvoiceOnBackend, createArInvoiceOnBackend, postJournalToBackend } from "@/lib/finance/backend-posting";
@@ -305,7 +306,7 @@ export interface WorkOrder {
   unitRef: string;
   category: string;
   priority: "low" | "medium" | "high" | "urgent";
-  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  status: "scheduled" | "in_progress" | "completed" | "cancelled" | "closed";
   assigneeType: "in_house" | "vendor";
   technicianName?: string;
   vendorId?: string;
@@ -683,57 +684,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   // Attachments temp upload input
   const [tempAttachmentName, setTempAttachmentName] = useState("");
 
-  const initialTicketCommentsState: Record<string, TicketCommentItem[]> = {
-    "f1": [
-      {
-        id: "tc-1",
-        author: "Ahmed Al-Kuwari",
-        role: "Tenant",
-        timestamp: "2026-09-04 09:15 AM",
-        comment: "AC blowing warm air since morning. Thermostat display shows error code E-41.",
-        attachments: [{ name: "thermostat_error_e41.jpg", size: "1.2 MB" }],
-      },
-      {
-        id: "tc-2",
-        author: "Faisal Tariq",
-        role: "Technician",
-        timestamp: "2026-09-04 10:30 AM",
-        comment: "Inspected FCU unit. The 2-way chilled water actuator is locked in closed position. Procuring replacement Honeywell actuator from warehouse.",
-      },
-    ],
-    "f2": [
-      {
-        id: "tc-3",
-        author: "Security Office",
-        role: "Property Manager",
-        timestamp: "2026-09-03 04:45 PM",
-        comment: "Booster pump B2 making high pressure vibration sounds. Dispatched Qatar Facilities Management.",
-      },
-    ],
-  };
+  const initialTicketCommentsState: Record<string, TicketCommentItem[]> = {};
 
-  const initialWoCommentsState: Record<string, TicketCommentItem[]> = {
-    "WO-2026-001": [
-      {
-        id: "woc-1",
-        author: "Faisal Tariq",
-        role: "Technician",
-        timestamp: "2026-09-04 11:00 AM",
-        comment: "Replaced 2-way valve and actuator. Water pressure tested up to 4.5 bar without leaks. Temperature normalized at 18°C.",
-        attachments: [{ name: "completion_chiller_valve.jpg", size: "2.4 MB" }],
-      },
-    ],
-    "WO-2026-003": [
-      {
-        id: "woc-2",
-        author: "Al Mana Maintenance",
-        role: "Vendor",
-        timestamp: "2026-09-03 02:00 PM",
-        comment: "Tempered balcony glass replaced and sealed with silicone. Mortise lock latch aligned. Tenant accepted handover.",
-        attachments: [{ name: "glass_door_inspection.pdf", size: "840 KB" }],
-      },
-    ],
-  };
+  const initialWoCommentsState: Record<string, TicketCommentItem[]> = {};
 
   // Timeline / Comments state backed by MariaDB maintenance_comments
   const [ticketComments, setTicketComments] = useState<Record<string, TicketCommentItem[]>>(() => initialTicketCommentsState);
@@ -1243,6 +1196,17 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Unified handler to change work order status and auto-sync linked maintenance service ticket
   async function handleUpdateWorkOrderStatus(woId: string, newStatus: WorkOrder["status"]) {
+    if (workOrders.find(w => w.id === woId)?.status === "closed") {
+      toast.error("This work order is closed.");
+      return;
+    }
+    if (newStatus === "completed") {
+      const pending = await fetchMaterialRequests(woId).catch(() => []);
+      if (pending.some(r => r.status === "REQUESTED" || r.status === "APPROVED")) {
+        toast.error("Release or cancel the pending materials before completing the job.");
+        return;
+      }
+    }
     let targetWo: WorkOrder | undefined;
 
     setWorkOrders(prev => prev.map(w => {
@@ -1323,6 +1287,22 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     } else {
       toast.success(`Work Order ${woId} status updated to ${newStatus.toUpperCase()}`);
     }
+  }
+
+  // A release adds cost and closing changes status on the server; take both over before the next save.
+  const [materialsVersion, setMaterialsVersion] = useState(0);
+  const [openMaterials, setOpenMaterials] = useState<MaterialRequest[]>([]);
+  useEffect(() => {
+    fetchOpenMaterialRequests().then(setOpenMaterials).catch(() => setOpenMaterials([]));
+  }, [materialsVersion, selectedWoForDetail]);
+
+  async function refreshWorkOrder(woId: string) {
+    const fresh = (await getDbState<WorkOrder[]>("maintenance_work_orders", [])).find(w => w.id === woId || (w as any).wo_number === woId);
+    if (!fresh) return;
+    const server = { status: fresh.status, totalCost: fresh.totalCost, actual_cost: (fresh as any).actual_cost, estimated_cost: (fresh as any).estimated_cost };
+    setWorkOrders(prev => prev.map(w => (w.id === woId ? { ...w, ...server } : w)));
+    setSelectedWoForDetail(prev => (prev?.id === woId ? { ...prev, ...server } : prev));
+    setMaterialsVersion(v => v + 1);
   }
 
   // Handler: Create PPM Schedule
@@ -2229,6 +2209,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               { key: "scheduled", label: "Scheduled", count: workOrders.filter(w => w.status === "scheduled").length },
               { key: "in_progress", label: "In Progress", count: workOrders.filter(w => w.status === "in_progress").length },
               { key: "completed", label: "Completed", count: workOrders.filter(w => w.status === "completed").length },
+              { key: "closed", label: "Closed", count: workOrders.filter(w => w.status === "closed").length },
               { key: "cancelled", label: "Cancelled", count: workOrders.filter(w => w.status === "cancelled").length },
             ] as const).map(st => (
               <button
@@ -2251,6 +2232,22 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               </button>
             ))}
           </div>
+
+          {openMaterials.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <strong>Material requests pending:</strong>
+              {[...new Set(openMaterials.map(r => r.work_order_ref))].map(ref => {
+                const mine = openMaterials.filter(r => r.work_order_ref === ref);
+                const toApprove = mine.filter(r => r.status === "REQUESTED").length;
+                const wo = workOrders.find(w => w.id === ref);
+                return (
+                  <Button key={ref} size="sm" variant="outline" className="h-6 text-[11px]" disabled={!wo} onClick={() => wo && setSelectedWoForDetail(wo)}>
+                    {ref}: {[toApprove && `${toApprove} to approve`, mine.length - toApprove && `${mine.length - toApprove} to release`].filter(Boolean).join(", ")}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
 
           <Card>
             <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
@@ -2311,6 +2308,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                       <TableCell className="text-right font-mono font-bold">QAR {wo.totalCost.toLocaleString()}</TableCell>
                       <TableCell>
                         <Select
+                          disabled={wo.status === "closed"}
                           value={wo.status}
                           onValueChange={(val: WorkOrder["status"]) => handleUpdateWorkOrderStatus(wo.id, val)}
                         >
@@ -2328,6 +2326,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                             <SelectItem value="in_progress">In Progress</SelectItem>
                             <SelectItem value="completed">Completed</SelectItem>
                             <SelectItem value="cancelled">Cancelled</SelectItem>
+                            {wo.status === "closed" && <SelectItem value="closed">Closed</SelectItem>}
                           </SelectContent>
                         </Select>
                       </TableCell>
@@ -3667,6 +3666,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                 <div className="flex items-center gap-2 bg-muted/60 p-1.5 rounded-lg border">
                   <span className="text-[11px] font-semibold text-muted-foreground">WO Status:</span>
                   <Select
+                    disabled={selectedWoForDetail.status === "closed"}
                     value={selectedWoForDetail.status}
                     onValueChange={(val: WorkOrder["status"]) => handleUpdateWorkOrderStatus(selectedWoForDetail.id, val)}
                   >
@@ -3679,10 +3679,13 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                       <SelectItem value="scheduled">Scheduled</SelectItem>
                       <SelectItem value="completed">Completed (Resolved)</SelectItem>
                       <SelectItem value="cancelled">Cancelled</SelectItem>
+                      {selectedWoForDetail.status === "closed" && <SelectItem value="closed">Closed</SelectItem>}
                     </SelectContent>
                   </Select>
 
-                  {selectedWoForDetail.status !== "completed" ? (
+                  {selectedWoForDetail.status === "closed" ? (
+                    <Badge className="bg-slate-700 text-white text-xs px-2 py-1">Closed</Badge>
+                  ) : selectedWoForDetail.status !== "completed" ? (
                     <Button
                       size="sm"
                       className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
@@ -3731,6 +3734,13 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                   <p className="mt-0.5 text-foreground/90 whitespace-pre-wrap leading-relaxed">{selectedWoForDetail.scopeOfWork}</p>
                 </div>
               </div>
+
+              <WorkOrderMaterials
+                workOrderRef={selectedWoForDetail.id}
+                status={selectedWoForDetail.status}
+                canApprove={role === "admin"}
+                onChanged={() => refreshWorkOrder(selectedWoForDetail.id)}
+              />
 
               {/* Allocated Spare Parts & Consumables with Partial Usage Tracking */}
               {(() => {
