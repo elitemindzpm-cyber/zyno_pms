@@ -87,3 +87,20 @@ export function holdsUnit(lease: LeaseFacts, all: LeaseFacts[], today?: string):
   const state = leaseState(lease, all, today);
   return state !== "CLOSED" && state !== "RENEWED";
 }
+
+/**
+ * The lease a unit is "Leased" on: signed for a later start while nobody holds the unit today. Returns nothing
+ * when a tenant is still in the unit, so a renewal that starts next month leaves it Occupied.
+ */
+export function upcomingLease(unitLeases: LeaseFacts[], today = new Date().toISOString().slice(0, 10)): LeaseFacts | undefined {
+  const live = unitLeases.filter((l) => !VOID.includes(lower(l.status)));
+  const held = live.some((l) => {
+    if (day(l.start) > today) return false;
+    // A renewed lease no longer "holds" the unit, but its tenant is there until it ends.
+    return holdsUnit(l, unitLeases, today) || (leaseState(l, unitLeases, today) === "RENEWED" && day(l.end) >= today);
+  });
+  if (held) return undefined;
+  return live
+    .filter((l) => day(l.start) > today && !CLOSED.includes(lower(l.status)) && !(day(l.vacated) && day(l.vacated) <= today))
+    .sort((a, b) => day(a.start).localeCompare(day(b.start)))[0];
+}

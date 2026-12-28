@@ -1,5 +1,5 @@
 import { showDate } from "@/lib/date-utils";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { exportToExcel } from "@/lib/excel-export";
@@ -68,6 +68,7 @@ import {
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
 import { useAppData } from "@/lib/app-data-context";
 import { isLeaseActiveOnDate } from "@/lib/lease-availability";
+import { toLeaseFacts, upcomingLease } from "@/lib/lease-state";
 
 export interface UnitsModuleProps {
   role: "admin" | "prop-mgr" | "owner";
@@ -164,8 +165,16 @@ const EMPTY_FORM: FormState = {
   remarks: "",
 };
 
+// Occupied = a tenant holds the unit today. "Leased" as a unit status means the lease has not started yet.
+const isOccupiedUnit = (u: Unit) => {
+  const status = String(u.status || "").toLowerCase();
+  return status === "occupied" ||
+    (String(u.lease_status || "").toLowerCase() === "leased" && status !== "available" && status !== "leased");
+};
+
 const leaseStatusColors: Record<string, string> = {
-  Leased: "bg-blue-100 text-blue-700",
+  Occupied: "bg-blue-100 text-blue-700",
+  Leased: "bg-purple-100 text-purple-700",
   Vacant: "bg-green-100 text-green-700",
   "Renewal Due": "bg-amber-100 text-amber-700",
   "Notice Given": "bg-orange-100 text-orange-700",
@@ -173,12 +182,13 @@ const leaseStatusColors: Record<string, string> = {
   "Legal Case": "bg-red-200 text-red-800",
 };
 
-/** The unit's own status decides whether it is vacant; "ACTIVE", "Occupied" and "Leased" all mean leased. */
+/** Vacant: no tenant and no lease. Occupied: a tenant holds the unit today. Leased: signed, not started yet. */
 function unitLeaseLabel(unit: { status?: string | null; lease_status?: string | null }): string {
   const status = String(unit.status || "").toLowerCase();
   const lease = String(unit.lease_status || "");
   if (status === "available" || status === "vacant") return "Vacant";
-  if (/^(active|occupied|leased)$/i.test(lease) || (!lease && status === "occupied")) return "Leased";
+  if (status === "leased") return "Leased";
+  if (/^(active|occupied|leased)$/i.test(lease) || (!lease && status === "occupied")) return "Occupied";
   return lease || unit.status || "-";
 }
 
@@ -296,6 +306,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       // Fetch all units, then filter to only those belonging to the loaded properties
       const propertyIds = (loadedProperties || []).map((p) => p.id);
       const loadedUnits = await fetchUnits();
+      storedUnits.current = new Map((loadedUnits || []).map((u) => [u.id!, u]));
       const propMap = new Map((loadedProperties || []).map((p) => [p.id, p.title]));
       const todayYmd = new Date().toISOString().slice(0, 10);
       
@@ -325,7 +336,25 @@ export function UnitsModule({ role }: UnitsModuleProps) {
               current_rent: activeLease.monthlyRent || unit.current_rent || unit.price,
             };
           }
-          return unit;
+          const unitLeases = (contextLeases || []).filter((l) => l.unitId === unit.id);
+          const upcoming = String(unit.status || "").toLowerCase().includes("maintenance")
+            ? undefined
+            : upcomingLease(unitLeases.map(toLeaseFacts), todayYmd);
+          if (upcoming) {
+            const lease = unitLeases.find((l) => String(l.id) === upcoming.id)!;
+            return {
+              ...unit,
+              lease_status: "Leased",
+              status: "Leased",
+              current_tenant: lease.tenantName,
+              contract_no: lease.contractNumber || lease.id,
+              contract_start_date: lease.startDate,
+              contract_end_date: lease.endDate,
+              current_rent: lease.monthlyRent || unit.price,
+            };
+          }
+          // Occupied units saved as "Leased" would otherwise look the same as not-yet-started ones.
+          return isOccupiedUnit(unit) ? { ...unit, lease_status: "Occupied" } : unit;
         });
 
       setUnits(enrichedUnits);
@@ -407,7 +436,10 @@ export function UnitsModule({ role }: UnitsModuleProps) {
     );
   };
 
-  const handleEditUnit = (unit: Unit) => {
+  const storedUnits = useRef(new Map<string, Unit>());
+
+  const handleEditUnit = (shown: Unit) => {
+    const unit = storedUnits.current.get(shown.id!) || shown;
     setEditingUnitId(unit.id || null);
     setForm({
       ...EMPTY_FORM,
@@ -528,7 +560,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
     if (filterStatus === "all") {
       matchStatus = true;
     } else if (filterStatus === "renewal_due") {
-      if (isVacant || !unit.contract_end_date) {
+      if (isVacant || unit.status === "Leased" || !unit.contract_end_date) {
         matchStatus = false;
       } else {
         const end = new Date(unit.contract_end_date);
@@ -563,11 +595,8 @@ export function UnitsModule({ role }: UnitsModuleProps) {
   const scopeUnits = filterProperty === "all" ? units : units.filter((u) => u.property_id === filterProperty);
 
   const total = scopeUnits.length;
-  const occupied = scopeUnits.filter(
-    (u) =>
-      u.status?.toLowerCase() === "occupied" ||
-      (u.lease_status?.toLowerCase() === "leased" && u.status?.toLowerCase() !== "available"),
-  ).length;
+  const occupied = scopeUnits.filter(isOccupiedUnit).length;
+  const leased = scopeUnits.filter((u) => u.status === "Leased").length;
   const available = scopeUnits.filter(
     (u) => {
       const status = String(u.status || "").toLowerCase();
@@ -589,10 +618,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       u.status?.toLowerCase() === "vacant - under maintenance",
   ).length;
   const renewalDue = scopeUnits.filter((u) => {
-    const isOccupied =
-      u.status?.toLowerCase() === "occupied" ||
-      (u.lease_status?.toLowerCase() === "leased" && u.status?.toLowerCase() !== "available");
-    if (!isOccupied || !u.contract_end_date) return false;
+    if (!isOccupiedUnit(u) || !u.contract_end_date) return false;
     const end = new Date(u.contract_end_date);
     end.setHours(0, 0, 0, 0);
     return end >= today && end <= in60Days;
@@ -635,11 +661,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       const pTitle = (prop.title || "").trim().toLowerCase();
       return uProp === pId || (pCode && uProp === pCode) || (pTitle && uProp === pTitle);
     });
-    const propOccupied = propUnits.filter(
-      (u) =>
-        u.status?.toLowerCase() === "occupied" ||
-        (u.lease_status?.toLowerCase() === "leased" && u.status?.toLowerCase() !== "available"),
-    ).length;
+    const propOccupied = propUnits.filter(isOccupiedUnit).length;
     return { ...prop, total: propUnits.length, occupied: propOccupied };
   });
 
@@ -806,7 +828,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
       </Dialog>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
         {[
           { label: "Total Units", value: total, icon: Building2, color: "text-primary" },
           {
@@ -815,6 +837,7 @@ export function UnitsModule({ role }: UnitsModuleProps) {
             icon: Users,
             color: "text-blue-600",
           },
+          { label: "Leased (not started)", value: leased, icon: FileText, color: "text-purple-600" },
           { label: "Available", value: available, icon: Home, color: "text-emerald-600" },
           { label: "Renewal Due", value: renewalDue, icon: FileText, color: "text-amber-600" },
         ].map((item) => (
@@ -911,6 +934,9 @@ export function UnitsModule({ role }: UnitsModuleProps) {
                 </TabsTrigger>
                 <TabsTrigger value="occupied" className="text-xs">
                   Occupied ({occupied})
+                </TabsTrigger>
+                <TabsTrigger value="leased" className="text-xs">
+                  Leased ({leased})
                 </TabsTrigger>
                 <TabsTrigger value="available" className="text-xs">
                   Available ({available})
