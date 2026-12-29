@@ -1164,6 +1164,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("Please enter a work order title");
       return;
     }
+    if (!woForm.scheduledDate) {
+      toast.error("Please enter the work order date");
+      return;
+    }
     if (!woForm.budgetHeadCode) {
       toast.error("Please choose the expense account. Materials issued to this work order are booked to it.");
       return;
@@ -4247,6 +4251,12 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                 onChange={e => setWoForm(f => ({ ...f, title: e.target.value }))}
                 className="h-8 text-xs mt-1"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="wo-date" className="font-semibold text-foreground">Work Order Date *</Label>
+              <Input id="wo-date" type="date" value={woForm.scheduledDate} onChange={e => setWoForm(f => ({ ...f, scheduledDate: e.target.value }))} />
+              <p className="text-[10px] text-muted-foreground">Materials are booked on this date. For a future date they are booked on the day they are released.</p>
             </div>
 
             {/* Property & Unit */}
