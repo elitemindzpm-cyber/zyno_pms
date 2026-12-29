@@ -15,6 +15,7 @@ import { createUnit, createCustomer, createReservation, assertPropertyDeletable 
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
 import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
 import { guardedChanges } from '../lib/work-order-guard';
+import { issuePlace } from '../lib/issue-place';
 
 // Tables whose inserts run the shared business rules (the same functions the dedicated routes use).
 // Receipts are saved by /api/procurement/receipts in one step. A browser tab left open from before that change
@@ -126,14 +127,15 @@ async function recordMaterialUsage(usage: any) {
         if (!account) throw new HttpError(400, `${chosen} is not an active expense account. Choose the expense account again.`);
         expenseAccount = account.account_code;
       }
+      const place = await issuePlace(prisma, (created as any).property, (created as any).unit_ref);
       await postManualVoucher({
         voucher_date: new Date((created as any).created_at ?? Date.now()).toISOString().slice(0, 10),   // the issue date
         voucher_type: 'Journal',
         reference_no: `MI-${String((created as any).id).slice(0, 18)}`,
         description: `Material issue — ${usage.item_code ?? usage.part_id ?? ''} x ${usage.quantity}${(created as any).work_order_ref ? ' (WO ' + (created as any).work_order_ref + ')' : usage.ticket_id ? ' (ticket ' + usage.ticket_id + ')' : ''}`,
         lines: [
-          { account_code: expenseAccount, debit: cost, credit: 0 },   // chosen expense account (default 51004006)
-          { account_code: '12800001', debit: 0, credit: cost },   // Stock-Inventory
+          { account_code: expenseAccount, debit: cost, credit: 0, ...place },   // chosen expense account (default 51004006)
+          { account_code: '12800001', debit: 0, credit: cost, ...place },   // Stock-Inventory
         ],
       });
     } catch (err) {

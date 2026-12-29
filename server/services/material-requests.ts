@@ -9,6 +9,7 @@ import { currentTenantId } from '../lib/tenant-context';
 import { postManualVoucher } from '../lib/finance-rpc';
 import { assertModulePeriodOpen } from '../lib/module-periods';
 import { ensureStockInventoryAccountTx } from '../lib/vendor-ledger';
+import { issueDay, issuePlace } from '../lib/issue-place';
 
 const DEFAULT_EXPENSE = '51004006';   // Cost of CMEP Materials, the same default as material issues
 const FINISHED = ['completed', 'closed', 'cancelled'];
@@ -97,8 +98,10 @@ export async function releaseRequests(ids: unknown, user: string) {
     if (new Set(rows.map((r) => r.work_order_ref)).size > 1) throw new HttpError(400, 'Release one work order at a time');
     const wo = await workOrder(tx, rows[0].work_order_ref);
     assertOpen(wo);
-    const day = new Date().toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    const day = issueDay(wo.scheduled_date, today);
     await assertModulePeriodOpen('PROCUREMENT', day, tx);
+    const place = await issuePlace(tx, wo.property, wo.unit_ref);
 
     let total = 0;
     const usageIds: string[] = [];
@@ -118,6 +121,7 @@ export async function releaseRequests(ids: unknown, user: string) {
         data: {
           part_id: part.id, item_code: r.item_code, quantity, cost, work_order_ref: wo.wo_number, budget_head_code: wo.budget_head_code,
           property: wo.property, unit_ref: wo.unit_ref, issued_to: wo.assigned_to, remarks: `Material request ${r.request_no}`,
+          ...(day === today ? {} : { created_at: new Date(`${day}T12:00:00.000Z`) }),
         },
       });
       usageIds.push(usage.id);
@@ -135,8 +139,8 @@ export async function releaseRequests(ids: unknown, user: string) {
         voucher_date: day, voucher_type: 'Journal', reference_no: `MI-${usageIds[0].slice(0, 18)}`, idempotency_key: `MATERIAL_RELEASE:${usageIds[0]}`,
         description: `Material issue — ${rows.length} item(s) to ${wo.wo_number}`,
         lines: [
-          { account_code: account.account_code, debit: total, credit: 0 },
-          { account_code: await ensureStockInventoryAccountTx(tx), debit: 0, credit: total },
+          { account_code: account.account_code, debit: total, credit: 0, ...place },
+          { account_code: await ensureStockInventoryAccountTx(tx), debit: 0, credit: total, ...place },
         ],
       } as any, tx);
       voucher = (posted?.[0] as any)?.voucher_number ?? null;
