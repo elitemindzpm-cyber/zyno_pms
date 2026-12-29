@@ -374,8 +374,8 @@ async function findEntryVoucher(db: any, key: string, lock = false) {
     key = String(inv[0].voucher_number);
   }
   const rows = lock
-    ? await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1 FOR UPDATE`
-    : await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1`;
+    ? await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} OR id = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1 FOR UPDATE`
+    : await db.$queryRaw<any[]>`SELECT * FROM fin_vouchers WHERE voucher_number = ${key} OR reference_no = ${key} OR id = ${key} ORDER BY (voucher_number = ${key}) DESC LIMIT 1`;
   return rows[0] || null;
 }
 
@@ -402,6 +402,7 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
         voucher_number: v.voucher_number, reference_no: v.reference_no, voucher_type: v.voucher_type,
         date: ymdOf(v.voucher_date), description: v.description || '', total_amount: Number(v.total_amount) || 0,
         entry_state: entryStateOf(v), created_at: v.created_at,
+        comment: v.voucher_comment || '',
         ap_invoice: ap[0] ? { invoice_no: ap[0].invoice_no, vendor: ap[0].vendor, due_date: ymdOf(ap[0].due_date), status: ap[0].status, paid_amount: Number(ap[0].paid_amount) || 0 } : null,
         lines: lines.map((l) => ({
           id: l.id, account_code: String(l.account_code || ''), account_name: l.account_name || '',
@@ -412,6 +413,27 @@ router.get('/entry/:key', async (req: Request, res: Response) => {
       },
     });
   } catch (e: any) { console.error('[entry:get]', e?.message); res.status(500).json({ error: 'Failed to load the entry' }); }
+});
+
+// The comment printed on a voucher. It carries no money, so it can be changed on a posted voucher too (audited).
+router.post('/entry/:key/comment', async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    if (!dbAllowed(user?.role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized' });
+    const comment = String(req.body?.comment || '').trim();
+    if (comment.length > 1000) return res.status(400).json({ error: 'The comment can be at most 1000 characters' });
+    const v = await findEntryVoucher(prisma, String(req.params.key || ''));
+    if (!v) return res.status(404).json({ error: 'Voucher not found' });
+    await prisma.$executeRaw`UPDATE fin_vouchers SET voucher_comment = ${comment || null} WHERE id = ${v.id}`;
+    await prisma.security_audit_logs.create({
+      data: {
+        event_type: 'data_mutation', severity: 'info', user_id: user?.sub ?? user?.id ?? null, user_role: user?.role ?? null,
+        action: 'SET_VOUCHER_COMMENT', resource: `fin_vouchers:${v.voucher_number}`,
+        details: JSON.stringify({ voucher_number: v.voucher_number, from: v.voucher_comment || '', to: comment }),
+      },
+    });
+    res.json({ data: { voucher_number: v.voucher_number, comment } });
+  } catch (e: any) { console.error('[entry:comment]', e?.message); res.status(500).json({ error: 'Failed to save the comment' }); }
 });
 
 // Move an entry between DRAFT and POSTED (audited).
@@ -1748,6 +1770,61 @@ router.get('/trial-balance', async (req: Request, res: Response) => {
   } catch (e: any) { console.error('[trial-balance]', e?.message); res.status(500).json({ error: 'Failed to load the trial balance' }); }
 });
 
+// Property-wise Trial Balance: the same posted lines as the Trial Balance, split by property. A line without a property
+// takes its unit's property, else the only property tagged on the same voucher (so the bank side of a receipt or payment
+// stays with it). Whatever is left is returned with an empty property, so all the parts add up to the Trial Balance.
+router.get('/trial-balance/by-property', async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role as string | undefined;
+    if (!dbAllowed(role, 'fin_vouchers', 'read')) return res.status(403).json({ error: 'Not authorized to view the trial balance' });
+    const from = isoDate(req.query.from);
+    const to = isoDate(req.query.to);
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT COALESCE(p.title, '') AS property, x.month, x.code, MAX(COALESCE(c.account_name, x.account_name)) AS name,
+             MAX(c.account_type) AS type, SUM(x.debit_amount) AS debit, SUM(x.credit_amount) AS credit
+        FROM (
+          SELECT l.account_code AS code, l.account_name, l.debit_amount, l.credit_amount, DATE_FORMAT(v.voucher_date, '%Y-%m') AS month,
+                 COALESCE(l.property_id, u.property_id, s.property_id) AS property_id
+            FROM fin_voucher_lines l
+            JOIN fin_vouchers v ON v.id = l.voucher_id
+            LEFT JOIN units u ON u.id = l.unit_id
+            LEFT JOIN (
+              SELECT voucher_id, MIN(property_id) AS property_id FROM fin_voucher_lines
+               WHERE property_id IS NOT NULL GROUP BY voucher_id HAVING COUNT(DISTINCT property_id) = 1
+            ) s ON s.voucher_id = l.voucher_id
+           WHERE LOWER(v.status) = 'posted'
+             AND (${from} IS NULL OR v.voucher_date >= ${from})
+             AND (${to} IS NULL OR v.voucher_date <= ${to})
+        ) x
+        LEFT JOIN properties p ON p.id = x.property_id
+        LEFT JOIN fin_coa_accounts c ON c.account_code = x.code
+       GROUP BY COALESCE(p.title, ''), x.month, x.code`;
+    const rollup = await buildRollup();
+    const coaNames = await prisma.$queryRaw<any[]>`SELECT account_code, account_name FROM fin_coa_accounts`;
+    const nameOf = new Map(coaNames.map((r) => [String(r.account_code), String(r.account_name)]));
+    const byProperty = new Map<string, Map<string, any[]>>();
+    for (const r of rows) {
+      const property = String(r.property || '');
+      const month = String(r.month || '');
+      if (!byProperty.has(property)) byProperty.set(property, new Map());
+      const months = byProperty.get(property)!;
+      if (!months.has(month)) months.set(month, []);
+      months.get(month)!.push({
+        code: String(r.code), name: String(r.name || r.code),
+        type: TB_TYPE[String(r.type || '').toLowerCase()] || 'Assets',
+        debit: Number(r.debit) || 0, credit: Number(r.credit) || 0,
+      });
+    }
+    // One row per account and month.
+    const data = Array.from(byProperty, ([property, months]) => ({
+      property,
+      accounts: Array.from(months, ([month, accounts]) =>
+        applyRollup(accounts, rollup).map((a) => ({ ...a, month, name: nameOf.get(a.code) || a.name }))).flat(),
+    })).sort((a, b) => a.property.localeCompare(b.property));
+    res.json({ data });
+  } catch (e: any) { console.error('[trial-balance:by-property]', e?.message); res.status(500).json({ error: 'Failed to load the property-wise trial balance' }); }
+});
+
 // Per-account totals of posted voucher lines (optionally for one calendar month, e.g. "2026-11").
 async function accountTotals(month: string | null) {
   const rows = await prisma.$queryRaw<any[]>`
@@ -1983,6 +2060,35 @@ router.get('/ar-invoices', async (req: Request, res: Response) => {
   } catch (e: any) { console.error('[ar-invoices]', e?.message); res.status(500).json({ error: 'Failed to load receivable invoices' }); }
 });
 
+// The comment printed on a receivable invoice (kept in its notes column).
+router.get('/ar-invoices/:invoiceNo/comment', async (req: Request, res: Response) => {
+  try {
+    if (!readGuard(req, res, 'receivable invoices')) return;
+    const rows = await prisma.$queryRaw<any[]>`SELECT notes FROM fin_ar_invoices WHERE invoice_no = ${String(req.params.invoiceNo)} LIMIT 1`;
+    if (!rows.length) return res.status(404).json({ error: 'Invoice not found' });
+    res.json({ data: { comment: rows[0].notes || '' } });
+  } catch (e: any) { fail(res, 'ar-invoices:comment', e, 'Failed to load the comment'); }
+});
+
+router.post('/ar-invoices/:invoiceNo/comment', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'comment on invoices')) return;
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    const invoiceNo = String(req.params.invoiceNo);
+    const comment = String(req.body?.comment || '').trim();
+    if (comment.length > 1000) return res.status(400).json({ error: 'The comment can be at most 1000 characters' });
+    const n = await prisma.$executeRaw`UPDATE fin_ar_invoices SET notes = ${comment || null} WHERE invoice_no = ${invoiceNo}`;
+    if (!n) return res.status(404).json({ error: 'Invoice not found' });
+    await prisma.security_audit_logs.create({
+      data: {
+        event_type: 'data_mutation', severity: 'info', user_id: user?.sub ?? user?.id ?? null, user_role: user?.role ?? null,
+        action: 'SET_INVOICE_COMMENT', resource: `fin_ar_invoices:${invoiceNo}`, details: JSON.stringify({ invoice_no: invoiceNo, comment }),
+      },
+    });
+    res.json({ data: { invoice_no: invoiceNo, comment } });
+  } catch (e: any) { fail(res, 'ar-invoices:comment', e, 'Failed to save the comment'); }
+});
+
 // Create one or more AR invoices. A unit already invoiced for the billing period is skipped (reported back).
 async function resolveInvoiceDims(tx: any, inv: any): Promise<{ lease_id: string | null; property_id: string | null; unit_id: string | null; customer_id: string | null }> {
   const none = { lease_id: null, property_id: null, unit_id: null, customer_id: null };
@@ -2196,6 +2302,8 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
       // A new payable invoice starts as a DRAFT: it is in the ledger, and stays editable until it is posted (locked).
       if (posted?.[0]?.voucher_number) {
         await tx.$executeRaw`UPDATE fin_vouchers SET entry_state = 'DRAFT' WHERE voucher_number = ${posted[0].voucher_number}`;
+        const comment = String(b.comment || '').trim().slice(0, 1000);
+        if (comment) await tx.$executeRaw`UPDATE fin_vouchers SET voucher_comment = ${comment} WHERE voucher_number = ${posted[0].voucher_number}`;
       }
       return posted?.[0]?.voucher_number ?? null;
     });
@@ -3410,6 +3518,9 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
       if (chequeNo) {
         await tx.$executeRaw`UPDATE fin_vouchers SET cheque_number = ${chequeNo}, cheque_date = ${ymd(b.cheque_date) || paymentDate} WHERE voucher_number = ${voucherNumber}`;
       }
+
+      const comment = String(b.comment || '').trim().slice(0, 1000);
+      if (comment) await tx.$executeRaw`UPDATE fin_vouchers SET voucher_comment = ${comment} WHERE voucher_number = ${voucherNumber}`;
 
       if (plan.allocations.length > 0) {
         for (let idx = 0; idx < plan.allocations.length; idx++) {

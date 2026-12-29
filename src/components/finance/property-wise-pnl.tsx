@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { buildPnlMatrix, type PnlMatrixRow } from "@/lib/finance/pnl-matrix";
 import { useFinanceStore } from "@/lib/finance/finance-store";
+import { MultiSelectFilter } from "@/components/finance/multi-select-filter";
 import { useAppData } from "@/lib/app-data-context";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
@@ -43,7 +44,7 @@ interface PropertyPnlMetrics {
   netProfit: number;
   profitMargin: number;
   /** Every income / expense ledger with postings for this property in the period. */
-  ledgers: PnlLedgerLine[];
+  ledgers: Array<PnlLedgerLine & { byMonth: Record<string, number> }>;
   tenancySchedules: Array<{
     unit: string;
     tenant: string;
@@ -145,7 +146,8 @@ function formatDateDDMMYYYY(dateStr?: string): string {
   return dateStr;
 }
 
-export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilter: string, searchQuery: string) {
+/** Empty month / property lists mean "all of them". */
+export function usePropertyPnlData(selectedMonths: string[], selectedProperties: string[], searchQuery: string) {
   const { allLedgerTransactions, receivableInvoices, isSyncing, refreshFinanceData } = useFinanceStore();
   const { leases, units } = useAppData();
 
@@ -229,7 +231,7 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
       const tenancySchedules: PropertyPnlMetrics["tenancySchedules"] = [];
 
       // Helper to find matching generated invoice(s) or posted revenue transactions for a lease/unit in the selected period
-      const findInvoicedRevenueForUnit = (lease: typeof propLeases[number]) => {
+      const findInvoicedRevenueForUnit = (lease: typeof propLeases[number], month: string | null) => {
         const unitNorm = (lease.unit || "").trim().toLowerCase();
         const tenantNorm = (lease.tenantName || "").trim().toLowerCase();
 
@@ -238,9 +240,9 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
           const invProp = (inv.property || "").trim();
           if (!matchesPropertyName(invProp, propName)) return false;
 
-          if (selectedPeriod !== "all") {
+          if (month) {
             const invMonth = inv.billingPeriod || (inv.date ? inv.date.slice(0, 7) : "");
-            if (invMonth !== selectedPeriod) return false;
+            if (invMonth !== month) return false;
           }
 
           if (lease.id && inv.leaseId && inv.leaseId === lease.id) return true;
@@ -262,7 +264,7 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
           const txProp = (tx.property_name || "").trim();
           if (!matchesPropertyName(txProp, propName)) return false;
 
-          if (selectedPeriod !== "all" && tx.date && !tx.date.startsWith(selectedPeriod)) return false;
+          if (month && tx.date && !tx.date.startsWith(month)) return false;
 
           const txUnit = (tx.unit_ref || "").trim().toLowerCase();
           return Boolean(unitNorm && txUnit === unitNorm);
@@ -282,9 +284,9 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
       // 1. Evaluate unit tenancy schedule and check whether each unit is actually invoiced
       propLeases.forEach((l) => {
         const baseMonthlyRent = Number(l.monthlyRent) || 0;
-        const invoicedInfo = findInvoicedRevenueForUnit(l);
 
-        if (selectedPeriod === "all") {
+        if (selectedMonths.length === 0) {
+          const invoicedInfo = findInvoicedRevenueForUnit(l, null);
           contractRentMonth += baseMonthlyRent;
           if (!invoicedInfo.isInvoiced) unbilledFromUnits += baseMonthlyRent;
           activeTenantsSet.add(l.unit);
@@ -302,31 +304,47 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
             reason: invoicedInfo.isInvoiced ? `Invoiced (${invoicedInfo.postedBy})` : "Not yet invoiced",
           });
         } else {
-          // Calculate contract period overlap for selected month (e.g. 2026-10)
-          const proration = calculateContractPeriodMonthlyRevenue({
-            startDate: l.startDate,
-            rentFreeDays: getDayBasedRentFreeDays(l),
-            endDate: l.endDate,
-            monthlyRent: baseMonthlyRent,
-            targetMonth: selectedPeriod,
+          // Contract period overlap for each selected month, added up.
+          let applicableDays = 0;
+          let totalDays = 0;
+          let invoiced = 0;
+          const refs: string[] = [];
+          selectedMonths.forEach((month) => {
+            const proration = calculateContractPeriodMonthlyRevenue({
+              startDate: l.startDate,
+              rentFreeDays: getDayBasedRentFreeDays(l),
+              endDate: l.endDate,
+              monthlyRent: baseMonthlyRent,
+              targetMonth: month,
+            });
+            if (!proration || proration.applicableDays <= 0) return;
+            const info = findInvoicedRevenueForUnit(l, month);
+            contractRentMonth += proration.recognizedRevenue;
+            if (!info.isInvoiced) unbilledFromUnits += proration.recognizedRevenue;
+            else {
+              invoiced += info.amount;
+              refs.push(info.postedBy);
+            }
+            applicableDays += proration.applicableDays;
+            totalDays += proration.totalDaysInMonth;
           });
 
-          if (proration && proration.applicableDays > 0) {
-            contractRentMonth += proration.recognizedRevenue;
-            if (!invoicedInfo.isInvoiced) unbilledFromUnits += proration.recognizedRevenue;
+          if (applicableDays > 0) {
             activeTenantsSet.add(l.unit);
+            const isInvoiced = refs.length > 0;
+            const postedBy = isInvoiced ? refs.join(", ") : "Not yet invoiced";
             tenancySchedules.push({
               unit: l.unit,
               tenant: l.tenantName,
               contractStart: l.startDate,
               contractEnd: l.endDate,
-              applicableDays: proration.applicableDays,
-              totalDays: proration.totalDaysInMonth,
+              applicableDays,
+              totalDays,
               monthlyRent: baseMonthlyRent,
-              recognizedRevenue: invoicedInfo.amount,
-              postedBy: invoicedInfo.postedBy,
-              isInvoiced: invoicedInfo.isInvoiced,
-              reason: invoicedInfo.isInvoiced ? `Invoiced (${invoicedInfo.postedBy})` : "Not yet invoiced",
+              recognizedRevenue: invoiced,
+              postedBy,
+              isInvoiced,
+              reason: isInvoiced ? `Invoiced (${postedBy})` : "Not yet invoiced",
             });
           }
         }
@@ -342,7 +360,7 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
       let cleaningExpense = 0;
       let rentToLandlordExpense = 0;
       let otherExpense = 0;
-      const ledgerMap = new Map<string, PnlLedgerLine>();
+      const ledgerMap = new Map<string, PnlLedgerLine & { byMonth: Record<string, number> }>();
 
       allLedgerTransactions.forEach((tx) => {
         // Match by property name (Corporate Office / Head Office captures Head Office, Vehicle Cost Centers & Unassigned GL entries so TB and Property-Wise P&L reconcile 100%)
@@ -350,16 +368,16 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
         if (!matchesPropertyName(txProp, propName, knownBuildingKeys)) return;
 
         // Date period filtering
-        if (selectedPeriod !== "all" && tx.date) {
-          if (!tx.date.startsWith(selectedPeriod)) return;
-        }
+        if (selectedMonths.length && tx.date && !selectedMonths.includes(tx.date.slice(0, 7))) return;
 
         if (tx.account_type === "Revenue" || tx.account_type === "Expenses") {
           const section = tx.account_type as "Revenue" | "Expenses";
           const amt = section === "Revenue" ? (tx.credit || 0) - (tx.debit || 0) : (tx.debit || 0) - (tx.credit || 0);
           const key = String(tx.account_code || "");
-          const cur = ledgerMap.get(key) || { code: key, name: String((tx as any).account_name || key), section, amount: 0 };
+          const cur = ledgerMap.get(key) || { code: key, name: String((tx as any).account_name || key), section, amount: 0, byMonth: {} as Record<string, number> };
           cur.amount += amt;
+          const month = String(tx.date || "").slice(0, 7);
+          cur.byMonth[month] = (cur.byMonth[month] || 0) + amt;
           ledgerMap.set(key, cur);
         }
 
@@ -418,11 +436,13 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
         totalExpenses,
         netProfit,
         profitMargin,
-        ledgers: Array.from(ledgerMap.values()).filter((l) => Math.abs(l.amount) >= 0.005),
+        ledgers: Array.from(ledgerMap.values()).filter(
+          (l) => Math.abs(l.amount) >= 0.005 || (selectedMonths.length > 1 && Object.values(l.byMonth).some((n) => Math.abs(n) >= 0.005)),
+        ),
         tenancySchedules,
       };
     });
-  }, [propertiesList, units, leases, receivableInvoices, allLedgerTransactions, selectedPeriod]);
+  }, [propertiesList, units, leases, receivableInvoices, allLedgerTransactions, selectedMonths]);
 
   // Filtered view by property dropdown or search
   const filteredMetricsList = useMemo(() => {
@@ -430,20 +450,20 @@ export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilte
       const isCorpOffice = m.property === CORPORATE_HEAD_OFFICE_LABEL;
       if (
         !isCorpOffice &&
-        selectedPropertyFilter !== m.property &&
+        !selectedProperties.includes(m.property) &&
         m.totalRevenue === 0 &&
         m.totalExpenses === 0 &&
         m.contractRentMonth === 0 &&
         m.uninvoicedContractRent === 0
       ) return false;
-      if (selectedPropertyFilter !== "all" && m.property !== selectedPropertyFilter) return false;
+      if (selectedProperties.length && !selectedProperties.includes(m.property)) return false;
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         return m.property.toLowerCase().includes(q);
       }
       return true;
     });
-  }, [propertyMetricsList, selectedPropertyFilter, searchQuery]);
+  }, [propertyMetricsList, selectedProperties, searchQuery]);
 
   // Portfolio Totals
   const portfolioSummary = useMemo(() => {
@@ -504,7 +524,11 @@ export function PropertyWiseProfitAndLossSubModule() {
     propertyMetricsList,
     filteredMetricsList,
     portfolioSummary,
-  } = usePropertyPnlData(selectedPeriod, selectedPropertyFilter, searchQuery);
+  } = usePropertyPnlData(
+    useMemo(() => (selectedPeriod === "all" ? [] : [selectedPeriod]), [selectedPeriod]),
+    useMemo(() => (selectedPropertyFilter === "all" ? [] : [selectedPropertyFilter]), [selectedPropertyFilter]),
+    searchQuery,
+  );
 
   // Selected drill-down property
   const activePropertyData = useMemo(() => {
@@ -1223,8 +1247,8 @@ export function PropertyWiseDetailedPnlSubModule() {
   const branding = useMemo(() => getDocumentBranding(), []);
   const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
 
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("2026-10");
-  const [selectedPropertyFilter, setSelectedPropertyFilter] = useState<string>("all");
+  const [selectedMonths, setSelectedMonths] = useState<string[]>(["2026-10"]);
+  const [selectedProperties, setSelectedProperties] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const {
@@ -1234,19 +1258,30 @@ export function PropertyWiseDetailedPnlSubModule() {
     propertiesList,
     filteredMetricsList,
     portfolioSummary,
-  } = usePropertyPnlData(selectedPeriod, selectedPropertyFilter, searchQuery);
+  } = usePropertyPnlData(selectedMonths, selectedProperties, searchQuery);
 
   const detailedList = useMemo(
-    () => filteredMetricsList.filter((m) => m.ledgers.length > 0 || selectedPropertyFilter === m.property),
-    [filteredMetricsList, selectedPropertyFilter],
+    () => filteredMetricsList.filter((m) => m.ledgers.length > 0 || selectedProperties.includes(m.property)),
+    [filteredMetricsList, selectedProperties],
   );
 
-  const matrix = useMemo(() => buildPnlMatrix(detailedList), [detailedList]);
+  const months = useMemo(() => [...selectedMonths].sort(), [selectedMonths]);
+  const monthOptions = useMemo(() => periodOptions.filter((p) => p.value !== "all"), [periodOptions]);
+  const monthLabel = (m: string) => monthOptions.find((p) => p.value === m)?.label.replace(/ \(.*\)$/, "") || m;
+  const selectedPeriodLabel = months.length === 0 ? "All Periods (Consolidated)" : months.map(monthLabel).join(", ");
+  const periodSlug = months.join("_") || "all";
 
-  const selectedPeriodLabel = useMemo(
-    () => periodOptions.find((p) => p.value === selectedPeriod)?.label || selectedPeriod,
-    [periodOptions, selectedPeriod],
-  );
+  // One table with the properties side by side. With two or more months: one table per property, a column per month.
+  const tables = useMemo(() => {
+    if (months.length < 2) {
+      return [{ title: "", columns: detailedList.map((m) => m.property), matrix: buildPnlMatrix(detailedList) }];
+    }
+    return detailedList.map((p) => ({
+      title: p.property,
+      columns: months.map(monthLabel),
+      matrix: buildPnlMatrix(months.map((m) => ({ ledgers: p.ledgers.map((l) => ({ ...l, amount: l.byMonth[m] || 0 })) }))),
+    }));
+  }, [detailedList, months, monthOptions]);
 
   const fmtAmt = (n: number) =>
     n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1259,21 +1294,25 @@ export function PropertyWiseDetailedPnlSubModule() {
     ];
 
     const money = (n: number) => n.toFixed(2);
-    rows.push(["Ledger Code", "Ledger Name", ...detailedList.map((m) => m.property), "Total"]);
-    const push = (rowsOf: PnlMatrixRow[]) => rowsOf.forEach((r) => rows.push([r.code, r.name, ...r.amounts.map(money), money(r.total)]));
-    rows.push(["INCOME"]);
-    push(matrix.income);
-    push([matrix.totalIncome]);
-    rows.push(["EXPENSES"]);
-    push(matrix.expenses);
-    push([matrix.totalExpenses, matrix.net]);
+    tables.forEach(({ title, columns, matrix }) => {
+      if (title) rows.push([title]);
+      rows.push(["Ledger Code", "Ledger Name", ...columns, "Total"]);
+      const push = (rowsOf: PnlMatrixRow[]) => rowsOf.forEach((r) => rows.push([r.code, r.name, ...r.amounts.map(money), money(r.total)]));
+      rows.push(["INCOME"]);
+      push(matrix.income);
+      push([matrix.totalIncome]);
+      rows.push(["EXPENSES"]);
+      push(matrix.expenses);
+      push([matrix.totalExpenses, matrix.net]);
+      rows.push([]);
+    });
 
     const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Property_Wise_PnL_Detailed_${selectedPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `Property_Wise_PnL_Detailed_${periodSlug}_${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1281,8 +1320,8 @@ export function PropertyWiseDetailedPnlSubModule() {
     toast.success("Property-Wise Detailed P&L exported to Excel/CSV");
   };
 
-  // One row per ledger, one column per property.
-  const renderMatrix = (print = false) => {
+  // One row per ledger, one column per property (or per month).
+  const renderMatrix = ({ columns, matrix }: (typeof tables)[number], print = false) => {
     const cell = print ? "px-1 py-0.5" : "px-3 py-1.5";
     const amt = (n: number) => (Math.abs(n) < 0.005 ? "-" : n < 0 ? `(${fmtAmt(-n)})` : fmtAmt(n));
     const stick = print ? "" : "sticky left-0 z-10 bg-card";
@@ -1299,7 +1338,7 @@ export function PropertyWiseDetailedPnlSubModule() {
     const heading = (title: string, tone: string) => (
       <tr className={`font-bold uppercase tracking-wider ${tone}`}>
         <td className={`${cell} ${stick} text-left`}>{title}</td>
-        <td colSpan={detailedList.length + 1} />
+        <td colSpan={columns.length + 1} />
       </tr>
     );
     return (
@@ -1308,7 +1347,7 @@ export function PropertyWiseDetailedPnlSubModule() {
           <thead>
             <tr className="border-b bg-muted font-bold">
               <th className={`${cell} text-left ${print ? "" : "sticky left-0 z-10 bg-muted"}`}>Ledger (QAR)</th>
-              {detailedList.map((m) => <th key={m.property} className={`${cell} text-right ${print ? "" : "min-w-[120px]"}`}>{m.property}</th>)}
+              {columns.map((c) => <th key={c} className={`${cell} text-right ${print ? "" : "min-w-[120px]"}`}>{c}</th>)}
               <th className={`${cell} text-right border-l`}>Total</th>
             </tr>
           </thead>
@@ -1333,24 +1372,20 @@ export function PropertyWiseDetailedPnlSubModule() {
         <div>
           <h3 className="text-sm font-semibold">Property Wise Profit &amp; Loss (Detailed — Ledger-wise)</h3>
           <p className="text-xs text-muted-foreground">
-            Every income and expense ledger, with the properties side by side, for: {selectedPeriodLabel}
+            Every income and expense ledger, {months.length > 1 ? "month by month for each property" : "with the properties side by side"}, for: {selectedPeriodLabel}
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="h-8 text-xs w-[195px] bg-background">
-              <Calendar className="h-3.5 w-3.5 mr-1.5 text-primary" />
-              <SelectValue placeholder="Select Period" />
-            </SelectTrigger>
-            <SelectContent className="max-h-64">
-              {periodOptions.map((p) => (
-                <SelectItem key={p.value} value={p.value} className="text-xs">
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter
+            options={monthOptions}
+            selected={selectedMonths}
+            onChange={setSelectedMonths}
+            allLabel="All Periods (Consolidated)"
+            noun="months"
+            icon={<Calendar className="h-3.5 w-3.5 text-primary" />}
+            className="w-[210px]"
+          />
 
           <Button
             size="sm"
@@ -1383,18 +1418,15 @@ export function PropertyWiseDetailedPnlSubModule() {
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-lg border bg-muted/20 text-xs">
         <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
           <div className="w-full sm:w-64">
-            <Select value={selectedPropertyFilter} onValueChange={setSelectedPropertyFilter}>
-              <SelectTrigger className="h-8 text-xs bg-background">
-                <Building2 className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
-                <SelectValue placeholder="All Properties" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Properties</SelectItem>
-                {propertiesList.map((p) => (
-                  <SelectItem key={p} value={p}>{p}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelectFilter
+              options={propertiesList.map((p) => ({ value: p, label: p }))}
+              selected={selectedProperties}
+              onChange={setSelectedProperties}
+              allLabel="All Properties"
+              noun="properties"
+              icon={<Building2 className="h-3.5 w-3.5 text-muted-foreground" />}
+              className="w-full"
+            />
           </div>
 
           <div className="relative w-full sm:w-64">
@@ -1421,13 +1453,18 @@ export function PropertyWiseDetailedPnlSubModule() {
         </div>
       </div>
 
-      {/* Ledgers down, properties across */}
+      {/* Ledgers down; properties or months across */}
       {detailedList.length === 0 ? (
         <Card className="p-8 text-center text-xs text-muted-foreground">
           No income or expense postings found for the selected property / period.
         </Card>
       ) : (
-        renderMatrix()
+        tables.map((t) => (
+          <div key={t.title || "all"} className="space-y-1">
+            {t.title && <h4 className="text-xs font-bold">{t.title}</h4>}
+            {renderMatrix(t)}
+          </div>
+        ))
       )}
 
       {/* Printable Template */}
@@ -1470,7 +1507,12 @@ export function PropertyWiseDetailedPnlSubModule() {
             <p><strong>Properties:</strong> {detailedList.length}</p>
           </div>
         </div>
-        {renderMatrix(true)}
+        {tables.map((t) => (
+          <div key={t.title || "all"} className="space-y-1">
+            {t.title && <h3 className="text-xs font-bold">{t.title}</h3>}
+            {renderMatrix(t, true)}
+          </div>
+        ))}
       </div>
     </div>
   );

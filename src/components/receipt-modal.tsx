@@ -54,6 +54,8 @@ export interface TenantReceiptDetails {
   totalCollected: number;
   cashierName?: string;
   notes?: string;
+  /** Typed by the user; printed on the receipt. */
+  comment?: string;
   unusedRentRefund?: number;
 }
 
@@ -62,6 +64,8 @@ interface ReceiptModalProps {
   onOpenChange: (open: boolean) => void;
   data: TenantReceiptDetails | null;
   secondaryData?: TenantReceiptDetails | null;
+  /** When given, a comment box is shown and what is saved prints on the receipt. */
+  onSaveComment?: (comment: string) => Promise<void>;
 }
 
 function numberToWords(num: number): string {
@@ -85,7 +89,10 @@ function numberToWords(num: number): string {
   return words + ' Only';
 }
 
-export function ReceiptModal({ open, onOpenChange, data, secondaryData }: ReceiptModalProps) {
+export function ReceiptModal({ open, onOpenChange, data, secondaryData, onSaveComment }: ReceiptModalProps) {
+  const [draft, setDraft] = React.useState('');
+  const [savingComment, setSavingComment] = React.useState(false);
+  React.useEffect(() => { setDraft(data?.comment || ''); }, [data?.receiptNo, data?.comment]);
   const [activeTab, setActiveTab] = React.useState<'primary' | 'secondary'>('primary');
   const printRef = useRef<HTMLDivElement>(null);
   const branding = getDocumentBranding();
@@ -224,7 +231,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
       total_amount: currentData.totalCollected,
       amount_in_words: totalWords,
       prepared_by: currentData.cashierName || 'Finance Cashier',
-      remarks: currentData.notes || 'Official payment acknowledgment.',
+      remarks: currentData.comment || currentData.notes || 'Official payment acknowledgment.',
     };
 
     try {
@@ -470,6 +477,13 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
             </div>
           </div>
 
+          {currentData.comment && (
+            <div className="print-keep border rounded-lg p-3 text-xs">
+              <p className="font-semibold text-muted-foreground uppercase text-[10px]">Comment</p>
+              <p className="whitespace-pre-wrap text-foreground">{currentData.comment}</p>
+            </div>
+          )}
+
           {/* Signatures as per branding */}
           <div className="print-keep grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
             <div>
@@ -489,6 +503,29 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
             </div>
           </div>
         </div>
+
+        {onSaveComment && (
+          <div className="px-4 pt-3 border-t print:hidden flex gap-2 items-start">
+            <textarea
+              className="flex-1 min-h-[48px] rounded-md border bg-background p-2 text-xs"
+              maxLength={1000}
+              placeholder="Add a comment to print on this receipt"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={savingComment || draft.trim() === (data.comment || '')}
+              onClick={async () => {
+                setSavingComment(true);
+                try { await onSaveComment(draft.trim()); } finally { setSavingComment(false); }
+              }}
+            >
+              {savingComment ? 'Saving…' : 'Save Comment'}
+            </Button>
+          </div>
+        )}
 
         {/* Modal Action Buttons */}
         <div className="bg-card p-4 rounded-b-xl border-t flex items-center justify-between print:hidden">
