@@ -5431,7 +5431,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   // Print a posted Receipt Voucher (rent / security deposit / Kahramaa deposit) as a receipt.
   const [rvPrintOpen, setRvPrintOpen] = useState(false);
   const [rvPrintData, setRvPrintData] = useState<VoucherReceiptDetails | null>(null);
-  const [rvCommentKey, setRvCommentKey] = useState("");
+  const [rvCommentKeys, setRvCommentKeys] = useState<string[]>([]);
   async function openReceiptVoucherPrint(v: any) {
     const vUnit = String(v.unit_ref || v.unit_name || "").trim().toUpperCase();
     const isLive = (l: any) => !/terminat|cancel|vacat|expired|closed/i.test(String(l.status || ""));
@@ -5446,18 +5446,17 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     const date = String(v.date || v.period || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
     const amount = Number(v.amount) || 0;
     const voucherNo = String(v.voucher_no || v.receiptNo || v.id);
-    // The saved comment, and the key to save a new one under. Rows not in the voucher ledger print without one.
+    // The saved comment, and the identifiers to save a new one under. Rows built from the cheque and deposit
+    // registers have no voucher; the server keeps their comment under the row's own id (sent last).
+    const commentKeys = [v.voucher_no, v.receiptNo, v.id].filter(Boolean).map(String);
     let comment = "";
-    let commentKey = "";
-    for (const key of [v.voucher_no, v.id, v.receiptNo].filter(Boolean)) {
-      try {
-        const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(String(key))}`);
-        comment = res?.data?.comment || "";
-        commentKey = String(res?.data?.voucher_number || key);
-        break;
-      } catch { /* try the next identifier */ }
-    }
-    setRvCommentKey(commentKey);
+    let canComment = commentKeys.length > 0;
+    try {
+      const query = commentKeys.map(k => `key=${encodeURIComponent(k)}`).join("&");
+      const res: any = await apiRequest(`/api/accounting/receipt-comment?${query}`);
+      comment = res?.data?.comment || "";
+    } catch { canComment = false; }
+    setRvCommentKeys(canComment ? commentKeys : []);
     setRvPrintData({
       comment,
       receiptNo: voucherNo,
@@ -6086,9 +6085,9 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           open={rvPrintOpen}
           onOpenChange={setRvPrintOpen}
           data={rvPrintData}
-          onSaveComment={rvCommentKey ? async (comment) => {
+          onSaveComment={rvCommentKeys.length ? async (comment) => {
             try {
-              await saveVoucherComment(rvCommentKey, comment);
+              await apiRequest("/api/accounting/receipt-comment", { method: "POST", body: JSON.stringify({ keys: rvCommentKeys, comment }) });
               setRvPrintData(d => (d ? { ...d, comment } : d));
               toast.success("Comment saved");
             } catch (e: any) { toast.error(e?.message || "Could not save the comment"); }

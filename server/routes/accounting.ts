@@ -2089,6 +2089,61 @@ router.post('/ar-invoices/:invoiceNo/comment', async (req: Request, res: Respons
   } catch (e: any) { fail(res, 'ar-invoices:comment', e, 'Failed to save the comment'); }
 });
 
+// The comment printed on a receipt. A receipt that is a stored voucher keeps it on the voucher. Cheque, deposit and
+// guarantee rows are built from their registers and have no voucher, so theirs is kept in fin_receipt_comments.
+// "keys" are the identifiers of the row; the last one is the key used when no voucher matches.
+async function findReceiptTarget(db: any, keys: string[]) {
+  for (const key of keys) {
+    const v = await findEntryVoucher(db, key);
+    if (v) return { voucher: v, key: String(v.voucher_number) };
+  }
+  return { voucher: null, key: keys[keys.length - 1] };
+}
+const receiptKeys = (input: unknown) =>
+  (Array.isArray(input) ? input : [input]).map((k) => String(k ?? '').trim()).filter((k) => k && k.length <= 191).slice(0, 5);
+
+router.get('/receipt-comment', async (req: Request, res: Response) => {
+  try {
+    if (!readGuard(req, res, 'receipts')) return;
+    const keys = receiptKeys(req.query.key);
+    if (!keys.length) return res.status(400).json({ error: 'A receipt key is required' });
+    const t = await findReceiptTarget(prisma, keys);
+    const comment = t.voucher
+      ? t.voucher.voucher_comment
+      : (await prisma.$queryRaw<any[]>`SELECT comment FROM fin_receipt_comments WHERE receipt_key = ${t.key} LIMIT 1`)[0]?.comment;
+    res.json({ data: { comment: comment || '' } });
+  } catch (e: any) { fail(res, 'receipt-comment', e, 'Failed to load the comment'); }
+});
+
+router.post('/receipt-comment', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'comment on receipts')) return;
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    const userId = user?.sub ?? user?.id ?? null;
+    const keys = receiptKeys(req.body?.keys);
+    const comment = String(req.body?.comment || '').trim();
+    if (!keys.length) return res.status(400).json({ error: 'A receipt key is required' });
+    if (comment.length > 1000) return res.status(400).json({ error: 'The comment can be at most 1000 characters' });
+    const t = await findReceiptTarget(prisma, keys);
+    if (t.voucher) {
+      await prisma.$executeRaw`UPDATE fin_vouchers SET voucher_comment = ${comment || null} WHERE id = ${t.voucher.id}`;
+    } else if (comment) {
+      await prisma.$executeRaw`INSERT INTO fin_receipt_comments (receipt_key, comment, updated_by) VALUES (${t.key}, ${comment}, ${userId})
+        ON DUPLICATE KEY UPDATE comment = ${comment}, updated_by = ${userId}, updated_at = CURRENT_TIMESTAMP(6)`;
+    } else {
+      await prisma.$executeRaw`DELETE FROM fin_receipt_comments WHERE receipt_key = ${t.key}`;
+    }
+    await prisma.security_audit_logs.create({
+      data: {
+        event_type: 'data_mutation', severity: 'info', user_id: userId, user_role: user?.role ?? null,
+        action: 'SET_RECEIPT_COMMENT', resource: `${t.voucher ? 'fin_vouchers' : 'fin_receipt_comments'}:${t.key}`,
+        details: JSON.stringify({ key: t.key, comment }),
+      },
+    });
+    res.json({ data: { comment } });
+  } catch (e: any) { fail(res, 'receipt-comment', e, 'Failed to save the comment'); }
+});
+
 // Create one or more AR invoices. A unit already invoiced for the billing period is skipped (reported back).
 async function resolveInvoiceDims(tx: any, inv: any): Promise<{ lease_id: string | null; property_id: string | null; unit_id: string | null; customer_id: string | null }> {
   const none = { lease_id: null, property_id: null, unit_id: null, customer_id: null };

@@ -1119,6 +1119,7 @@ model fin_vouchers {
   cheque_date         DateTime? @db.Date
   collected_by_employee_id String? @db.VarChar(64)
   collected_by_name   String?   @db.VarChar(255)
+  voucher_comment     String?   @db.VarChar(1000)
   fin_accounting_events_fin_accounting_events_voucher_idTofin_vouchers          fin_accounting_events? @relation("fin_accounting_events_voucher_idTofin_vouchers")
   fin_voucher_lines                                                             fin_voucher_lines[]
   fin_accounting_events_fin_vouchers_accounting_event_idTofin_accounting_events fin_accounting_events? @relation("fin_vouchers_accounting_event_idTofin_accounting_events", fields: [accounting_event_id], references: [id], onDelete: NoAction, onUpdate: Restrict, map: "fk_fin_vouchers_accounting_event")
@@ -4552,4 +4553,14 @@ model maintenance_material_requests {
 
   @@index([tenant_id, work_order_ref], map: "idx_mmr_work_order")
   @@index([tenant_id, status], map: "idx_mmr_status")
+}
+
+/// Comments on receipts that have no voucher record (cheque, deposit and guarantee rows).
+model fin_receipt_comments {
+  receipt_key String   @id @db.VarChar(191)
+  comment     String   @db.VarChar(1000)
+  updated_by  String?  @db.VarChar(64)
+  updated_at  DateTime @default(now()) @db.DateTime(6)
+  tenant_id   String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@index([tenant_id], map: "idx_fin_receipt_comments_tenant")
 }
