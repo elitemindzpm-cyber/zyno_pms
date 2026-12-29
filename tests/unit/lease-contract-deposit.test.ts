@@ -90,3 +90,11 @@ test("a renewal whose earlier deposit was never recorded does not claim an amoun
 test('the signature block keeps W.L.L in capitals', () => {
   assert.equal(contract({ landlordNameEn: 'M/s. AL AMEEN REAL ESTATE W.L.L' }).landlordSignNameEn, 'Al Ameen Real Estate W.L.L');
 });
+
+test('the tenant signature name keeps company initials in capitals', () => {
+  const sign = (tenantName: string) => contract({ tenantName }).tenantSignNameEn;
+  assert.equal(sign('SAMPLE TRADING W.L.L'), 'Sample Trading W.L.L');
+  assert.equal(sign('sample services (s.p.c) wll'), 'Sample Services (S.P.C) WLL');
+  assert.equal(sign('Mr. SAMPLE TENANT'), 'Mr. Sample Tenant');
+  assert.equal(sign('M/s SAMPLE S P A'), 'M/s Sample S P A');
+});
