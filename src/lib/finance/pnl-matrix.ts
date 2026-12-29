@@ -2,6 +2,23 @@ export type PnlMatrixRow = { code: string; name: string; amounts: number[]; tota
 
 type Ledger = { code: string; name: string; section: "Revenue" | "Expenses"; amount: number };
 
+type Posting = { date: string; account_code: string; account_name: string; account_type: string; debit: number; credit: number };
+
+/** The income and expense ledgers of each month ("2026-10"), in the order the months are given. */
+export function ledgersByMonth(postings: Posting[], months: string[]): Array<{ ledgers: Ledger[] }> {
+  const byMonth = new Map(months.map((m) => [m, new Map<string, Ledger>()]));
+  postings.forEach((tx) => {
+    const ledgers = byMonth.get(String(tx.date || "").slice(0, 7));
+    if (!ledgers || (tx.account_type !== "Revenue" && tx.account_type !== "Expenses")) return;
+    const section = tx.account_type;
+    const code = String(tx.account_code || "");
+    const row = ledgers.get(code) || { code, name: tx.account_name || code, section, amount: 0 };
+    row.amount += section === "Revenue" ? (tx.credit || 0) - (tx.debit || 0) : (tx.debit || 0) - (tx.credit || 0);
+    ledgers.set(code, row);
+  });
+  return months.map((m) => ({ ledgers: [...byMonth.get(m)!.values()].filter((l) => Math.abs(l.amount) >= 0.005) }));
+}
+
 /** Turns each property's ledger list into rows of ledgers with one amount per property, in the given order. */
 export function buildPnlMatrix(properties: Array<{ ledgers: Ledger[] }>) {
   const section = (which: Ledger["section"]): PnlMatrixRow[] => {

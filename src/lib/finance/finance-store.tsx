@@ -367,6 +367,7 @@ export interface LedgerTransaction {
   credit: number;
   source: string;
   description: string;
+  narration?: string;
   // Dimensional metadata for filtering
   property_name?: string;
   unit_ref?: string;
@@ -2870,7 +2871,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         // 12413001 = Tenant Receivables, 12300001 = Advance to Vendors, 12400 = Receivables Control
         else if (tx.account_code.startsWith("124") || tx.account_code.startsWith("123")) arReceivablesAssets += netAsset;
         // 13000 = Fixed Assets, 13900 = Accumulated Depreciation
-        else if (tx.account_code.startsWith("13")) fixedAssets += netAsset;
+        else if (tx.account_code.startsWith("13") || tx.account_code.startsWith("11")) fixedAssets += netAsset;
         else bankCashAssets += netAsset; // fallback to bank/cash bucket
       } else if (tx.account_type === "Liabilities") {
         const netLiab = (tx.credit || 0) - (tx.debit || 0);

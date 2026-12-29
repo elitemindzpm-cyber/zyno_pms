@@ -1,5 +1,6 @@
 import { showDate } from "@/lib/date-utils";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { printElement } from "@/lib/print-element";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,8 @@ interface PaymentReceiptDialogProps {
 export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, allReceipts: propReceipts }: PaymentReceiptDialogProps) {
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentReceipt | null>(receipt);
 
+  const printRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     setSelectedReceipt(receipt);
   }, [receipt]);
@@ -34,8 +37,10 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
 
   const displayList = receiptsList.length > 0 ? receiptsList : [currentReceipt];
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    // Only the receipt body is printed: the dialog's scroll box would cut it off.
+    const ok = await printElement(printRef.current, `Payment Receipt ${currentReceipt.receipt_number}`);
+    if (!ok) alert("The receipt could not be opened for printing.");
   };
 
   return (
@@ -90,7 +95,13 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
 
         {/* Receipt Body */}
         <ScrollArea className="flex-1 p-5 max-h-[calc(90vh-180px)]">
-          <div className="space-y-4 text-xs">
+          <div ref={printRef} className="space-y-4 text-xs">
+            {/* Printed heading: the coloured ribbon above is outside the printed part */}
+            <div className="hidden print:block border-b pb-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider">Official Payment Settlement Receipt</p>
+              <h2 className="text-xl font-black">{currentReceipt.receipt_number}</h2>
+              <p>Finance Voucher Ref: {currentReceipt.voucher_number} • Date: {showDate(currentReceipt.payment_date)}</p>
+            </div>
             {/* Amount Showcase */}
             <div className="flex items-center justify-between p-4 rounded-xl bg-muted/40 border">
               <div>

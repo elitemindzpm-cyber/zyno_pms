@@ -4,12 +4,12 @@
  * window.print() on a dialog prints the dialog's scroll box: long documents were cut off or came out blank, because the
  * dialog is a fixed, transformed and clipped container.
  */
-export async function printElement(element: HTMLElement | null, title: string): Promise<boolean> {
+export async function printElement(element: HTMLElement | null, title: string, orientation: "portrait" | "landscape" = "portrait"): Promise<boolean> {
   if (!element) return false;
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   // Laid out at A4 width (off screen), so the document keeps its desktop layout on paper.
-  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;";
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${orientation === "landscape" ? 1123 : 794}px;height:1123px;border:0;`;
   document.body.appendChild(frame);
   const win = frame.contentWindow;
   const doc = win?.document;
@@ -25,7 +25,7 @@ export async function printElement(element: HTMLElement | null, title: string): 
     doc.head.appendChild(copy);
   });
   const own = doc.createElement("style");
-  own.textContent = `@page{size:A4 portrait;margin:10mm}html,body{background:#fff!important;color:#111;margin:0;height:auto!important;overflow:visible!important}
+  own.textContent = `@page{size:A4 ${orientation};margin:10mm}html,body{background:#fff!important;color:#111;margin:0;height:auto!important;overflow:visible!important}
 *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}tr,.print-keep{break-inside:avoid}[data-print-hide]{display:none!important}`;
   doc.head.appendChild(own);
   doc.body.appendChild(doc.importNode(element, true));

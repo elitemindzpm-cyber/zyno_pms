@@ -133,7 +133,7 @@ export function ArApAgingReportSubModule() {
         const flat: AgingItem[] = [];
         for (const p of res.data || []) {
           for (const it of p.items || []) {
-            flat.push({ ...it, canQuickSettle: true });
+            flat.push({ ...it, canQuickSettle: it.canQuickSettle ?? true });
           }
         }
         setServerAgeingItems(flat);
@@ -898,7 +898,7 @@ export function ArApAgingReportSubModule() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs text-emerald-600">
-                    {row.current > 0 ? `QR ${row.current.toLocaleString()}` : "—"}
+                    {row.current !== 0 ? `QR ${row.current.toLocaleString()}` : "—"}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs text-sky-600">
                     {row.days1To30 > 0 ? `QR ${row.days1To30.toLocaleString()}` : "—"}

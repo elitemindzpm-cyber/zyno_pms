@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
   /* ── Footer / Summary ── */
   wordsRow: { flexDirection: 'row', marginTop: 8, marginBottom: 5, padding: 5, backgroundColor: '#f8fafc', borderWidth: 0.5, borderColor: '#e2e8f0', borderRadius: 2 },
   wordsLabel: { width: 95, fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#334155' },
-  wordsValue: { flex: 1, fontSize: 7.5, color: '#0f766e', fontStyle: 'italic', fontFamily: 'Helvetica-Bold' },
+  wordsValue: { flex: 1, fontSize: 7.5, color: '#0f766e', fontFamily: 'Helvetica-BoldOblique' },
 
   remarksRow: { flexDirection: 'row', marginBottom: 5 },
   remarksLabel: { width: 95, fontSize: 7.5, fontFamily: 'Helvetica-Bold', color: '#334155' },

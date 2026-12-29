@@ -110,9 +110,9 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December"
 ];
 
-const CORPORATE_HEAD_OFFICE_LABEL = "Corporate Office / Head Office";
+export const CORPORATE_HEAD_OFFICE_LABEL = "Corporate Office / Head Office";
 
-function normalizePropertyName(name?: string): string {
+export function normalizePropertyName(name?: string): string {
   return (name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
@@ -129,7 +129,7 @@ function isCorporateOrHeadOfficeProperty(candidate?: string): boolean {
   );
 }
 
-function matchesPropertyName(candidate: string, property: string, knownBuildingKeys?: Set<string>): boolean {
+export function matchesPropertyName(candidate: string, property: string, knownBuildingKeys?: Set<string>): boolean {
   if (property === CORPORATE_HEAD_OFFICE_LABEL) {
     if (isCorporateOrHeadOfficeProperty(candidate)) return true;
     if (knownBuildingKeys && !knownBuildingKeys.has(normalizePropertyName(candidate))) return true;
@@ -145,7 +145,7 @@ function formatDateDDMMYYYY(dateStr?: string): string {
   return dateStr;
 }
 
-function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilter: string, searchQuery: string) {
+export function usePropertyPnlData(selectedPeriod: string, selectedPropertyFilter: string, searchQuery: string) {
   const { allLedgerTransactions, receivableInvoices, isSyncing, refreshFinanceData } = useFinanceStore();
   const { leases, units } = useAppData();
 

@@ -11,6 +11,7 @@ import { postManualVoucher, resolveUnitSl, assertPeriodOpen } from '../lib/finan
 import { assertModulePeriodOpen } from '../lib/module-periods';
 import { money as money2 } from '../lib/money';
 import { apSettlement, grnSettlement } from '../lib/ap-settlement';
+import { buildApAgeingItems } from '../lib/ap-ageing';
 import {
   ensureStockInventoryAccountTx,
   ensureVendorLedgerTx,
@@ -2438,7 +2439,7 @@ router.post('/recon-statements', async (req: Request, res: Response) => {
   } catch (e: any) { fail(res, 'recon-statements:create', e, 'Failed to archive the statement'); }
 });
 
-// D8: SQL-backed AR/AP Ageing report computed in MariaDB from fin_ar_invoices / fin_ap_invoices.
+// D8: SQL-backed AR/AP Ageing report built from the general ledger.
 /**
  * AR ageing built from the tenant-receivable ledger (12413xxx), so it always equals the GL / Trial Balance.
  * Each unit's receipts (cleared PDCs, bank transfers, cash) pay off that unit's oldest invoices first;
@@ -2558,6 +2559,38 @@ async function computeArAgeingFromGl(asOf: string) {
   return { data: Array.from(byParty.values()), totals };
 }
 
+/** AP ageing from the supplier ledgers; see lib/ap-ageing. */
+async function computeApAgeingFromGl(asOf: string) {
+  const [invoices, lines, receipts] = await Promise.all([
+    prisma.$queryRaw<any[]>`
+      SELECT id, invoice_no, COALESCE(vendor, 'Unknown Vendor') AS vendor, COALESCE(property, '') AS property, voucher_number,
+             invoice_date, COALESCE(due_date, invoice_date) AS due_date, amount, paid_amount, status
+        FROM fin_ap_invoices WHERE invoice_date <= ${asOf}`,
+    prisma.$queryRaw<any[]>`
+      SELECT l.account_code, a.account_name, v.voucher_number, v.reference_no, v.voucher_date,
+             COALESCE(l.description, v.description) AS description, v.description AS narration,
+             l.debit_amount AS dr, l.credit_amount AS cr, p.title AS property
+        FROM fin_voucher_lines l JOIN fin_vouchers v ON v.id = l.voucher_id
+        LEFT JOIN fin_coa_accounts a ON a.account_code = l.account_code
+        LEFT JOIN properties p ON p.id = l.property_id
+       WHERE l.account_code LIKE '21000%' AND LOWER(v.status) = 'posted' AND v.voucher_date <= ${asOf}`,
+    prisma.$queryRaw<any[]>`SELECT voucher_number, invoice_number, grn_number, amount_paid FROM fin_payment_receipts`,
+  ]);
+  return buildApAgeingItems(
+    lines.map((l) => ({
+      accountCode: String(l.account_code), accountName: String(l.account_name || l.account_code), voucherNumber: String(l.voucher_number),
+      referenceNo: l.reference_no, date: dateOnly(l.voucher_date), debit: Number(l.dr) || 0, credit: Number(l.cr) || 0,
+      description: Number(l.dr) > 0 ? l.narration : l.description, property: l.property || '',
+    })),
+    invoices.map((i) => ({
+      id: String(i.id), invoiceNo: String(i.invoice_no), vendor: String(i.vendor), property: String(i.property), voucherNumber: i.voucher_number,
+      invoiceDate: dateOnly(i.invoice_date), dueDate: dateOnly(i.due_date), amount: money2(i.amount), paid: money2(i.paid_amount), status: String(i.status),
+    })),
+    receipts.map((r) => ({ voucherNumber: String(r.voucher_number), invoiceNumber: String(r.grn_number || r.invoice_number), amount: money2(r.amount_paid) })),
+    asOf,
+  );
+}
+
 router.get('/ageing', async (req: Request, res: Response) => {
   try {
     if (!readGuard(req, res, 'ageing report')) return;
@@ -2568,31 +2601,12 @@ router.get('/ageing', async (req: Request, res: Response) => {
       return res.json({ data, totals, type, asOf });
     }
 
-    const rows = type === 'ap'
-      ? await prisma.$queryRaw<any[]>`
-          SELECT id, invoice_no, COALESCE(vendor, 'Unknown Vendor') AS party, COALESCE(property, '') AS property,
-                 '' AS unit, invoice_date, COALESCE(due_date, invoice_date) AS due_date,
-                 amount, paid_amount, (amount - paid_amount) AS outstanding,
-                 GREATEST(0, DATEDIFF(${asOf}, COALESCE(due_date, invoice_date))) AS days_overdue, status
-            FROM fin_ap_invoices
-           WHERE LOWER(status) <> 'paid' AND amount > paid_amount AND invoice_date <= ${asOf}
-           ORDER BY days_overdue DESC, invoice_date ASC`
-      : await prisma.$queryRaw<any[]>`
-          SELECT id, invoice_no, COALESCE(tenant, 'Unknown Tenant') AS party, COALESCE(property, '') AS property,
-                 COALESCE(unit, '') AS unit, invoice_date, COALESCE(due_date, invoice_date) AS due_date,
-                 amount, paid_amount, (amount - paid_amount) AS outstanding,
-                 GREATEST(0, DATEDIFF(${asOf}, COALESCE(due_date, invoice_date))) AS days_overdue, status
-            FROM fin_ar_invoices
-           WHERE LOWER(status) <> 'paid' AND amount > paid_amount AND invoice_date <= ${asOf}
-           ORDER BY days_overdue DESC, invoice_date ASC`;
-
     const byParty = new Map<string, any>();
     const totals = { current: 0, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0, totalOutstanding: 0 };
 
-    for (const r of rows) {
-      const days = Math.max(0, Number(r.days_overdue) || 0);
-      const out = money2(r.outstanding);
-      if (out <= 0) continue;
+    for (const r of await computeApAgeingFromGl(asOf)) {
+      const days = Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(r.dueDate)) / 86400000) || 0);
+      const out = money2(r.out);
       const bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
       const partyKey = `${r.party}||${r.property}`;
       let p = byParty.get(partyKey);
@@ -2609,9 +2623,10 @@ router.get('/ageing', async (req: Request, res: Response) => {
       else if (bucket === '61_90') { p.days61To90 = money2(p.days61To90 + out); totals.days61To90 = money2(totals.days61To90 + out); }
       else { p.days90Plus = money2(p.days90Plus + out); totals.days90Plus = money2(totals.days90Plus + out); }
       p.items.push({
-        id: String(r.id), invoiceNo: r.invoice_no, partyName: r.party, property: r.property, unit: r.unit,
-        invoiceDate: dateOnly(r.invoice_date), dueDate: dateOnly(r.due_date), daysOverdue: days, bucket,
-        originalAmount: money2(r.amount), paidAmount: money2(r.paid_amount), outstandingAmount: out, status: r.status,
+        id: String(r.id), invoiceNo: r.invoiceNo, partyName: r.party, property: r.property, unit: r.unit,
+        invoiceDate: r.invoiceDate, dueDate: r.dueDate, daysOverdue: days, bucket,
+        originalAmount: money2(r.amount), paidAmount: money2(r.paid), outstandingAmount: out, status: r.status,
+        canQuickSettle: r.canQuickSettle, ...(r.desc ? { description: r.desc } : {}),
       });
     }
     res.json({ data: Array.from(byParty.values()), totals, type, asOf });

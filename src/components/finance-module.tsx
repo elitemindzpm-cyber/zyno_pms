@@ -82,6 +82,7 @@ import { CustomerStatementSubModule } from "@/components/finance/customer-statem
 import { RevenueRecognitionModal } from "@/components/leasing/revenue-recognition-modal";
 import { InvoiceViewDialog } from "@/components/finance/invoice-view-dialog";
 import { PropertyWiseProfitAndLossSubModule, PropertyWiseDetailedPnlSubModule } from "@/components/finance/property-wise-pnl";
+import { PropertyMonthlyPnlSubModule } from "@/components/finance/property-monthly-pnl";
 import { UnbilledUnitsReportSubModule } from "@/components/finance/unbilled-units-report";
 import { ArApAgingReportSubModule } from "@/components/finance/ar-ap-aging-report";
 import { VehicleExpenseReportSubModule } from "@/components/finance/vehicle-expense-report";
@@ -207,6 +208,7 @@ const FINANCE_NAV = [
       // Hidden for the management presentation (vacancy loss needs per-unit base rent; utility recharge and deposit/snagging figures were misleading). Re-add the three entries to show them again.
       { key: "property_pnl", label: "Property wise Profit and Loss", icon: Building2 },
       { key: "property_pnl_detailed", label: "Property Wise P&L (Detailed)", icon: Building2 },
+      { key: "property_pnl_monthly", label: "Property P&L (Month-wise)", icon: Building2 },
       { key: "vehicle_expense_report", label: "Vehicle-Wise Expense Report", icon: Layers },
       { key: "employee_expense_report", label: "Employee-Wise Expense Report", icon: Users },
       { key: "revenue_generation", label: "Revenue Generation", icon: TrendingUp },
@@ -337,6 +339,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "profit_and_loss": return <ProfitAndLossSubModule />;
     case "property_pnl": return <PropertyWiseProfitAndLossSubModule />;
     case "property_pnl_detailed": return <PropertyWiseDetailedPnlSubModule />;
+    case "property_pnl_monthly": return <PropertyMonthlyPnlSubModule />;
     case "vehicle_expense_report": return <VehicleExpenseReportSubModule />;
     case "employee_expense_report": return <EmployeeExpenseReportSubModule />;
     case "balance_sheet": return <BalanceSheetSubModule />;
@@ -4265,32 +4268,9 @@ function PayableInvoiceSubModule() {
     const list: any[] = [];
     const seen = new Set<string>();
 
-    // 1. Procurement Invoices
-    procInvoices.forEach(inv => {
-      seen.add(inv.invoice_number);
-      const totalAmt = Number(inv.total_amount || inv.amount || 0);
-      const taxAmt = Number(inv.tax_amount || 0);
-      const baseAmt = Number(inv.amount || (totalAmt - taxAmt));
-      list.push({
-        id: inv.id,
-        invoice_no: inv.invoice_number,
-        vendor: String(inv.vendor_id === "1" || inv.vendor_id === 1 ? "Qatar Maintenance Co." : inv.vendor_id === "2" || inv.vendor_id === 2 ? "Gulf Facility Services" : (inv.vendor_name || `Vendor #${inv.vendor_id}`)),
-        property: (inv as any).property || "Al Ameen Real Estate Head Office",
-        date: inv.invoice_date,
-        due_date: inv.due_date || inv.invoice_date,
-        account: inv.expense_gl_account || "51004001 - Repair and Maintenance Cost",
-        account_code: inv.expense_gl_code || "51004001",
-        base_amount: baseAmt,
-        tax_amount: taxAmt,
-        amount: totalAmt,
-        status: inv.status === "PAID" ? "Paid" : "Unpaid",
-        po_number: inv.po_number,
-        grn_number: inv.grn_number,
-        raw: inv
-      });
-    });
-
-    // 2. Finance Store AP Invoices
+    // 1. The finance register comes first: it is the record that counts and it carries the voucher number. A copy of
+    // the same invoice in the procurement module has none, and used to hide it. The copy still supplies the PO / GRN.
+    const copies = new Map<string, any>(procInvoices.map(p => [p.invoice_number, p]));
     displayedStoreInvoices.forEach(inv => {
       if (!seen.has(inv.invoice_no)) {
         seen.add(inv.invoice_no);
@@ -4322,9 +4302,37 @@ function PayableInvoiceSubModule() {
           payment_voucher_number: inv.payment_voucher_number,
           status: inv.status || "Unpaid",
           lines: inv.lines,
-          raw: inv
+          po_number: copies.get(inv.invoice_no)?.po_number,
+          grn_number: copies.get(inv.invoice_no)?.grn_number,
+          raw: copies.get(inv.invoice_no) || inv
         });
       }
+    });
+
+    // 2. Invoices known only to the procurement module
+    procInvoices.forEach(inv => {
+      if (seen.has(inv.invoice_number)) return;
+      seen.add(inv.invoice_number);
+      const totalAmt = Number(inv.total_amount || inv.amount || 0);
+      const taxAmt = Number(inv.tax_amount || 0);
+      const baseAmt = Number(inv.amount || (totalAmt - taxAmt));
+      list.push({
+        id: inv.id,
+        invoice_no: inv.invoice_number,
+        vendor: String(inv.vendor_id === "1" || inv.vendor_id === 1 ? "Qatar Maintenance Co." : inv.vendor_id === "2" || inv.vendor_id === 2 ? "Gulf Facility Services" : (inv.vendor_name || `Vendor #${inv.vendor_id}`)),
+        property: (inv as any).property || "Al Ameen Real Estate Head Office",
+        date: inv.invoice_date,
+        due_date: inv.due_date || inv.invoice_date,
+        account: inv.expense_gl_account || "51004001 - Repair and Maintenance Cost",
+        account_code: inv.expense_gl_code || "51004001",
+        base_amount: baseAmt,
+        tax_amount: taxAmt,
+        amount: totalAmt,
+        status: inv.status === "PAID" ? "Paid" : "Unpaid",
+        po_number: inv.po_number,
+        grn_number: inv.grn_number,
+        raw: inv
+      });
     });
 
     return list.sort((a, b) => new Date(b.date || "").getTime() - new Date(a.date || "").getTime());
