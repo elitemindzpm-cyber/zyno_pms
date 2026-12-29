@@ -746,7 +746,7 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
     landlordPoBox: String(raw.landlordPoBox ?? "").trim(),
     landlordAddressEn: raw.landlordAddressEn || "Doha, Qatar",
     landlordAddressAr: raw.landlordAddressAr || "الدوحة- قطر",
-    landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Real Estate").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()),
+    landlordSignNameEn: raw.landlordSignNameEn || String(raw.landlordNameEn || "Al Ameen Real Estate").replace(/^M\/s\.?\s*/i, "").replace(/\w\S*/g, (w: string) => (/^(\w\.){2,}/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())),
     landlordSignNameAr: raw.landlordSignNameAr || raw.landlordNameAr || "السادة/ الأمين للعقارات",
     tenantSignNameEn: raw.tenantSignNameEn || titleCaseName(tenantName),
     tenantSignNameAr: raw.tenantSignNameAr || raw.tenantNameAr || `${arabicTitleFor(tenantName)}/ ${toArabicTenantName(tenantName)}`,
@@ -1001,8 +1001,8 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: ltr;
       text-align: left;
       font-family: 'Inter', Arial, sans-serif;
-      font-size: calc(10pt * var(--fs, 1));
-      line-height: 1.5;
+      font-size: 9pt;
+      line-height: 1.4;
       color: #0f172a;
       padding-right: 14px !important;
     }
@@ -1011,14 +1011,12 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       direction: rtl;
       text-align: right;
       font-family: 'Cairo', 'Amiri', 'Traditional Arabic', Tahoma, sans-serif;
-      font-size: calc(10.8pt * var(--fs, 1));
-      line-height: 1.5;
+      font-size: 9.7pt;
+      line-height: 1.42;
       color: #0f172a;
       padding-left: 14px !important;
     }
     .page4-tight td { padding: 3.5px 6px; }
-    .page4-tight .col-en { font-size: 9pt; line-height: 1.4; }
-    .page4-tight .col-ar { font-size: 9.7pt; line-height: 1.42; }
     .clause-num {
       font-weight: 700;
     }
@@ -1474,18 +1472,42 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
             </td>
           </tr>
 
-          <!-- Clause 19, 20, 21, 22 -->
+          <!-- Clause 19 -->
           <tr>
             <td class="col-en">
-              <span class="clause-num">19)</span> Tenant shall maintain, at all times, good neighborhood practices and relations, and shall respect the local traditions of the private residences and public buildings & places surrounding the leased Property.<br/>
-              <span class="clause-num">20)</span> If the TENANT intends to vacate the leased property prior to the expiry of the contractual lease term, the TENANT shall give <strong>${d.earlyVacationNoticePeriodEn}</strong> notice and pay the full rental for that month plus the equivalent of <strong>${d.earlyVacationCompensationEn}</strong> additional rent as compensation. If the Tenant leaves the country “for good” then there is no compensation charged on him, provided he should submit us the copy of the cancelled Residence Permit or termination letter from the company.${d.hasRentFree ? `<br/><div style="margin-top: 4px; padding: 4px 6px; background-color: #f8fafc; border-left: 2px solid #0f172a;"><strong>Concession Clawback Clause:</strong> The 1-month rent-free concession granted in ${d.rentFreePosition === 'LAST_MONTH' ? 'Month 13 (Completion Incentive)' : 'Month 1 (Move-in Incentive)'} is strictly contingent upon the Tenant fulfilling the full ${d.leaseMonthsCount || 13}-month contractual term. In the event of early termination or default by the Tenant, the rent-free concession shall be deemed revoked, and the full undiscounted rental for the concession month (${d.currency} ${d.monthlyRent}/-) shall immediately become due, payable, and deductible from the security deposit or collected via legal claim.</div>` : ''}<br/>
-              <span class="clause-num">21)</span> All other charges, including municipal Fines & Penalties should be paid by the Tenant if they violate Public Hygiene Law No. 18.${d.hasRentFree ? ` <strong>Kahramaa & Utilities:</strong> Water, electricity, district cooling, and municipal charges are NOT free and remain 100% payable by the Tenant from Day 1 throughout any rent-free period.` : ''}<br/>
+              <span class="clause-num">19)</span> Tenant shall maintain, at all times, good neighborhood practices and relations, and shall respect the local traditions of the private residences and public buildings & places surrounding the leased Property.
+            </td>
+            <td class="col-ar">
+              يتعهدالمستأجر باحترام حق الجار ، ويحترم التقاليد المحلية للمساكن الخاصة والمباني العامة والأماكن المحيطة بالعين المؤجرة.
+            </td>
+          </tr>
+
+          <!-- Clause 20 -->
+          <tr>
+            <td class="col-en">
+              <span class="clause-num">20)</span> If the TENANT intends to vacate the leased property prior to the expiry of the contractual lease term, the TENANT shall give <strong>${d.earlyVacationNoticePeriodEn}</strong> notice and pay the full rental for that month plus the equivalent of <strong>${d.earlyVacationCompensationEn}</strong> additional rent as compensation. If the Tenant leaves the country “for good” then there is no compensation charged on him, provided he should submit us the copy of the cancelled Residence Permit or termination letter from the company.${d.hasRentFree ? `<br/><div style="margin-top: 4px; padding: 4px 6px; background-color: #f8fafc; border-left: 2px solid #0f172a;"><strong>Concession Clawback Clause:</strong> The 1-month rent-free concession granted in ${d.rentFreePosition === 'LAST_MONTH' ? 'Month 13 (Completion Incentive)' : 'Month 1 (Move-in Incentive)'} is strictly contingent upon the Tenant fulfilling the full ${d.leaseMonthsCount || 13}-month contractual term. In the event of early termination or default by the Tenant, the rent-free concession shall be deemed revoked, and the full undiscounted rental for the concession month (${d.currency} ${d.monthlyRent}/-) shall immediately become due, payable, and deductible from the security deposit or collected via legal claim.</div>` : ''}
+            </td>
+            <td class="col-ar">
+              إذا كان المستأجر ينوي إخلاء العقار المؤجر قبل انتهاء مدة الإيجار التعاقدي ، فيجب على المستأجر تقديم إشعار مدته <strong>${d.earlyVacationNoticePeriodAr}</strong> ودفع الإيجار الكامل لذلك الشهر بالإضافة إلى ما يعادل إيجار <strong>${d.earlyVacationCompensationAr}</strong> إضافي كتعويض. إذا غادر المستأجر البلد "نهائياً" ، فلن يتم تحصيل أي تعويض عليه ، بشرط أن يقدم لنا نسخة من تصريح الإقامة الملغى أو خطاب الإنهاء من الشركة.${d.hasRentFree ? `<br/><div style="margin-top: 4px; padding: 4px 6px; background-color: #f8fafc; border-right: 2px solid #0f172a; direction: rtl;"><strong>بند استرداد الإعفاء (الشرط الفاسخ للامتياز):</strong> إن إعفاء شهر الإيجار الممنوح في ${d.rentFreePosition === 'LAST_MONTH' ? 'الشهر 13 (مكافأة إتمام العقد)' : 'الشهر الأول (حافز الانتقال)'} مشروط بوفاء المستأجر بكامل مدة العقد (${d.leaseMonthsCount || 13} شهراً). في حال الإنهاء المبكر أو الإخلاء قبل انتهاء المدة، يعتبر الإعفاء لاغياً ويستحق إيجار شهر الإعفاء (${d.monthlyRent} ${d.currencyAr}) فوراً ويخصم من التأمين أو يُحصّل قانونياً.</div>` : ''}
+            </td>
+          </tr>
+
+          <!-- Clause 21 -->
+          <tr>
+            <td class="col-en">
+              <span class="clause-num">21)</span> All other charges, including municipal Fines & Penalties should be paid by the Tenant if they violate Public Hygiene Law No. 18.${d.hasRentFree ? ` <strong>Kahramaa & Utilities:</strong> Water, electricity, district cooling, and municipal charges are NOT free and remain 100% payable by the Tenant from Day 1 throughout any rent-free period.` : ''}
+            </td>
+            <td class="col-ar">
+              يجب على المستأجر دفع جميع الرسوم الأخرى، بما في ذلك الغرامات والعقوبات البلدية، إذا كان هناك انتهاك لقانون النظافة العامة رقم 18.${d.hasRentFree ? ` <strong>فواتير كهرماء والخدمات:</strong> رسوم الكهرباء والماء والتبريد والبلدية ليست مجانية ويلتزم المستأجر بسدادها من اليوم الأول وطوال فترة الإعفاء.` : ''}
+            </td>
+          </tr>
+
+          <!-- Clause 22 -->
+          <tr>
+            <td class="col-en">
               <span class="clause-num">22)</span> ${d.petPolicyEn}
             </td>
             <td class="col-ar">
-              يتعهدالمستأجر باحترام حق الجار ، ويحترم التقاليد المحلية للمساكن الخاصة والمباني العامة والأماكن المحيطة بالعين المؤجرة.<br/>
-              إذا كان المستأجر ينوي إخلاء العقار المؤجر قبل انتهاء مدة الإيجار التعاقدي ، فيجب على المستأجر تقديم إشعار مدته <strong>${d.earlyVacationNoticePeriodAr}</strong> ودفع الإيجار الكامل لذلك الشهر بالإضافة إلى ما يعادل إيجار <strong>${d.earlyVacationCompensationAr}</strong> إضافي كتعويض. إذا غادر المستأجر البلد "نهائياً" ، فلن يتم تحصيل أي تعويض عليه ، بشرط أن يقدم لنا نسخة من تصريح الإقامة الملغى أو خطاب الإنهاء من الشركة.${d.hasRentFree ? `<br/><div style="margin-top: 4px; padding: 4px 6px; background-color: #f8fafc; border-right: 2px solid #0f172a; direction: rtl;"><strong>بند استرداد الإعفاء (الشرط الفاسخ للامتياز):</strong> إن إعفاء شهر الإيجار الممنوح في ${d.rentFreePosition === 'LAST_MONTH' ? 'الشهر 13 (مكافأة إتمام العقد)' : 'الشهر الأول (حافز الانتقال)'} مشروط بوفاء المستأجر بكامل مدة العقد (${d.leaseMonthsCount || 13} شهراً). في حال الإنهاء المبكر أو الإخلاء قبل انتهاء المدة، يعتبر الإعفاء لاغياً ويستحق إيجار شهر الإعفاء (${d.monthlyRent} ${d.currencyAr}) فوراً ويخصم من التأمين أو يُحصّل قانونياً.</div>` : ''}<br/>
-              يجب على المستأجر دفع جميع الرسوم الأخرى، بما في ذلك الغرامات والعقوبات البلدية، إذا كان هناك انتهاك لقانون النظافة العامة رقم 18.${d.hasRentFree ? ` <strong>فواتير كهرماء والخدمات:</strong> رسوم الكهرباء والماء والتبريد والبلدية ليست مجانية ويلتزم المستأجر بسدادها من اليوم الأول وطوال فترة الإعفاء.` : ''}<br/>
               ${d.petPolicyAr}
             </td>
           </tr>
@@ -1521,13 +1543,13 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
         </table>
 
         <!-- Signatures Block -->
-        <table class="signatures-block" style="margin-top: 22px;">
+        <table class="signatures-block" style="margin-top: 8px;">
           <tr>
             <td style="width: 50%; padding-right: 10px;">
               <div style="font-weight: 700; font-size: 10pt;">NAME OF LANDLORD</div>
               <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left; font-weight: 700;">(اسم المؤجر)</div>
               <div style="margin-top: 4px;">${d.landlordSignNameEn}</div>
-              <div>${d.landlordPoBox ? `P.O.Box: ${d.landlordPoBox}, ` : ""}${(d.landlordAddressEn || "").replace(/,\s*/g, "-")}</div>
+              <div>${d.landlordPoBox ? `P.O.Box: ${d.landlordPoBox}, ` : ""}${d.landlordAddressEn}</div>
               <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left;">${d.landlordSignNameAr}</div>
               <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: left;">${d.landlordPoBox ? `ص .ب رقم: ${d.landlordPoBox} ، ` : ""}${d.landlordAddressAr}</div>
             </td>
@@ -1547,36 +1569,6 @@ export function generateBilingualLeaseContractHtml(inputData: Partial<LeaseContr
       <div><strong>4</strong> | Page</div>
     </div>
   </div>
-  <script>
-    // Each clause page is enlarged until it fills the A4 sheet, so no page ends with a large empty block.
-    // The last page (signatures) keeps its fixed compact size.
-    (function () {
-      function fitPages() {
-        var probe = document.createElement('div');
-        probe.style.cssText = 'position:absolute;visibility:hidden;height:297mm;width:1px';
-        document.body.appendChild(probe);
-        var limit = probe.offsetHeight;
-        document.body.removeChild(probe);
-        var sheets = document.querySelectorAll('.page-sheet');
-        Array.prototype.forEach.call(sheets, function (sheet) {
-          if (sheet.querySelector('.page4-tight')) return;
-          var best = 1;
-          // Measure the natural height of the content, not the stretched A4 sheet.
-          sheet.style.minHeight = '0';
-          for (var s = 1; s <= 1.45; s += 0.02) {
-            sheet.style.setProperty('--fs', String(s));
-            if (sheet.offsetHeight > limit - 6) break;
-            best = s;
-          }
-          sheet.style.setProperty('--fs', String(best));
-          sheet.style.minHeight = '';
-        });
-      }
-      window.addEventListener('load', function () {
-        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPages); else fitPages();
-      });
-    })();
-  </script>
 </body>
 </html>`;
 }
