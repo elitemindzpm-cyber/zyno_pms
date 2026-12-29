@@ -15,6 +15,8 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { db } from "@/lib/db";
 import { FinCostCentersApi } from "@/lib/db-finance";
 import { getDocumentBranding } from "@/lib/document-branding";
+import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
+import { Textarea } from "@/components/ui/textarea";
 
 export type EntryState = "DRAFT" | "POSTED";
 
@@ -45,6 +47,7 @@ type EntryData = {
   description: string;
   total_amount: number;
   entry_state: EntryState;
+  comment?: string;
   ap_invoice: null | { invoice_no: string; vendor: string; due_date: string; status: string; paid_amount: number };
   lines: EntryLine[];
 };
@@ -78,6 +81,10 @@ export async function setEntryState(key: string, state: EntryState) {
   window.dispatchEvent(new Event("entry_states_updated"));
 }
 
+export async function saveVoucherComment(key: string, comment: string) {
+  await apiRequest(`/api/accounting/entry/${encodeURIComponent(key)}/comment`, { method: "POST", body: JSON.stringify({ comment }) } as any);
+}
+
 export function EntryStateBadge({ state }: { state: EntryState }) {
   return state === "DRAFT" ? (
     <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-700 bg-amber-50">Draft</Badge>
@@ -99,8 +106,9 @@ export function printEntry(e: EntryData, title: string) {
 <style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{font-size:16px;margin:0}h2{font-size:14px;margin:16px 0 8px}
 table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#eee}
 .r{text-align:right;font-family:monospace}.meta td{border:none;padding:2px 6px}.sig{display:flex;justify-content:space-between;margin-top:56px}
-.sig div{border-top:1px solid #333;width:28%;text-align:center;padding-top:4px}.st{display:inline-block;padding:2px 8px;border:1px solid #333;border-radius:4px;font-weight:bold}</style>
+.sig div{border-top:1px solid #333;width:28%;text-align:center;padding-top:4px}.banner{display:block;width:100%;max-height:110px;object-fit:contain;margin-bottom:12px}.cm{margin-top:12px;border:1px solid #999;padding:6px 8px;white-space:pre-wrap}.st{display:inline-block;padding:2px 8px;border:1px solid #333;border-radius:4px;font-weight:bold}</style>
 </head><body>
+<img class="banner" alt="" src="${esc(branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64)}">
 <h1>${esc(branding.companyName || "")}</h1><div>${esc(branding.legalEntityName || "")}</div>
 <h2>${esc(title)} <span class="st">${e.entry_state === "DRAFT" ? "DRAFT" : "POSTED"}</span></h2>
 <table class="meta"><tr><td><b>Voucher #</b> ${esc(e.voucher_number)}</td><td><b>Date</b> ${esc(e.date)}</td></tr>
@@ -109,6 +117,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid 
 <table><thead><tr><th>#</th><th>Account</th><th>Property / Unit / Cost Center</th><th>Description</th><th class="r">Debit (QAR)</th><th class="r">Credit (QAR)</th></tr></thead><tbody>
 ${e.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.account_code)} - ${esc(l.account_name)}</td><td>${esc(placeOf(l))}</td><td>${esc(l.description)}</td><td class="r">${l.debit ? fmt(l.debit) : ""}</td><td class="r">${l.credit ? fmt(l.credit) : ""}</td></tr>`).join("")}
 <tr><th colspan="4">Total</th><th class="r">${fmt(totalDr)}</th><th class="r">${fmt(totalCr)}</th></tr></tbody></table>
+${e.comment ? `<div class="cm"><b>Comment:</b> ${esc(e.comment)}</div>` : ""}
 <div class="sig"><div>Prepared By</div><div>Checked By</div><div>Approved By</div></div>
 <script>window.onload=function(){window.print();}</script></body></html>`);
   w.document.close();
@@ -131,6 +140,8 @@ export function EntryVoucherDialog({
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(mode === "edit");
   const [saving, setSaving] = useState(false);
+  const [comment, setComment] = useState("");
+  const [savingComment, setSavingComment] = useState(false);
   const [date, setDate] = useState("");
   const [description, setDescription] = useState("");
   const [lines, setLines] = useState<EntryLine[]>([]);
@@ -145,6 +156,7 @@ export function EntryVoucherDialog({
       setEntry(d);
       setDate(d.date);
       setDescription(d.description);
+      setComment(d.comment || "");
       setLines(d.lines.map((l) => ({ ...l })));
     } catch (e: any) {
       toast.error(e?.message || "Could not load the entry");
@@ -220,6 +232,20 @@ export function EntryVoucherDialog({
     }
   }
 
+  async function saveComment() {
+    if (!entry) return;
+    setSavingComment(true);
+    try {
+      await saveVoucherComment(entry.voucher_number, comment);
+      setEntry({ ...entry, comment: comment.trim() });
+      toast.success("Comment saved");
+    } catch (e: any) {
+      toast.error(e?.message || "Could not save the comment");
+    } finally {
+      setSavingComment(false);
+    }
+  }
+
   async function changeState(state: EntryState) {
     if (!entry) return;
     try {
@@ -271,6 +297,16 @@ export function EntryVoucherDialog({
             <div>
               <Label className="text-[11px]">Narration</Label>
               {editing ? <Input className="h-8 text-xs" value={description} onChange={(e) => setDescription(e.target.value)} /> : <div className="pt-1">{entry.description}</div>}
+            </div>
+
+            <div>
+              <Label className="text-[11px]">Comment (printed on the voucher)</Label>
+              <div className="flex gap-2 items-start">
+                <Textarea className="min-h-[52px] text-xs" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
+                <Button size="sm" variant="outline" disabled={savingComment || comment.trim() === (entry.comment || "")} onClick={saveComment}>
+                  {savingComment ? "Saving…" : "Save Comment"}
+                </Button>
+              </div>
             </div>
 
             <table className="w-full border text-xs">

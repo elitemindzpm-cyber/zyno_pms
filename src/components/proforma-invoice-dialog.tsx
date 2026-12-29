@@ -1,7 +1,9 @@
 import { showDate } from "@/lib/date-utils";
 import { kvStore } from "@/lib/kv-store";
 import { getDocumentBranding } from "@/lib/document-branding";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { printElement } from "@/lib/print-element";
+import { CommentBlock, CommentEditor, PrintLetterhead, useSavedComment, voucherCommentPath } from "@/components/finance/voucher-comment";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -81,6 +83,10 @@ export function ProformaInvoiceDialog({
   onViewReceiptClick,
   vendors = [],
 }: ProformaInvoiceDialogProps) {
+  const printRef = useRef<HTMLDivElement>(null);
+  const invoiceNo = invoice?.invoice_number || invoice?.invoice_no;
+  const comment = useSavedComment(open && invoiceNo ? voucherCommentPath(`AP:${invoiceNo}`) : null);
+
   if (!invoice) return null;
 
   const totalAmount = Number(invoice.total_amount || invoice.amount || 0);
@@ -129,7 +135,7 @@ export function ProformaInvoiceDialog({
   ];
 
   const handlePrint = () => {
-    window.print();
+    void printElement(printRef.current, `Invoice ${invoiceNo || ""}`);
   };
 
   return (
@@ -184,8 +190,14 @@ export function ProformaInvoiceDialog({
 
         {/* Scrollable Proforma Invoice Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-6">
-          <div className="space-y-5 text-xs">
-            
+          <div ref={printRef} className="space-y-5 text-xs">
+            <PrintLetterhead />
+            {/* Printed heading: the coloured ribbon above is outside the printed part */}
+            <div className="hidden print:block border-b pb-2">
+              <h1 className="text-lg font-bold">Accounts Payable Invoice {invoiceNo}</h1>
+              <p>Issue Date: {showDate(invoice.invoice_date || invoice.date || new Date())}{invoice.due_date ? ` • Due Date: ${showDate(invoice.due_date)}` : ""}</p>
+            </div>
+
             {/* Parties Info Strip (Company & Vendor) */}
             <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-muted/40 border">
               {/* Buyer Information */}
@@ -399,8 +411,12 @@ export function ProformaInvoiceDialog({
                 <p className="text-foreground text-xs">{invoice.remarks}</p>
               </div>
             )}
+
+            <CommentBlock text={comment.saved} />
           </div>
         </div>
+
+        <CommentEditor comment={comment} className="px-6 py-3 border-t shrink-0" />
 
         {/* Footer Actions */}
         <DialogFooter className="p-4 bg-muted/30 border-t flex sm:justify-between items-center shrink-0">

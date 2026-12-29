@@ -53,7 +53,7 @@ import {
 } from "@/lib/finance/finance-reconciliation";
 import { request as apiRequest, runSave } from "@/lib/api-client";
 import { ReceiptModal as VoucherReceiptModal, type TenantReceiptDetails as VoucherReceiptDetails } from "@/components/receipt-modal";
-import { EntryVoucherDialog, EntryStateBadge, useEntryStates, setEntryState, printEntry } from "@/components/finance/entry-voucher-dialog";
+import { EntryVoucherDialog, EntryStateBadge, useEntryStates, setEntryState, printEntry, saveVoucherComment } from "@/components/finance/entry-voucher-dialog";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import { useAppData } from "@/lib/app-data-context";
 import { PdcManagement } from "./finance/pdc-management";
@@ -81,6 +81,7 @@ import { BulkInvoiceDialog } from "@/components/finance/bulk-invoice-dialog";
 import { CustomerStatementSubModule } from "@/components/finance/customer-statement-submodule";
 import { RevenueRecognitionModal } from "@/components/leasing/revenue-recognition-modal";
 import { InvoiceViewDialog } from "@/components/finance/invoice-view-dialog";
+import { PropertyWiseTrialBalanceSubModule } from "@/components/finance/property-trial-balance";
 import { PropertyWiseProfitAndLossSubModule, PropertyWiseDetailedPnlSubModule } from "@/components/finance/property-wise-pnl";
 import { PropertyMonthlyPnlSubModule } from "@/components/finance/property-monthly-pnl";
 import { UnbilledUnitsReportSubModule } from "@/components/finance/unbilled-units-report";
@@ -214,6 +215,7 @@ const FINANCE_NAV = [
       { key: "revenue_generation", label: "Revenue Generation", icon: TrendingUp },
       { key: "trial_balance_simple", label: "Trial Balance (Simple)", icon: Scale },
       { key: "trial_balance", label: "Trial Balance", icon: Scale },
+      { key: "property_trial_balance", label: "Property Wise Trial Balance", icon: Scale },
       { key: "profit_and_loss", label: "Profit & Loss", icon: Activity },
       { key: "balance_sheet", label: "Balance Sheet", icon: Landmark },
       { key: "general_ledger", label: "General Ledger", icon: BookOpen },
@@ -336,6 +338,7 @@ function FinanceSubModuleRouter({ subKey, role }: { subKey: string; role: Financ
     case "revenue_generation": return <RevenueGenerationSubModule />;
     case "trial_balance_simple": return <TrialBalanceSimpleSubModule />;
     case "trial_balance": return <TrialBalanceFullSubModule />;
+    case "property_trial_balance": return <PropertyWiseTrialBalanceSubModule />;
     case "profit_and_loss": return <ProfitAndLossSubModule />;
     case "property_pnl": return <PropertyWiseProfitAndLossSubModule />;
     case "property_pnl_detailed": return <PropertyWiseDetailedPnlSubModule />;
@@ -4165,6 +4168,7 @@ function PayableInvoiceSubModule() {
     chequeNumber: "",
     chequeDueDate: new Date().toISOString().slice(0, 10),
     remarks: "",
+    comment: "",
   });
 
   const loadInvoices = useCallback(async () => {
@@ -4345,6 +4349,7 @@ function PayableInvoiceSubModule() {
     date: new Date().toISOString().split("T")[0],
     voucher_date: new Date().toISOString().split("T")[0],
     due_date: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+    comment: "",
   });
   const [form, setForm] = useState(blankApForm);
 
@@ -4445,7 +4450,8 @@ function PayableInvoiceSubModule() {
       amount: totalApAmount,
       property: propSummary,
       lines: formattedLines,
-    });
+      comment: form.comment.trim() || undefined,
+    } as any);
     // Not saved: the reason is already on screen, and the form stays open with what was entered.
     if (!voucherNo) return;
 
@@ -4482,6 +4488,7 @@ function PayableInvoiceSubModule() {
       chequeNumber: `CHQ-${Math.floor(100000 + Math.random() * 900000)}`,
       chequeDueDate: new Date().toISOString().slice(0, 10),
       remarks: `Vendor Settlement for Invoice ${inv.invoice_no}`,
+      comment: "",
     });
   }
 
@@ -4541,6 +4548,7 @@ function PayableInvoiceSubModule() {
             cheque_number: payForm.paymentMethod.includes("Cheque") ? payForm.chequeNumber.trim() : undefined,
             cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
             narration: `Vendor Settlement - ${allocations.length} invoice(s) (${payTarget.vendor})`,
+            comment: payForm.comment.trim() || undefined,
             total_amount: total,
             allocations: allocations.map(({ due, ...a }) => a),
           }),
@@ -4574,6 +4582,7 @@ function PayableInvoiceSubModule() {
           cheque_date: payForm.paymentMethod.includes("Cheque") ? (payForm.chequeDueDate || payForm.paymentDate) : undefined,
           property_name: payTarget.property || payTarget.raw?.property || undefined,
           narration: `Vendor Settlement — ${payTarget.invoice_no} (${payTarget.vendor})`,
+          comment: payForm.comment.trim() || undefined,
           total_amount: payTarget.amount,
           allocations: [
             {
@@ -4595,6 +4604,7 @@ function PayableInvoiceSubModule() {
 
       toast.success(`Payment of QAR ${payTarget.amount.toLocaleString()} settled. Payment Voucher ${pvNo} posted to ${payRes?.data?.vendor_gl_code || "Supplier Ledger"}.`);
       setPayTarget(null);
+      await ApInvoicesApi.refreshReceipts();
       await loadInvoices();
     } catch (e: any) {
       toast.error(e.message || "Failed to settle payment");
@@ -5032,6 +5042,10 @@ function PayableInvoiceSubModule() {
                 </div>
               </div>
             )}
+            <div>
+              <Label className="text-[11px] font-semibold">Comment (printed on the invoice)</Label>
+              <Textarea className="min-h-[52px] text-xs bg-background" maxLength={1000} value={form.comment} onChange={e => setForm(f => ({ ...f, comment: e.target.value }))} />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
@@ -5185,6 +5199,11 @@ function PayableInvoiceSubModule() {
                 </div>
               )}
 
+              <div>
+                <Label>Comment (printed on the payment receipt)</Label>
+                <Textarea className="min-h-[52px] text-xs" maxLength={1000} value={payForm.comment} onChange={e => setPayForm({ ...payForm, comment: e.target.value })} />
+              </div>
+
               {/* GL Impact */}
               <div className="p-3 rounded-lg bg-muted/40 border text-[11px] text-muted-foreground space-y-1.5">
                 <div className="flex items-center gap-1 font-semibold text-foreground">
@@ -5230,7 +5249,7 @@ function PayableInvoiceSubModule() {
         receipt={selectedReceipt}
         open={showReceiptModal}
         onOpenChange={setShowReceiptModal}
-        vendorName={selectedReceipt?.vendor_name || selectedReceipt?.vendor_id ? String(selectedReceipt.vendor_id) : "Vendor"}
+        vendorName={selectedReceipt?.vendor_name || (selectedReceipt?.vendor_id ? String(selectedReceipt.vendor_id) : "Vendor")}
       />
     </div>
   );
@@ -5311,8 +5330,20 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     chequeDate: new Date().toISOString().split("T")[0],
     // Receipt Voucher only: what the money is for. A deposit is recorded against the unit's deposit register.
     receiptFor: "RENT" as "RENT" | "SECURITY" | "KAHRAMAA",
+    // Printed on the voucher / receipt.
+    comment: "",
   });
   const [form, setForm] = useState(blankVoucherForm);
+
+  // The voucher is already posted when this runs, so a failure only reports that the comment is missing.
+  async function attachComment(voucherNo: string) {
+    if (!form.comment.trim()) return;
+    try {
+      await saveVoucherComment(voucherNo, form.comment.trim());
+    } catch (e: any) {
+      toast.error(`${voucherNo} was posted, but the comment was not saved: ${e?.message || "unknown error"}. Add it from the register.`);
+    }
+  }
 
   useEffect(() => {
     if (type !== "Payment Voucher") return;
@@ -5400,7 +5431,8 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
   // Print a posted Receipt Voucher (rent / security deposit / Kahramaa deposit) as a receipt.
   const [rvPrintOpen, setRvPrintOpen] = useState(false);
   const [rvPrintData, setRvPrintData] = useState<VoucherReceiptDetails | null>(null);
-  function openReceiptVoucherPrint(v: any) {
+  const [rvCommentKey, setRvCommentKey] = useState("");
+  async function openReceiptVoucherPrint(v: any) {
     const vUnit = String(v.unit_ref || v.unit_name || "").trim().toUpperCase();
     const isLive = (l: any) => !/terminat|cancel|vacat|expired|closed/i.test(String(l.status || ""));
     // Vouchers saved from the register carry no lease id, so fall back to the lease on the same unit
@@ -5414,7 +5446,20 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
     const date = String(v.date || v.period || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
     const amount = Number(v.amount) || 0;
     const voucherNo = String(v.voucher_no || v.receiptNo || v.id);
+    // The saved comment, and the key to save a new one under. Rows not in the voucher ledger print without one.
+    let comment = "";
+    let commentKey = "";
+    for (const key of [v.voucher_no, v.id, v.receiptNo].filter(Boolean)) {
+      try {
+        const res: any = await apiRequest(`/api/accounting/entry/${encodeURIComponent(String(key))}`);
+        comment = res?.data?.comment || "";
+        commentKey = String(res?.data?.voucher_number || key);
+        break;
+      } catch { /* try the next identifier */ }
+    }
+    setRvCommentKey(commentKey);
     setRvPrintData({
+      comment,
       receiptNo: voucherNo,
       date,
       tenantName: lease?.tenantName || (String(v.tenant_name || "").trim().length > 1 ? v.tenant_name : "") || "—",
@@ -5589,6 +5634,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         window.dispatchEvent(new Event("pms_vendor_invoices_updated"));
         // A new Payment Voucher is saved as a DRAFT (in the ledger, editable) until posted from the register.
         try { await setEntryState(String(d.voucher_number), "DRAFT"); } catch { /* state can be set from the register */ }
+        await attachComment(String(d.voucher_number));
         toast.success(
           `Payment Voucher ${d.voucher_number} saved as Draft (Dr ${d.vendor_gl_code} / Cr ${bankGlCode}).${d.closed_all ? " Vendor balance settled to 0 — all open GRNs closed!" : ` Remaining payable: QAR ${d.remaining_ledger_balance.toLocaleString()}`}`
         );
@@ -5720,6 +5766,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         if (hasRealDbPost) {
           try { await setEntryState(persistedVoucherNo, "DRAFT"); } catch { /* state can be set from the register */ }
         }
+        await attachComment(persistedVoucherNo);
         toast.success(`Journal Voucher ${persistedVoucherNo} saved as Draft. Post it from the register to lock it.`);
         setOpen(false);
       } catch (error: any) {
@@ -5754,7 +5801,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
       const label = depositType === "KAHRAMAA" ? "Kahramaa Deposit" : "Security Deposit";
       try {
         const { collectSecurityDeposit } = await import("@/lib/finance/depositService");
-        await collectSecurityDeposit({
+        const deposit: any = await collectSecurityDeposit({
           amount: amt,
           tenant_id: String((lease as any).customerId || ""),
           property_id: String((lease as any).propertyId || lease.property),
@@ -5783,6 +5830,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
           unit_ref: lease.unit,
           tenant_name: lease.tenantName,
         }, { skipDbPersist: true });
+        await attachComment(String(deposit?.receipt_ref || form.voucher_no.trim()));
         window.dispatchEvent(new CustomEvent("finance_vouchers_updated"));
         toast.success(`${label} of QAR ${amt.toLocaleString()} received for ${lease.tenantName} (${lease.unit}).`);
         setOpen(false);
@@ -5905,6 +5953,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
         tenant_name: selectedReceiptLease?.tenantName,
       }, { skipDbPersist: hasRealDbPost });
 
+      await attachComment(persistedVoucherNo);
       if (type === "Payment Voucher" && hasRealDbPost) {
         try { await setEntryState(persistedVoucherNo, "DRAFT"); } catch { /* state can be set from the register */ }
         void reloadEntryStates();
@@ -6018,7 +6067,7 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                   ) : (
                     <div className="flex items-center justify-end gap-2">
                       {type === "Receipt Voucher" && (
-                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Print receipt" onClick={() => openReceiptVoucherPrint(v)}>
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" title="Print receipt" onClick={() => void openReceiptVoucherPrint(v)}>
                           <Printer className="h-3 w-3" /> Print
                         </Button>
                       )}
@@ -6033,7 +6082,18 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
       </div>
 
       {type === "Receipt Voucher" && (
-        <VoucherReceiptModal open={rvPrintOpen} onOpenChange={setRvPrintOpen} data={rvPrintData} />
+        <VoucherReceiptModal
+          open={rvPrintOpen}
+          onOpenChange={setRvPrintOpen}
+          data={rvPrintData}
+          onSaveComment={rvCommentKey ? async (comment) => {
+            try {
+              await saveVoucherComment(rvCommentKey, comment);
+              setRvPrintData(d => (d ? { ...d, comment } : d));
+              toast.success("Comment saved");
+            } catch (e: any) { toast.error(e?.message || "Could not save the comment"); }
+          } : undefined}
+        />
       )}
 
       {(type === "Journal Voucher" || type === "Payment Voucher") && (
@@ -6703,6 +6763,10 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
                 )}
               </>
             )}
+            <div>
+              <Label className="text-[11px] font-semibold">Comment (printed on the {type === "Receipt Voucher" ? "receipt" : "voucher"})</Label>
+              <Textarea className="min-h-[52px] text-xs bg-background" maxLength={1000} value={form.comment} onChange={e => setForm(f => ({ ...f, comment: e.target.value }))} />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={submitting}>Cancel</Button>
@@ -6758,6 +6822,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
     due_date: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
     stream: "",
     amount: "",
+    comment: "",
   });
   const [form, setForm] = useState(blankArForm);
 
@@ -6823,6 +6888,7 @@ function ReceivableInvoiceSubModule({ role }: { role: FinanceModuleProps["role"]
       account_code: form.stream.split(/\s+/)[0] || "41100",
       amount: amt,
       status: "Pending",
+      notes: form.comment.trim() || undefined,
     };
 
     setData(prev => [newInv, ...prev]);

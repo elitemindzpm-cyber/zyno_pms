@@ -15,6 +15,9 @@ import {
   usePropertyPnlData,
 } from "@/components/finance/property-wise-pnl";
 
+/** "No filter" lists for the shared P&L data hook. */
+const NONE: string[] = [];
+
 /** "2026-10" -> "Oct 2026" */
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -33,7 +36,7 @@ const amt = (n: number) => {
 /** Detailed (ledger-wise) profit and loss of ONE property, one column per selected month. */
 export function PropertyMonthlyPnlSubModule() {
   const { allLedgerTransactions, isSyncing, refreshFinanceData } = useFinanceStore();
-  const { propertiesList } = usePropertyPnlData("all", "all", "");
+  const { propertiesList } = usePropertyPnlData(NONE, NONE, "");
   const company = getDocumentBranding().companyName || "ZYNO Property Management System";
 
   const [property, setProperty] = useState("");

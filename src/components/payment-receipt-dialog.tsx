@@ -1,6 +1,7 @@
 import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect, useRef } from "react";
 import { printElement } from "@/lib/print-element";
+import { CommentBlock, CommentEditor, PrintLetterhead, useSavedComment, voucherCommentPath } from "@/components/finance/voucher-comment";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,8 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
   useEffect(() => {
     setSelectedReceipt(receipt);
   }, [receipt]);
+
+  const comment = useSavedComment(open ? voucherCommentPath((selectedReceipt || receipt)?.voucher_number) : null);
 
   if (!receipt && !selectedReceipt) return null;
 
@@ -96,6 +99,7 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
         {/* Receipt Body */}
         <ScrollArea className="flex-1 p-5 max-h-[calc(90vh-180px)]">
           <div ref={printRef} className="space-y-4 text-xs">
+            <PrintLetterhead />
             {/* Printed heading: the coloured ribbon above is outside the printed part */}
             <div className="hidden print:block border-b pb-2">
               <p className="text-[11px] font-semibold uppercase tracking-wider">Official Payment Settlement Receipt</p>
@@ -164,6 +168,8 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
               </div>
             </div>
 
+            <CommentBlock text={comment.saved} />
+
             {/* Audit Verification Stamp */}
             <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 text-[10px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
               <span>Audit Trail Verified &bull; System Generated Financial Voucher &bull; Real-time GL Sync</span>
@@ -171,6 +177,8 @@ export function PaymentReceiptDialog({ receipt, open, onOpenChange, vendorName, 
             </div>
           </div>
         </ScrollArea>
+
+        <CommentEditor comment={comment} className="px-4 py-3 border-t shrink-0" />
 
         {/* Footer Actions */}
         <DialogFooter className="p-4 bg-muted/30 border-t flex sm:justify-between items-center shrink-0">

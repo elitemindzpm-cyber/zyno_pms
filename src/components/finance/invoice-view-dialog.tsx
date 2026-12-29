@@ -7,6 +7,7 @@ import { Printer, Download, Building2, Calendar, FileText, CheckCircle2, Clock, 
 import type { ReceivableInvoice } from "@/lib/finance/finance-store";
 import { getDocumentBranding, confirmedCompanyDetails } from "@/lib/document-branding";
 import { printElement } from "@/lib/print-element";
+import { CommentBlock, CommentEditor, arCommentPath, useSavedComment } from "@/components/finance/voucher-comment";
 import { toast } from "sonner";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
 
@@ -66,6 +67,7 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
   // Read again each time an invoice is opened, so a corrected address shows without reloading the page.
   const branding = useMemo(() => getDocumentBranding(), [invoice?.invoice_no, open]);
   const printRef = useRef<HTMLDivElement>(null);
+  const comment = useSavedComment(open ? arCommentPath(invoice?.invoice_no) : null);
   if (!invoice) return null;
 
   const company = confirmedCompanyDetails(branding);
@@ -291,12 +293,16 @@ export function InvoiceViewDialog({ invoice, open, onOpenChange, customerDetails
             </div>
           </div>
 
+          <CommentBlock text={comment.saved} />
+
           {/* Footer Notes */}
           <div className="text-[10px] text-muted-foreground text-center border-t pt-4 space-y-1">
             <p>This is a computer-generated tax and rental invoice valid without physical signature under Qatar e-Commerce Law.</p>
             <p>Payment is due strictly according to the lease agreement terms. Late payments are subject to contract penalties.</p>
           </div>
         </div>
+
+        <CommentEditor comment={comment} className="px-6 py-3 border-t" />
 
         <DialogFooter className="px-6 py-3 border-t bg-muted/30">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
