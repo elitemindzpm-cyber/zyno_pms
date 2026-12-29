@@ -11,7 +11,7 @@ const styles = StyleSheet.create({
 
   /* ── Banner & Header ── */
   bannerContainer: { width: '100%', marginBottom: 10, alignItems: 'center' },
-  bannerImage: { width: '100%', height: 75, objectFit: 'cover', borderRadius: 2 },
+  bannerImage: { width: '100%', maxHeight: 110, objectFit: 'contain', borderRadius: 2 },
   
   orgHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#0f766e', paddingBottom: 6, marginBottom: 8 },
   orgName: { fontSize: 13, fontFamily: 'Helvetica-Bold', color: '#0f766e' },
