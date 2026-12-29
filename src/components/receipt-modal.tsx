@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Printer, Download, Building, User, CreditCard, FileText, ShieldCheck } from 'lucide-react';
 import type { ReceiptData, ReceiptLineItem } from './receipt-template';
 import { getDocumentBranding } from '@/lib/document-branding';
+import { printElement } from '@/lib/print-element';
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from '@/lib/header-banner-base64';
 
 export interface TenantReceiptDetails {
@@ -86,6 +87,7 @@ function numberToWords(num: number): string {
 
 export function ReceiptModal({ open, onOpenChange, data, secondaryData }: ReceiptModalProps) {
   const [activeTab, setActiveTab] = React.useState<'primary' | 'secondary'>('primary');
+  const printRef = useRef<HTMLDivElement>(null);
   const branding = getDocumentBranding();
 
   React.useEffect(() => {
@@ -99,8 +101,9 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
   const currentData = (activeTab === 'secondary' && secondaryData) ? secondaryData : data;
   const totalWords = numberToWords(currentData.totalCollected);
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    const ok = await printElement(printRef.current, `Receipt ${currentData.receiptNo}`);
+    if (!ok) alert('The receipt could not be opened for printing.');
   };
 
   const handleDownloadPdf = async () => {
@@ -261,16 +264,10 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 border-border/80 shadow-2xl rounded-2xl bg-card">
-        <style>{`@media print {
-          body * { visibility: hidden !important; }
-          #receipt-print, #receipt-print * { visibility: visible !important; }
-          #receipt-print { position: absolute; left: 0; top: 0; width: 100%; padding: 12mm; }
-          @page { size: A4; margin: 0; }
-        }`}</style>
-        <div id="receipt-print" className="p-6 md:p-8 space-y-5 bg-card">
+        <div ref={printRef} className="p-6 md:p-8 space-y-5 bg-card print:p-0 print:space-y-3">
           {/* Dual Receipt Selector (if settlement generated 2 receipts) */}
           {secondaryData && (
-            <div className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+            <div data-print-hide className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                 <FileText className="h-4 w-4 text-purple-600 shrink-0" />
                 Settlement Receipts (2 Generated):
@@ -474,7 +471,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
           </div>
 
           {/* Signatures as per branding */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
+          <div className="print-keep grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
             <div>
               <div className="border-b pb-8 border-dashed"></div>
               <p className="mt-2 font-semibold text-foreground">Tenant's Signature</p>

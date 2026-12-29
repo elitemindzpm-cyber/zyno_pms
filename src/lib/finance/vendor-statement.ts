@@ -13,6 +13,8 @@ export interface StatementLedgerLine {
   reference: string;
   source: string;
   description: string;
+  /** What was typed on the voucher itself. */
+  narration?: string;
   debit: number;
   credit: number;
   property_name?: string;
@@ -40,6 +42,8 @@ export interface VendorStatementEvent {
   description: string;
   debit: number;
   credit: number;
+  /** For a payment with no property of its own: how much of it paid each property's bills. */
+  shares?: Record<string, number>;
 }
 
 const CONTROL = "21000";
@@ -89,8 +93,44 @@ export function buildVendorStatementEvents(ledger: StatementLedgerLine[], invoic
     events.push({
       ...base, id: tx.id, invoiceNo: docType === "AP Invoice" ? invoice?.invoice_no : undefined,
       property: (tx.property_name || (docType === "AP Invoice" ? invoice?.property : "") || NO_PROPERTY).trim(),
-      description: tx.description, debit, credit,
+      description: (docType === "Payment Voucher" && tx.narration) || tx.description, debit, credit,
     });
   });
+  sharePaymentsByProperty(events);
   return events;
+}
+
+/**
+ * A supplier payment is usually not booked to a property, so filtering the statement by property dropped every payment.
+ * Each such payment is shared over the properties of the supplier's oldest unpaid bills.
+ */
+function sharePaymentsByProperty(events: VendorStatementEvent[]): void {
+  const vendors = new Map<string, VendorStatementEvent[]>();
+  events.forEach((e) => vendors.set(key(e.vendorName), [...(vendors.get(key(e.vendorName)) || []), e]));
+  vendors.forEach((list) => {
+    const inOrder = [...list].sort((a, b) => a.date.localeCompare(b.date) || a.refNo.localeCompare(b.refNo));
+    const bills = inOrder.filter((e) => e.credit > 0).map((e) => ({ property: e.property, left: e.credit }));
+    const take = (amount: number, property: string | null, shares: Record<string, number>) => {
+      let left = amount;
+      for (const b of bills) {
+        if (left <= 0) break;
+        if (property !== null && b.property !== property) continue;
+        const used = round2(Math.min(b.left, left));
+        if (used <= 0) continue;
+        b.left = round2(b.left - used);
+        left = round2(left - used);
+        shares[b.property] = round2((shares[b.property] || 0) + used);
+      }
+      return left;
+    };
+    const debits = inOrder.filter((e) => e.debit > 0);
+    // Payments already booked to a property settle that property's bills first.
+    debits.filter((e) => e.property !== NO_PROPERTY).forEach((e) => take(e.debit, e.property, {}));
+    debits.filter((e) => e.property === NO_PROPERTY).forEach((e) => {
+      const shares: Record<string, number> = {};
+      const unused = take(e.debit, null, shares);
+      if (unused > 0) shares[NO_PROPERTY] = round2((shares[NO_PROPERTY] || 0) + unused);
+      e.shares = shares;
+    });
+  });
 }

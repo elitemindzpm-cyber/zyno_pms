@@ -70,8 +70,14 @@ export function VendorStatementSubModule() {
 
     buildVendorStatementEvents(allLedgerTransactions, payableInvoices).forEach((ev) => {
       if (selectedVendor !== "ALL" && norm(ev.vendorName) !== norm(selectedVendor)) return;
-      if (propertyFilter !== "ALL" && norm(ev.property) !== norm(propertyFilter)) return;
-      rawEvents.push(ev);
+      if (propertyFilter === "ALL") { rawEvents.push(ev); return; }
+      if (ev.shares) {
+        // A payment not booked to a property: only the part that paid this property's bills.
+        const share = Object.entries(ev.shares).find(([p]) => norm(p) === norm(propertyFilter));
+        if (share) rawEvents.push({ ...ev, property: share[0], debit: share[1] });
+        return;
+      }
+      if (norm(ev.property) === norm(propertyFilter)) rawEvents.push(ev);
     });
 
     // Sort chronologically

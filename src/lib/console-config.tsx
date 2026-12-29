@@ -377,6 +377,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
               { to: "/prop-mgr/finance", search: { tab: "pdc_maturity_report" }, label: "PDC Maturity & Bounce Forecast", icon: <FileCheck className="h-3.5 w-3.5" /> },
               { to: "/prop-mgr/finance", search: { tab: "property_pnl" }, label: "Property wise Profit and Loss", icon: <Building2 className="h-3.5 w-3.5" /> },
               { to: "/prop-mgr/finance", search: { tab: "property_pnl_detailed" }, label: "Property Wise P&L (Detailed)", icon: <Building2 className="h-3.5 w-3.5" /> },
+              { to: "/prop-mgr/finance", search: { tab: "property_pnl_monthly" }, label: "Property P&L (Month-wise)", icon: <Building2 className="h-3.5 w-3.5" /> },
               { to: "/prop-mgr/finance", search: { tab: "vehicle_expense_report" }, label: "Vehicle-Wise Expense Report", icon: <Layers className="h-3.5 w-3.5" /> },
               { to: "/prop-mgr/finance", search: { tab: "employee_expense_report" }, label: "Employee-Wise Expense Report", icon: <Users className="h-3.5 w-3.5" /> },
               { to: "/prop-mgr/finance", search: { tab: "revenue_generation" }, label: "Revenue Generation", icon: <TrendingUp className="h-3.5 w-3.5" /> },
