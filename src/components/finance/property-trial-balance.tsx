@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, Download, Printer, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { request as apiRequest } from "@/lib/api-client";
@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { MultiSelectFilter } from "@/components/finance/multi-select-filter";
 import { getDocumentBranding } from "@/lib/document-branding";
 import { AL_AMEEN_PAGE1_HEADER_BASE64 } from "@/lib/header-banner-base64";
+import { printElement } from "@/lib/print-element";
 
 type Account = { code: string; name: string; type: string; debit: number; credit: number; month: string };
 type PropertyTb = { property: string; accounts: Account[] };
@@ -43,6 +44,7 @@ function netRows(accounts: Account[]) {
 
 export function PropertyWiseTrialBalanceSubModule() {
   const branding = useMemo(() => getDocumentBranding(), []);
+  const printRef = useRef<HTMLDivElement>(null);
   const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -201,7 +203,7 @@ export function PropertyWiseTrialBalanceSubModule() {
           <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={exportCSV} disabled={!statements.length}>
             <Download className="h-3.5 w-3.5" /> Export Excel / CSV
           </Button>
-          <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={() => window.print()} disabled={!statements.length}>
+          <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={() => void printElement(printRef.current, "Property Wise Trial Balance", compare ? "landscape" : "portrait")} disabled={!statements.length}>
             <Printer className="h-3.5 w-3.5" /> Print
           </Button>
           <Button size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={() => void load()} disabled={loading}>
@@ -224,18 +226,9 @@ export function PropertyWiseTrialBalanceSubModule() {
         <div className="space-y-5">{statements.map(renderStatement)}</div>
       )}
 
-      <style dangerouslySetInnerHTML={{
-        __html: `
-        @media print {
-          @page { size: A4 ${compare ? "landscape" : "portrait"}; margin: 10mm; }
-          html, body { overflow: visible !important; height: auto !important; background: #ffffff !important; }
-          body * { visibility: hidden; }
-          #printable-property-tb, #printable-property-tb * { visibility: visible; }
-          #printable-property-tb { display: block !important; position: absolute; left: 0; top: 0; width: 100%; background: #ffffff !important; }
-        }
-      `,
-      }} />
-      <div id="printable-property-tb" className="hidden bg-white text-foreground p-4 space-y-4">
+      {/* Printed copy: printElement prints it on its own, so every page comes out. */}
+      <div className="hidden">
+      <div ref={printRef} className="bg-white text-foreground p-4 space-y-4">
         <img src={bannerUrl} alt={branding.companyName || "Company letterhead"} className="w-full max-h-24 object-contain" />
         <div className="flex justify-between border-b pb-2 text-xs">
           <div>
@@ -245,6 +238,7 @@ export function PropertyWiseTrialBalanceSubModule() {
           <p><strong>Period:</strong> {periodLabel}</p>
         </div>
         {statements.map(renderStatement)}
+      </div>
       </div>
     </div>
   );

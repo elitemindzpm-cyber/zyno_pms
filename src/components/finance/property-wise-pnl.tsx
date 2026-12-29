@@ -1,5 +1,6 @@
 import { showDate } from "@/lib/date-utils";
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
+import { printElement } from "@/lib/print-element";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1249,6 +1250,7 @@ export function PropertyWiseDetailedPnlSubModule() {
 
   const [selectedMonths, setSelectedMonths] = useState<string[]>(["2026-10"]);
   const [selectedProperties, setSelectedProperties] = useState<string[]>([]);
+  const printRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const {
@@ -1396,7 +1398,7 @@ export function PropertyWiseDetailedPnlSubModule() {
             <Download className="h-3.5 w-3.5" /> Export Excel / CSV
           </Button>
 
-          <Button size="sm" variant="outline" onClick={() => window.print()} className="h-8 text-xs gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => void printElement(printRef.current, "Property Wise P&L (Detailed)", "landscape", "A3")} className="h-8 text-xs gap-1.5">
             <Printer className="h-3.5 w-3.5" /> Print Report
           </Button>
 
@@ -1467,29 +1469,9 @@ export function PropertyWiseDetailedPnlSubModule() {
         ))
       )}
 
-      {/* Printable Template */}
-      <style dangerouslySetInnerHTML={{
-        __html: `
-        @media print {
-          @page { size: A3 landscape; margin: 8mm; }
-          html, body { overflow: visible !important; height: auto !important; background: #ffffff !important; }
-          body * { visibility: hidden; }
-          #printable-property-pnl-detailed, #printable-property-pnl-detailed * {
-            visibility: visible;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          #printable-property-pnl-detailed {
-            display: block !important;
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            background: #ffffff !important;
-          }
-        }
-      `}} />
-      <div id="printable-property-pnl-detailed" className="hidden text-left text-foreground bg-white p-6 space-y-5">
+      {/* Printed copy: printElement prints it on its own, so every page comes out. */}
+      <div className="hidden">
+      <div ref={printRef} className="text-left text-foreground bg-white p-6 space-y-5">
         <div className="w-full rounded-lg overflow-hidden border border-border/40 max-h-24 bg-white flex items-center justify-center">
           <img
             src={bannerUrl}
@@ -1508,11 +1490,12 @@ export function PropertyWiseDetailedPnlSubModule() {
           </div>
         </div>
         {tables.map((t) => (
-          <div key={t.title || "all"} className="space-y-1">
+          <div key={t.title || "all"} className="space-y-1 print-keep">
             {t.title && <h3 className="text-xs font-bold">{t.title}</h3>}
             {renderMatrix(t, true)}
           </div>
         ))}
+      </div>
       </div>
     </div>
   );
