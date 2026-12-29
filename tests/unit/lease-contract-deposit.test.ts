@@ -13,13 +13,15 @@ test('a one-month deposit shows the actual amount in English and Arabic', () => 
   assert.match(d.depositClauseAr, /شهر واحد \(7015 ريال قطري\) كضمان/);
 });
 
-test('a renewal prints the received deposit and the balance in both languages', () => {
+test('a renewal prints only the received deposit, even when it is less than the agreed amount', () => {
   const paid = contract({ isRenewal: true, securityDepositAmount: 7015, depositReceivedAmount: 7015 });
   assert.match(paid.depositClauseEn, /\(received Qr 7015\/- as deposit\)/);
   assert.match(paid.depositClauseAr, /\(تم استلام 7015 ريال قطري كوديعة\)/);
   const topUp = contract({ securityDepositAmount: 7015, isRenewal: true, depositReceivedAmount: 6000 });
-  assert.match(topUp.depositClauseEn, /received Qr 6000\/- as deposit; balance to be collected Qr 1015\/-/);
-  assert.match(topUp.depositClauseAr, /6000 ريال قطري كوديعة؛ الرصيد المطلوب تحصيله 1015 ريال قطري/);
+  assert.match(topUp.depositClauseEn, /\(received Qr 6000\/- as deposit\)/);
+  assert.doesNotMatch(topUp.depositClauseEn, /balance/);
+  assert.match(topUp.depositClauseAr, /\(تم استلام 6000 ريال قطري كوديعة\)/);
+  assert.doesNotMatch(topUp.depositClauseAr, /الرصيد/);
 });
 
 test('a deposit that is not a whole month, or none, is stated as it is', () => {
@@ -55,9 +57,9 @@ test("renewal states the total deposit received, including the electricity / wat
   assert.equal(clause(second, [second, renewal, old]).en, expected);
 });
 
-test("renewal with an increased deposit shows the balance until it is collected", () => {
+test("renewal with an increased deposit states what was received and no balance", () => {
   const renewal = { ...term, id: "L-2", previousLeaseId: "uuid-1", monthlyRent: 8000, securityDeposit: 8000 };
-  assert.match(clause(renewal, [old]).en!, /\(received Qr 9500\/- as deposit; balance to be collected Qr 500\/-\)/);
+  assert.match(clause(renewal, [old]).en!, /\(received Qr 9500\/- as deposit\)\./);
   assert.match(clause({ ...renewal, depositCollected: true }, [old]).en!, /\(received Qr 10000\/- as deposit\)/);
 });
 

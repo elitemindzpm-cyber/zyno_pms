@@ -5256,8 +5256,6 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         ...(ownerEn ? { landlordNameEn: `M/s. ${ownerEn.toUpperCase()}` } : {}),
         ...(ownerAr ? { landlordNameAr: `السادة/ ${ownerAr}` } : {}),
         ...(ownerPoBox ? { landlordPoBox: ownerPoBox } : {}),
-        ...(brand.address ? { landlordAddressEn: brand.address } : {}),
-        ...(brand.addressAr ? { landlordAddressAr: brand.addressAr } : {}),
         ...(brand.phone ? { landlordPhone: brand.phone } : {}),
         ...(brand.email ? { landlordEmail: brand.email } : {}),
         contractNumber: lease.contractNumber || String(lease.id || "").toUpperCase(),
