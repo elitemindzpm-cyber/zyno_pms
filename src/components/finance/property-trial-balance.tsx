@@ -105,7 +105,7 @@ export function PropertyWiseTrialBalanceSubModule() {
       const monthHeads = compare ? months.map((m) => `${monthLabel(m)} (Dr + / Cr -)`) : [];
       rows.push(["Code", "Account Name", "Type", ...monthHeads, "Net Debit (QAR)", "Net Credit (QAR)"]);
       p.rows.forEach((a) => rows.push([a.code, a.name, a.type, ...(compare ? months.map((m) => (a.byMonth[m] || 0).toFixed(2)) : []), a.dr.toFixed(2), a.cr.toFixed(2)]));
-      rows.push(["", "Total", "", ...(compare ? months.map((m) => monthNet(p.rows, m).toFixed(2)) : []), p.dr.toFixed(2), p.cr.toFixed(2)], []);
+      rows.push(["", compare ? "Total (month columns show debit - credit)" : "Total", "", ...(compare ? months.map((m) => monthNet(p.rows, m).toFixed(2)) : []), p.dr.toFixed(2), p.cr.toFixed(2)], []);
     });
     rows.push(["", "GRAND TOTAL", "", totalDr.toFixed(2), totalCr.toFixed(2)]);
     const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
@@ -155,7 +155,7 @@ export function PropertyWiseTrialBalanceSubModule() {
               </tr>
             ))}
             <tr className="font-bold bg-muted/20 border-t-2">
-              <td className="px-4 py-1.5" colSpan={3}>Total</td>
+              <td className="px-4 py-1.5" colSpan={3}>{compare ? "Total (month columns show debit − credit)" : "Total"}</td>
               {compare && months.map((m) => <td key={m} className="px-4 py-1.5 text-right font-mono whitespace-nowrap">{signed(monthNet(p.rows, m))}</td>)}
               <td className="px-4 py-1.5 text-right font-mono">{fmt(p.dr)}</td>
               <td className="px-4 py-1.5 text-right font-mono">{fmt(p.cr)}</td>
