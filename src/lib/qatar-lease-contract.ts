@@ -703,15 +703,14 @@ export function buildContractData(raw: Partial<LeaseContractData> | any): LeaseC
   // A lease with no deposit says so.
   const receivedDeposit = Number(raw.depositReceivedAmount ?? raw.total_deposit_received ?? 0);
   const showReceived = Boolean(raw.isRenewal) && receivedDeposit > 0;
-  const balanceDeposit = showReceived ? Math.max(0, deposit + utilDeposit - receivedDeposit) : 0;
   const amt = (n: number) => String(n); // no thousands separator, as in the standard contract ("Qr 5800/-")
   const utilEn = utilDeposit > 0 ? ` and Qr ${utilDeposit}/- for Electricity / water deposit` : "";
   const utilAr = utilDeposit > 0 ? ` و ${utilDeposit} ريال قطري كتأمين للكهرباء/المياه` : "";
   const receivedEn = showReceived
-    ? ` (received Qr ${receivedDeposit}/- as deposit${balanceDeposit > 0 ? `; balance to be collected Qr ${balanceDeposit}/-` : ""})`
+    ? ` (received Qr ${receivedDeposit}/- as deposit)`
     : "";
   const receivedAr = showReceived
-    ? ` (تم استلام ${receivedDeposit} ريال قطري كوديعة${balanceDeposit > 0 ? `؛ الرصيد المطلوب تحصيله ${balanceDeposit} ريال قطري` : ""})`
+    ? ` (تم استلام ${receivedDeposit} ريال قطري كوديعة)`
     : "";
   let depositClauseEn: string;
   let depositClauseAr: string;
