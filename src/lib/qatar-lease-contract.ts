@@ -559,7 +559,9 @@ function upperNameKeepTitle(name: string): string {
   return m ? `${m[1]} ${m[2].toUpperCase()}` : String(name || "—").toUpperCase();
 }
 function titleCaseName(name: string): string {
-  return String(name || "—").trim().toLowerCase().replace(/(^|\s)(\S)/g, (_m, a, b) => a + b.toUpperCase()).replace(/^(Mr|Ms|Mrs|Dr|Eng)\.?\s/, (m0, t) => `${t}. `);
+  // Company initials stay in capitals: "W.L.L", "(S.P.C)", "WLL".
+  const word = (w: string) => (/(\b[a-z]\.){2,}|\b(wll|llc|spc|qpsc)\b/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1));
+  return String(name || "—").trim().toLowerCase().replace(/\S+/g, word).replace(/^(Mr|Ms|Mrs|Dr|Eng)\.?\s/, (m0, t) => `${t}. `);
 }
 
 /** "Street 840" → { name: "", number: "840" }; "Al Wakra Street 840" → { name: "Al Wakra", number: "840" }; "Salwa Road" → { name: "Salwa Road", number: "" } */
