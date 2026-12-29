@@ -2,6 +2,7 @@ import { kvStore } from "@/lib/kv-store";
 // Dynamic Master Store & Management Service
 // Supports full CRUD, is_mandatory toggles, and real-time syncing for Excel templates & manual forms.
 import { getDbState, setDbState } from "./database-state";
+import { parseStoredObject } from "./stored-json";
 
 export interface MasterEntry {
   id: string;
@@ -19,6 +20,8 @@ export interface MasterGroupDefinition {
   isMandatoryField?: boolean; // Can mark the field itself as mandatory
   /** When true the UI renders a Roles multi-select in the add/edit dialog */
   supportsRoles?: boolean;
+  /** Each value of this master belongs to a value of the parent master (stored as extra.category) */
+  parentKey?: string;
 }
 
 export const MASTER_DEFINITIONS: MasterGroupDefinition[] = [
@@ -80,6 +83,7 @@ export const MASTER_DEFINITIONS: MasterGroupDefinition[] = [
     label: 'Asset Subcategory',
     category: 'Asset',
     isMandatoryField: false,
+    parentKey: 'asset_category',
   },
   {
     key: 'ownership_type',
@@ -261,12 +265,7 @@ export class DynamicMastersService {
 
   private static getStoredData(): Record<string, MasterEntry[]> {
     if (typeof window === 'undefined') return {};
-    try {
-      const raw = kvStore.getItem(LOCAL_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
+    return parseStoredObject(kvStore.getItem(LOCAL_STORAGE_KEY));
   }
 
   private static setStoredData(data: Record<string, MasterEntry[]>): void {
@@ -282,12 +281,7 @@ export class DynamicMastersService {
 
   private static getMandatoryFlags(): Record<string, boolean> {
     if (typeof window === 'undefined') return {};
-    try {
-      const raw = kvStore.getItem(MANDATORY_FLAGS_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
+    return parseStoredObject(kvStore.getItem(MANDATORY_FLAGS_KEY));
   }
 
   public static setMandatoryFlag(masterKey: string, isMandatory: boolean): void {
@@ -339,7 +333,7 @@ export class DynamicMastersService {
     return this.getMasterValues(masterKey).map(m => m.name);
   }
 
-  public static addMasterValue(masterKey: string, name: string): MasterEntry {
+  public static addMasterValue(masterKey: string, name: string, extra?: Record<string, any>): MasterEntry {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Name cannot be empty');
 
@@ -353,6 +347,7 @@ export class DynamicMastersService {
     const newEntry: MasterEntry = {
       id: `${masterKey}-${Date.now()}`,
       name: trimmed,
+      ...(extra ? { extra } : {}),
     };
 
     stored[masterKey] = [...current, newEntry];
@@ -399,15 +394,25 @@ export class DynamicMastersService {
   }
 
 
-  public static updateMasterValue(masterKey: string, id: string, newName: string): void {
+  public static updateMasterValue(masterKey: string, id: string, newName: string, extra?: Record<string, any>): void {
     const trimmed = newName.trim();
     if (!trimmed) throw new Error('Name cannot be empty');
 
     const stored = this.getStoredData();
     const current = this.getMasterValues(masterKey);
 
-    const updated = current.map(item => (item.id === id ? { ...item, name: trimmed } : item));
+    const previousName = current.find(item => item.id === id)?.name;
+    const updated = current.map(item =>
+      item.id === id ? { ...item, name: trimmed, ...(extra ? { extra: { ...(item.extra ?? {}), ...extra } } : {}) } : item
+    );
     stored[masterKey] = updated;
+
+    // Keep child values (e.g. subcategories) attached when their parent is renamed
+    for (const child of MASTER_DEFINITIONS.filter(d => d.parentKey === masterKey)) {
+      stored[child.key] = this.getMasterValues(child.key).map(c =>
+        c.extra?.category === previousName ? { ...c, extra: { ...c.extra, category: trimmed } } : c
+      );
+    }
     this.setStoredData(stored);
   }
 

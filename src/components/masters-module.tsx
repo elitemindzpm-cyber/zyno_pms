@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -91,9 +92,11 @@ interface DynamicMasterPanelProps {
   isMandatory: boolean;
   /** List of role names available for assignment — sourced from the Roles master */
   availableRoles: string[];
+  /** Values of the parent master, when this master has one (e.g. categories for subcategories) */
+  parentOptions: string[];
   onToggleMandatory: (val: boolean) => void;
-  onAdd: (name: string, roles: string[]) => void;
-  onEdit: (id: string, name: string, roles: string[]) => void;
+  onAdd: (name: string, roles: string[], parent: string) => void;
+  onEdit: (id: string, name: string, roles: string[], parent: string) => void;
   onDelete: (id: string) => void;
 }
 
@@ -102,6 +105,7 @@ function DynamicMasterPanel({
   items,
   isMandatory,
   availableRoles,
+  parentOptions,
   onToggleMandatory,
   onAdd,
   onEdit,
@@ -113,7 +117,11 @@ function DynamicMasterPanel({
   const [value, setValue] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
 
+  const [parent, setParent] = useState("");
+
   const supportsRoles = !!definition.supportsRoles;
+  const parentLabel = MASTER_DEFINITIONS.find(d => d.key === definition.parentKey)?.label;
+  const canSave = !!value.trim() && (!parentLabel || !!parent);
   const roleOptions = availableRoles.length > 0 ? availableRoles : FALLBACK_ROLES;
 
   const filtered = items.filter(i =>
@@ -124,6 +132,7 @@ function DynamicMasterPanel({
     setEditItem(null);
     setValue("");
     setSelectedRoles([]);
+    setParent("");
     setShowDialog(true);
   }
 
@@ -131,6 +140,7 @@ function DynamicMasterPanel({
     setEditItem(item);
     setValue(item.name);
     setSelectedRoles(item.extra?.roles ?? []);
+    setParent(item.extra?.category ?? "");
     setShowDialog(true);
   }
 
@@ -141,13 +151,13 @@ function DynamicMasterPanel({
   }
 
   function handleSave() {
-    if (!value.trim()) return;
+    if (!canSave) return;
     try {
       if (editItem) {
-        onEdit(editItem.id, value.trim(), selectedRoles);
+        onEdit(editItem.id, value.trim(), selectedRoles, parent);
         toast.success(`Updated "${value.trim()}" in ${definition.label}`);
       } else {
-        onAdd(value.trim(), selectedRoles);
+        onAdd(value.trim(), selectedRoles, parent);
         toast.success(`Added "${value.trim()}" to ${definition.label}`);
       }
       setShowDialog(false);
@@ -226,6 +236,9 @@ function DynamicMasterPanel({
               >
                 <div className="flex flex-col gap-1 min-w-0">
                   <span className="text-sm font-medium">{item.name}</span>
+                  {parentLabel && item.extra?.category && (
+                    <span className="text-[11px] text-muted-foreground">{item.extra.category}</span>
+                  )}
                   {supportsRoles && roles.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {roles.map(r => (
@@ -264,6 +277,21 @@ function DynamicMasterPanel({
             <DialogTitle>{editItem ? `Edit ${definition.label}` : `Add New ${definition.label}`}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            {parentLabel && (
+              <div className="space-y-1.5">
+                <Label>{parentLabel}</Label>
+                <Select value={parent} onValueChange={setParent}>
+                  <SelectTrigger>
+                    <SelectValue placeholder={parentOptions.length ? `Select ${parentLabel.toLowerCase()}...` : `Add an ${parentLabel.toLowerCase()} first`} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {parentOptions.map(option => (
+                      <SelectItem key={option} value={option}>{option}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>{definition.label} Name / Value</Label>
               <Input
@@ -308,7 +336,7 @@ function DynamicMasterPanel({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-            <Button onClick={handleSave} disabled={!value.trim()} className="bg-teal-600 hover:bg-teal-700 text-white">
+            <Button onClick={handleSave} disabled={!canSave} className="bg-teal-600 hover:bg-teal-700 text-white">
               {editItem ? "Update" : "Add to Master"}
             </Button>
           </DialogFooter>
@@ -390,15 +418,16 @@ export function MastersModule({ role }: MastersModuleProps) {
                   items={items}
                   isMandatory={isMandatory}
                   availableRoles={availableRoles}
+                  parentOptions={activeDef.parentKey ? DynamicMastersService.getMasterStringOptions(activeDef.parentKey) : []}
                   onToggleMandatory={(val) => {
                     DynamicMastersService.setMandatoryFlag(activeDef.key, val);
                     setIsMandatory(val);
                   }}
-                  onAdd={(name, roles) => {
+                  onAdd={(name, roles, parent) => {
                     if (activeDef.supportsRoles && roles.length > 0) {
                       DynamicMastersService.addMasterValueWithRoles(activeDef.key, name, roles);
                     } else {
-                      DynamicMastersService.addMasterValue(activeDef.key, name);
+                      DynamicMastersService.addMasterValue(activeDef.key, name, parent ? { category: parent } : undefined);
                     }
                     if (activeDef.key === "department") {
                       void HrmsMastersApi.ensureSqlMaster("departments", name);
@@ -409,12 +438,12 @@ export function MastersModule({ role }: MastersModuleProps) {
                     }
                     refreshActive();
                   }}
-                  onEdit={(id, name, roles) => {
+                  onEdit={(id, name, roles, parent) => {
                     const prevItem = items.find((i) => i.id === id);
                     if (activeDef.supportsRoles) {
                       DynamicMastersService.updateMasterValueRoles(activeDef.key, id, name, roles);
                     } else {
-                      DynamicMastersService.updateMasterValue(activeDef.key, id, name);
+                      DynamicMastersService.updateMasterValue(activeDef.key, id, name, parent ? { category: parent } : undefined);
                     }
                     if (activeDef.key === "department" && prevItem) {
                       void HrmsMastersApi.renameSqlMaster("departments", prevItem.name, name);

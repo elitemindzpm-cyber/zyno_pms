@@ -21,14 +21,10 @@ import {
 } from "lucide-react";
 import { fetchAssets, createAsset, updateAsset, deleteAsset, fetchProperties, fetchUnits, type Asset, type Property, type Unit } from "@/lib/db";
 import { 
-  fetchAssetSubcategories, 
-  fetchAssetCategories, 
   fetchAssetOwnershipTypes, 
   fetchAssetConditions, 
   fetchAssetStatuses,
   fetchDepartments,
-  type AssetSubcategory, 
-  type AssetCategory,
   type AssetOwnershipType,
   type AssetCondition,
   type AssetStatus,
@@ -38,6 +34,7 @@ import { FinVendorsApi, type FinVendor } from "@/lib/db-finance";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 import { formatDDMMMYYYY, getTodayIST } from "@/lib/date-utils";
 import { DynamicMastersService } from "@/lib/dynamic-masters-service";
+import { assetCategoryOptions, assetSubcategoryOptions } from "@/lib/asset-categories";
 import { hrmsService } from "@/lib/hrmsService";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toast } from "sonner";
@@ -233,8 +230,6 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
   const [properties, setProperties] = useState<Property[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [vendors, setVendors] = useState<FinVendor[]>([]);
-  const [assetCategoriesList, setAssetCategoriesList] = useState<AssetCategory[]>([]);
-  const [assetSubcategoriesList, setAssetSubcategoriesList] = useState<AssetSubcategory[]>([]);
   const [ownershipTypesList, setOwnershipTypesList] = useState<AssetOwnershipType[]>([]);
   const [conditionsList, setConditionsList] = useState<AssetCondition[]>([]);
   const [statusesList, setStatusesList] = useState<AssetStatus[]>([]);
@@ -693,13 +688,11 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [allAssets, allProps, allUnits, allVendors, allAssetCats, allAssetSubcats, allOwnership, allConds, allStats, allDepts, allEmployees] = await Promise.all([
+      const [allAssets, allProps, allUnits, allVendors, allOwnership, allConds, allStats, allDepts, allEmployees] = await Promise.all([
         fetchAssets(),
         fetchProperties(),
         fetchUnits(),
         FinVendorsApi.fetchAll().catch(() => []),
-        fetchAssetCategories().catch(() => []),
-        fetchAssetSubcategories().catch(() => []),
         fetchAssetOwnershipTypes().catch(() => []),
         fetchAssetConditions().catch(() => []),
         fetchAssetStatuses().catch(() => []),
@@ -710,8 +703,6 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
       setProperties(allProps);
       setUnits(allUnits);
       setVendors(allVendors);
-      setAssetCategoriesList(allAssetCats);
-      setAssetSubcategoriesList(allAssetSubcats);
       setOwnershipTypesList(allOwnership);
       setConditionsList(allConds);
       setStatusesList(allStats);
@@ -4184,10 +4175,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Category</Label>
                   <SearchableSelect
-                    options={Array.from(new Set([
-                      ...assetCategoriesList.map(c => c.name),
-                      "Furniture", "Appliances", "Electronics", "Plant & Machinery", "Vehicles", "Office Equipment", "Fixtures & Fittings", "Building Improvement", "Other"
-                    ])).map(c => ({ label: c, value: c }))}
+                    options={assetCategoryOptions(DynamicMastersService.getMasterStringOptions("asset_category"), assets, editForm.category).map(c => ({ label: c, value: c }))}
                     value={editForm.category}
                     onValueChange={v => setEditForm(f => ({ ...f, category: v, subcategory: "" }))}
                     placeholder="Select category..."
@@ -4195,25 +4183,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">SubCategory</Label>
-                  {(() => {
-                    const matchedCat = assetCategoriesList.find(c => c.name.toLowerCase() === editForm.category.toLowerCase());
-                    const filteredSubs = matchedCat ? assetSubcategoriesList.filter(sc => sc.category_id === matchedCat.id) : assetSubcategoriesList;
-                    const subOpts = filteredSubs.length > 0
-                      ? filteredSubs.map(sc => ({ label: sc.name, value: sc.name }))
-                      : [
-                          { label: "General / Standard", value: "General / Standard" },
-                          { label: "Split AC", value: "Split AC" },
-                          { label: "Office Table", value: "Office Table" },
-                        ];
-                    return (
-                      <SearchableSelect
-                        options={subOpts}
-                        value={editForm.subcategory}
-                        onValueChange={v => setEditForm(f => ({ ...f, subcategory: v }))}
-                        placeholder="Select subcategory..."
-                      />
-                    );
-                  })()}
+                  <SearchableSelect
+                    options={assetSubcategoryOptions(DynamicMastersService.getMasterValues("asset_subcategory"), assets, editForm.category, editForm.subcategory).map(sc => ({ label: sc, value: sc }))}
+                    value={editForm.subcategory}
+                    onValueChange={v => setEditForm(f => ({ ...f, subcategory: v }))}
+                    placeholder="Select subcategory..."
+                  />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Brand</Label>
@@ -5216,10 +5191,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Category *</Label>
                     <SearchableSelect
-                      options={Array.from(new Set([
-                        ...assetCategoriesList.map(c => c.name),
-                        "Furniture", "Appliances", "Electronics", "Plant & Machinery", "Vehicles", "Office Equipment", "Fixtures & Fittings", "Building Improvement", "Other"
-                      ])).map(c => ({ label: c, value: c }))}
+                      options={assetCategoryOptions(DynamicMastersService.getMasterStringOptions("asset_category"), assets, form.category).map(c => ({ label: c, value: c }))}
                       value={form.category}
                       onValueChange={v => setForm(f => ({ ...f, category: v, subcategory: "" }))}
                       placeholder="Select category..."
@@ -5227,32 +5199,12 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">SubCategory</Label>
-                    {(() => {
-                      const matchedCat = assetCategoriesList.find(c => c.name.toLowerCase() === form.category.toLowerCase());
-                      const filteredSubcategories = matchedCat
-                        ? assetSubcategoriesList.filter(sc => sc.category_id === matchedCat.id)
-                        : assetSubcategoriesList;
-
-                      const subOptions = filteredSubcategories.length > 0
-                        ? filteredSubcategories.map(sc => ({ label: sc.name, value: sc.name }))
-                        : [
-                            { label: "General / Standard", value: "General / Standard" },
-                            { label: "Split AC", value: "Split AC" },
-                            { label: "Office Table", value: "Office Table" },
-                            { label: "Executive Chair", value: "Executive Chair" },
-                            { label: "Refrigerator", value: "Refrigerator" },
-                            { label: "Water Heater", value: "Water Heater" },
-                          ];
-
-                      return (
-                        <SearchableSelect
-                          options={subOptions}
-                          value={form.subcategory}
-                          onValueChange={v => setForm(f => ({ ...f, subcategory: v }))}
-                          placeholder="Select subcategory..."
-                        />
-                      );
-                    })()}
+                    <SearchableSelect
+                      options={assetSubcategoryOptions(DynamicMastersService.getMasterValues("asset_subcategory"), assets, form.category, form.subcategory).map(sc => ({ label: sc, value: sc }))}
+                      value={form.subcategory}
+                      onValueChange={v => setForm(f => ({ ...f, subcategory: v }))}
+                      placeholder="Select subcategory..."
+                    />
                   </div>
                 </div>
 
