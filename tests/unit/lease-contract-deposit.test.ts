@@ -86,3 +86,7 @@ test("a renewal whose earlier deposit was never recorded does not claim an amoun
   const entered = buildContractData({ ...renewal, ...facts, electricityWaterDeposit: 2000, depositReceivedAmount: 9500 });
   assert.match(entered.depositClauseEn!, /One month rent for security deposit and Qr 2000\/- .*\(received Qr 9500\/- as deposit\)/);
 });
+
+test('the signature block keeps W.L.L in capitals', () => {
+  assert.equal(contract({ landlordNameEn: 'M/s. AL AMEEN REAL ESTATE W.L.L' }).landlordSignNameEn, 'Al Ameen Real Estate W.L.L');
+});
