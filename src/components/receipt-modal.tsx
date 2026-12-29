@@ -301,11 +301,11 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData }: Receip
 
           {/* ── Organization Branding Banner (if configured) ── */}
           {showBanner && bannerUrl && (
-            <div className="w-full rounded-lg overflow-hidden border border-border/60 shadow-sm max-h-28">
+            <div className="w-full rounded-lg overflow-hidden border border-border/60 shadow-sm">
               <img
                 src={bannerUrl}
                 alt="Organization Branding Banner"
-                className="w-full h-full object-cover"
+                className="w-full h-auto max-h-40 object-contain"
               />
             </div>
           )}
