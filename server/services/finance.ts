@@ -4,6 +4,7 @@ import prisma from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { num, money } from './leases';
 import { postGlEvent } from './posting';
+import { depreciationAccountsFor } from '../lib/asset-accounts';
 import { depreciationMethodOf, depreciationTerms, nextMonthCharge } from '../lib/asset-depreciation';
 
 // ── Reconciliation ──────────────────────────────────────────────────────────────
@@ -52,10 +53,9 @@ export async function reconcileControl(controlCode: string) {
 }
 
 // ── Assets ──────────────────────────────────────────────────────────────────────
-// Live chart: 51106 Depreciation & Amortisation (expense), 11000 PPE (accumulated depreciation and cost),
-// 41301 Gain/Loss on sale of fixed assets, 12000 Bank.
-const DEP_EXPENSE = '51106';
-const PPE = '11000';
+// Live chart: 51106xxx depreciation expense and 11200xxx accumulated depreciation (by category), 11100xxx fixed
+// asset cost (by category), 41301 Gain/Loss on sale of fixed assets, 12000 Bank.
+const FIXED_ASSET_COST = '11100';
 const GAIN_LOSS = '41301';
 const BANK = '12000';
 
@@ -99,8 +99,8 @@ export async function depreciateAsset(
     idempotencyKey: `dep:${assetId}:${per}`, description: input.description?.trim() || `Depreciation ${per} - ${asset.asset_name}`,
     postingDate: postingDate ? new Date(`${postingDate}T12:00:00Z`) : periodEnd(per),
     lines: [
-      { code: DEP_EXPENSE, debit: amount, credit: 0 },
-      { code: PPE, debit: 0, credit: amount },
+      { code: depreciationAccountsFor(asset.category).expense, debit: amount, credit: 0 },
+      { code: depreciationAccountsFor(asset.category).accumulated, debit: 0, credit: amount },
     ],
   });
   if (posted.duplicate) throw new HttpError(409, `Depreciation for ${per} has already been posted`);
@@ -132,8 +132,13 @@ export async function disposeAsset(assetId: string, input: { sale_price?: unknow
 
   const lines: { code: string; debit: number; credit: number }[] = [];
   if (sale > 0) lines.push({ code: BANK, debit: sale, credit: 0 });
-  if (accumulated > 0) lines.push({ code: PPE, debit: accumulated, credit: 0 });
-  lines.push({ code: PPE, debit: 0, credit: cost });
+  if (accumulated > 0) lines.push({ code: depreciationAccountsFor(asset.category).accumulated, debit: accumulated, credit: 0 });
+  // The cost account of the category, where purchases are booked; the group account when there is none.
+  const costAccount = await prisma.fin_coa_accounts.findFirst({
+    where: { account_code: { startsWith: FIXED_ASSET_COST }, account_level: 'SL', is_active: true, account_name: String(asset.category || '').trim() },
+    select: { account_code: true },
+  });
+  lines.push({ code: costAccount?.account_code || FIXED_ASSET_COST, debit: 0, credit: cost });
   if (gain > 0) lines.push({ code: GAIN_LOSS, debit: 0, credit: gain });
   if (gain < 0) lines.push({ code: GAIN_LOSS, debit: -gain, credit: 0 });
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, Download, Printer, RefreshCw } from "lucide-react";
+import { Building2, Download, MessageSquare, Printer, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { request as apiRequest } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,23 @@ function netRows(accounts: Account[]) {
 export function PropertyWiseTrialBalanceSubModule() {
   const branding = useMemo(() => getDocumentBranding(), []);
   const printRef = useRef<HTMLDivElement>(null);
+  // Comments by "property|account code", and the one being edited.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
+  const noteKey = (property: string, code: string) => `${property}|${code}`;
+  useEffect(() => {
+    apiRequest("/api/accounting/trial-balance/notes")
+      .then((r: any) => setNotes(Object.fromEntries((r?.data || []).map((n: any) => [noteKey(n.property, n.account_code), n.note]))))
+      .catch(() => toast.error("Could not load the trial balance comments"));
+  }, []);
+  async function saveNote(property: string, code: string, text: string) {
+    try {
+      await apiRequest("/api/accounting/trial-balance/notes", { method: "POST", body: JSON.stringify({ property, account_code: code, note: text.trim() }) });
+      setNotes((n) => ({ ...n, [noteKey(property, code)]: text.trim() }));
+      setEditing(null);
+      toast.success(text.trim() ? "Comment saved" : "Comment removed");
+    } catch (e: any) { toast.error(e?.message || "Could not save the comment"); }
+  }
   const bannerUrl = branding.headerImageUrl || AL_AMEEN_PAGE1_HEADER_BASE64;
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -103,8 +120,8 @@ export function PropertyWiseTrialBalanceSubModule() {
     statements.forEach((p) => {
       rows.push([`PROPERTY: ${p.property}`]);
       const monthHeads = compare ? months.map((m) => `${monthLabel(m)} (Dr + / Cr -)`) : [];
-      rows.push(["Code", "Account Name", "Type", ...monthHeads, "Net Debit (QAR)", "Net Credit (QAR)"]);
-      p.rows.forEach((a) => rows.push([a.code, a.name, a.type, ...(compare ? months.map((m) => (a.byMonth[m] || 0).toFixed(2)) : []), a.dr.toFixed(2), a.cr.toFixed(2)]));
+      rows.push(["Code", "Account Name", "Type", ...monthHeads, "Net Debit (QAR)", "Net Credit (QAR)", "Comment"]);
+      p.rows.forEach((a) => rows.push([a.code, a.name, a.type, ...(compare ? months.map((m) => (a.byMonth[m] || 0).toFixed(2)) : []), a.dr.toFixed(2), a.cr.toFixed(2), notes[noteKey(p.property, a.code)] || ""]));
       rows.push(["", compare ? "Total (month columns show debit - credit)" : "Total", "", ...(compare ? months.map((m) => monthNet(p.rows, m).toFixed(2)) : []), p.dr.toFixed(2), p.cr.toFixed(2)], []);
     });
     rows.push(["", "GRAND TOTAL", "", totalDr.toFixed(2), totalCr.toFixed(2)]);
@@ -118,6 +135,35 @@ export function PropertyWiseTrialBalanceSubModule() {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     toast.success("Property-wise Trial Balance exported");
+  };
+
+  // The account name with its comment under it. The buttons and editor are left off the printed copy.
+  const noteCell = (property: string, code: string, name: string) => {
+    const key = noteKey(property, code);
+    const note = notes[key];
+    return (
+      <>
+        <div className="flex items-center gap-1.5">
+          <span>{name}</span>
+          <button type="button" data-print-hide className={`shrink-0 hover:text-primary ${note ? "text-primary" : "text-muted-foreground/40"}`}
+            title={note ? "Edit comment" : "Add comment"} aria-label={`${note ? "Edit" : "Add"} comment on ${name}`}
+            onClick={() => setEditing({ key, text: note || "" })}>
+            <MessageSquare className="h-3 w-3" />
+          </button>
+        </div>
+        {editing?.key === key ? (
+          <div data-print-hide className="flex gap-1.5 items-center py-1">
+            <Input autoFocus className="h-7 text-xs" maxLength={1000} value={editing.text} placeholder="Comment (leave empty to remove)"
+              onChange={(e) => setEditing({ key, text: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter") void saveNote(property, code, editing.text); if (e.key === "Escape") setEditing(null); }} />
+            <Button size="sm" className="h-7 text-xs" onClick={() => void saveNote(property, code, editing.text)}>Save</Button>
+            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditing(null)}>Cancel</Button>
+          </div>
+        ) : note ? (
+          <p className="text-[11px] italic text-muted-foreground whitespace-pre-wrap">{note}</p>
+        ) : null}
+      </>
+    );
   };
 
   const renderStatement = (p: (typeof statements)[number]) => {
@@ -147,7 +193,9 @@ export function PropertyWiseTrialBalanceSubModule() {
             {p.rows.map((a) => (
               <tr key={a.code} className="border-b border-border/50">
                 <td className="px-4 py-1 font-mono text-muted-foreground">{a.code}</td>
-                <td className="px-4 py-1">{a.name}</td>
+                <td className="px-4 py-1">
+                  {noteCell(p.property, a.code, a.name)}
+                </td>
                 <td className="px-4 py-1">{a.type}</td>
                 {compare && months.map((m) => <td key={m} className="px-4 py-1 text-right font-mono whitespace-nowrap">{signed(a.byMonth[m] || 0)}</td>)}
                 <td className="px-4 py-1 text-right font-mono">{a.dr ? fmt(a.dr) : "—"}</td>

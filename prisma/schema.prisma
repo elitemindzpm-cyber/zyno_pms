@@ -4564,3 +4564,14 @@ model fin_receipt_comments {
   tenant_id   String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
   @@index([tenant_id], map: "idx_fin_receipt_comments_tenant")
 }
+
+/// Comments on account lines of the property-wise trial balance.
+model fin_tb_notes {
+  property     String   @db.VarChar(191)
+  account_code String   @db.VarChar(50)
+  note         String   @db.VarChar(1000)
+  updated_by   String?  @db.VarChar(64)
+  updated_at   DateTime @default(now()) @db.DateTime(6)
+  tenant_id    String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+  @@id([tenant_id, property, account_code])
+}
