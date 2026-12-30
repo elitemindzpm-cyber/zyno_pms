@@ -1825,6 +1825,41 @@ router.get('/trial-balance/by-property', async (req: Request, res: Response) => 
   } catch (e: any) { console.error('[trial-balance:by-property]', e?.message); res.status(500).json({ error: 'Failed to load the property-wise trial balance' }); }
 });
 
+// Comments on account lines of the property-wise trial balance, one per property and account.
+router.get('/trial-balance/notes', async (req: Request, res: Response) => {
+  try {
+    if (!readGuard(req, res, 'the trial balance')) return;
+    const rows = await prisma.$queryRaw<any[]>`SELECT property, account_code, note FROM fin_tb_notes`;
+    res.json({ data: rows });
+  } catch (e: any) { fail(res, 'trial-balance:notes', e, 'Failed to load the comments'); }
+});
+
+router.post('/trial-balance/notes', async (req: Request, res: Response) => {
+  try {
+    if (!writeGuard(req, res, 'comment on the trial balance')) return;
+    const user = (req as any).user as { sub?: string; id?: string; role?: string } | undefined;
+    const userId = user?.sub ?? user?.id ?? null;
+    const property = String(req.body?.property || '').trim();
+    const code = String(req.body?.account_code || '').trim();
+    const note = String(req.body?.note || '').trim();
+    if (!property || !code || property.length > 191 || code.length > 50) return res.status(400).json({ error: 'A property and an account are required' });
+    if (note.length > 1000) return res.status(400).json({ error: 'The comment can be at most 1000 characters' });
+    if (note) {
+      await prisma.$executeRaw`INSERT INTO fin_tb_notes (property, account_code, note, updated_by) VALUES (${property}, ${code}, ${note}, ${userId})
+        ON DUPLICATE KEY UPDATE note = ${note}, updated_by = ${userId}, updated_at = CURRENT_TIMESTAMP(6)`;
+    } else {
+      await prisma.$executeRaw`DELETE FROM fin_tb_notes WHERE property = ${property} AND account_code = ${code}`;
+    }
+    await prisma.security_audit_logs.create({
+      data: {
+        event_type: 'data_mutation', severity: 'info', user_id: userId, user_role: user?.role ?? null,
+        action: 'SET_TB_COMMENT', resource: `fin_tb_notes:${property}:${code}`, details: JSON.stringify({ property, account_code: code, note }),
+      },
+    });
+    res.json({ data: { property, account_code: code, note } });
+  } catch (e: any) { fail(res, 'trial-balance:notes', e, 'Failed to save the comment'); }
+});
+
 // Per-account totals of posted voucher lines (optionally for one calendar month, e.g. "2026-11").
 async function accountTotals(month: string | null) {
   const rows = await prisma.$queryRaw<any[]>`
