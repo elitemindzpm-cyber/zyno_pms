@@ -44,6 +44,7 @@ export function AnalyticsPage() {
   const [propertiesByCity, setPropertiesByCity] = useState<{ city: string; count: number }[]>([]);
   const [usersByRole, setUsersByRole] = useState<{ role: string; count: number }[]>([]);
   const [tenantsByPlan, setTenantsByPlan] = useState<{ plan: string; count: number }[]>([]);
+  const [paidByMonth, setPaidByMonth] = useState<{ month: string; label: string; amount: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -53,12 +54,13 @@ export function AnalyticsPage() {
   async function loadAnalytics() {
     setLoading(true);
     try {
-      const [propRes, unitRes, leaseRes, profileRes, orgRes] = await Promise.all([
+      const [propRes, unitRes, leaseRes, profileRes, orgRes, invoiceRes] = await Promise.all([
         db.from("properties").select("id, city, is_active"),
-        db.from("units").select("id, unit_status"),
+        db.from("units").select("id, status"),
         db.from("leases").select("id, lease_status, rental_amount"),
         db.from("profiles").select("id, role"),
         db.from("tenant_organisations").select("id, plan, status, subscription_amount"),
+        db.from("tenant_subscription_invoices").select("issue_date, total_amount, status"),
       ]);
 
       const props = propRes.data || [];
@@ -67,10 +69,10 @@ export function AnalyticsPage() {
       const profiles = profileRes.data || [];
       const orgs = orgRes.data || [];
 
-      const activeLeases = leases.filter((l: any) => ["active", "Active", "fully_signed", "Renewed"].includes(l.lease_status));
+      const activeLeases = leases.filter((l: any) => ["active", "expiring", "fully_signed"].includes(String(l.lease_status).toLowerCase()));
       const leaseRevenue = activeLeases.reduce((s: any, l: any) => s + (Number(l.rental_amount) || 0), 0);
       const subMRR = orgs.reduce((s: any, o: any) => s + (Number(o.subscription_amount) || 0), 0);
-      const occupiedUnits = units.filter((u: any) => ["occupied", "Occupied", "leased"].includes(u.unit_status)).length;
+      const occupiedUnits = units.filter((u: any) => ["occupied", "leased"].includes(String(u.status).toLowerCase())).length;
       const occupancyRate = units.length > 0 ? Math.round((occupiedUnits / units.length) * 100) : 0;
 
       setStats({
@@ -84,6 +86,19 @@ export function AnalyticsPage() {
         subscriptionMRR: subMRR,
         occupancyRate,
       });
+
+      const paid: Record<string, number> = {};
+      (invoiceRes.data || []).forEach((i: any) => {
+        if (String(i.status).toLowerCase() !== "paid") return;
+        const month = String(i.issue_date).slice(0, 7);
+        paid[month] = (paid[month] || 0) + (Number(i.total_amount) || 0);
+      });
+      setPaidByMonth(
+        Object.keys(paid)
+          .sort()
+          .slice(-7)
+          .map((month) => ({ month, amount: paid[month], label: new Date(`${month}-01T00:00:00`).toLocaleString("en-US", { month: "short", year: "2-digit" }) }))
+      );
 
       // Properties by city (Qatar hubs)
       const cityMap: Record<string, number> = {};
@@ -124,18 +139,15 @@ export function AnalyticsPage() {
   const maxRoleCount = Math.max(...usersByRole.map((r) => r.count), 1);
 
   const kpiCards = [
-    { label: "Tenant Organisations", value: String(stats.totalTenants), icon: <Building2 className="h-4 w-4" />, delta: "▲ 2 New", tone: "success" },
-    { label: "Total Managed Units", value: String(stats.totalUnits), sub: `${stats.totalProperties} properties`, icon: <DoorOpen className="h-4 w-4" />, delta: "▲ 8%", tone: "success" },
-    { label: "Platform Occupancy", value: `${stats.occupancyRate}%`, icon: <BarChart3 className="h-4 w-4" />, delta: "▲ 3.2%", tone: "success" },
-    { label: "Subscription MRR", value: `QAR ${stats.subscriptionMRR.toLocaleString()}`, icon: <Wallet className="h-4 w-4" />, delta: "▲ 14%", tone: "success" },
-    { label: "Active Lease Flow", value: String(stats.activeLeases), sub: `of ${stats.totalLeases} total`, icon: <FileSignature className="h-4 w-4" />, delta: "90% Active", tone: "success" },
-    { label: "Platform SLA Uptime", value: "99.98%", icon: <Activity className="h-4 w-4" />, delta: "Qatar Node", tone: "success" },
+    { label: "Tenant Organisations", value: String(stats.totalTenants), icon: <Building2 className="h-4 w-4" /> },
+    { label: "Total Managed Units", value: String(stats.totalUnits), sub: `${stats.totalProperties} properties`, icon: <DoorOpen className="h-4 w-4" /> },
+    { label: "Platform Occupancy", value: stats.totalUnits ? `${stats.occupancyRate}%` : "—", icon: <BarChart3 className="h-4 w-4" /> },
+    { label: "Subscription MRR", value: `QAR ${stats.subscriptionMRR.toLocaleString()}`, icon: <Wallet className="h-4 w-4" /> },
+    { label: "Active Leases", value: String(stats.activeLeases), sub: `of ${stats.totalLeases} total`, icon: <FileSignature className="h-4 w-4" /> },
+    { label: "Platform Users", value: String(stats.totalUsers), icon: <Activity className="h-4 w-4" /> },
   ];
 
-  // Monthly revenue trend (QAR)
-  const months = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"];
-  const revenue = [2850, 3100, 3450, 3800, 3990, 4200, 4331];
-  const maxRev = Math.max(...revenue);
+  const maxPaid = Math.max(...paidByMonth.map((p) => p.amount), 1);
 
   return (
     <div className="space-y-8 pb-12">
@@ -182,10 +194,7 @@ export function AnalyticsPage() {
                 </div>
               </div>
               <p className="text-2xl font-extrabold text-foreground">{loading ? "—" : card.value}</p>
-              <div className="flex items-center gap-2 mt-1.5">
-                <span className="text-xs font-bold text-emerald-600">{card.delta}</span>
-                {card.sub && <span className="text-xs text-muted-foreground">• {card.sub}</span>}
-              </div>
+              {card.sub && <p className="text-xs text-muted-foreground mt-1.5">{card.sub}</p>}
             </CardContent>
           </Card>
         ))}
@@ -196,28 +205,28 @@ export function AnalyticsPage() {
         {/* Monthly Revenue Trend */}
         <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="pb-2 border-b border-border/40">
-            <CardTitle className="text-base font-bold">Subscription MRR Revenue Growth</CardTitle>
-            <CardDescription className="text-xs">Platform-wide subscription revenue in Qatari Riyals (QAR)</CardDescription>
+            <CardTitle className="text-base font-bold">Subscription Invoices Paid</CardTitle>
+            <CardDescription className="text-xs">By month of issue, in Qatari Riyals (QAR)</CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
             <div className="flex items-end gap-3 h-48">
-              {months.map((month, i) => {
-                const pct = Math.round((revenue[i] / maxRev) * 100);
-                return (
-                  <div key={month} className="flex-1 flex flex-col items-center gap-2">
-                    <span className="text-[11px] font-bold text-foreground">
-                      {(revenue[i] / 1000).toFixed(1)}k
-                    </span>
-                    <div className="w-full rounded-t-lg bg-muted/40 relative overflow-hidden" style={{ height: "130px" }}>
-                      <div
-                        className="absolute bottom-0 w-full rounded-t-lg bg-gradient-to-t from-primary to-indigo-600 transition-all duration-500 shadow-sm"
-                        style={{ height: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-xs font-medium text-muted-foreground">{month}</span>
+              {paidByMonth.map((item) => (
+                <div key={item.month} className="flex-1 flex flex-col items-center gap-2">
+                  <span className="text-[11px] font-bold text-foreground">{item.amount.toLocaleString()}</span>
+                  <div className="w-full max-w-16 rounded-t-lg bg-muted/40 relative overflow-hidden" style={{ height: "130px" }}>
+                    <div
+                      className="absolute bottom-0 w-full rounded-t-lg bg-gradient-to-t from-primary to-indigo-600 transition-all duration-500 shadow-sm"
+                      style={{ height: `${Math.round((item.amount / maxPaid) * 100)}%` }}
+                    />
                   </div>
-                );
-              })}
+                  <span className="text-xs font-medium text-muted-foreground">{item.label}</span>
+                </div>
+              ))}
+              {paidByMonth.length === 0 && (
+                <p className="self-center w-full text-center text-sm text-muted-foreground">
+                  {loading ? "Loading invoices…" : "No paid subscription invoices yet."}
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -247,7 +256,7 @@ export function AnalyticsPage() {
         <Card className="border border-border/80 shadow-sm bg-card">
           <CardHeader className="pb-2 border-b border-border/40">
             <CardTitle className="text-base font-bold">Platform Users by Role</CardTitle>
-            <CardDescription className="text-xs">User identity allocation across 500+ accounts</CardDescription>
+            <CardDescription className="text-xs">User identity allocation across {stats.totalUsers} accounts</CardDescription>
           </CardHeader>
           <CardContent className="pt-5 space-y-3.5">
             {usersByRole.slice(0, 6).map((item) => (
