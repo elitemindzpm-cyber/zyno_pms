@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 
 import { currentTenantId } from './tenant-context';
 import { HttpError } from './errors';
+import { withApproval } from './approval-run';
 import { TENANT_SCOPED_MODELS, TENANT_STAMP_ONLY_MODELS } from './tenant-scoped-models';
 
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
@@ -76,7 +77,8 @@ if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
  * limit is too short for multi-step postings. Use this instead of prisma.$transaction(...).
  */
 export function txn<T>(fn: (tx: any) => Promise<T>): Promise<T> {
-  return (prisma.$transaction as any)(fn, { timeout: 20000, maxWait: 10000 }).catch((e: any) => {
+  const { body, done } = withApproval(fn);
+  return (prisma.$transaction as any)(body, { timeout: 20000, maxWait: 10000 }).then((r: T) => { done(); return r; }).catch((e: any) => {
     // MariaDB 1020: another user changed the locked row after this transaction started. Nothing was saved.
     if (String(e?.meta?.code ?? '') === '1020' || /Code: `1020`/.test(String(e?.message ?? ''))) {
       throw new HttpError(409, 'This record was just changed by another user. Reload and try again.');

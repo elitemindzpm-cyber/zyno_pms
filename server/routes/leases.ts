@@ -5,7 +5,7 @@ import prisma from '../lib/prisma';
 import { parsePagination, paginatedResponse } from '../lib/middleware';
 import { sendDbError } from '../lib/errors';
 import { isTenant, tenantLeaseWhere } from '../lib/tenant-policy';
-import { createLease, terminateLease, previewLeaseSettlement, calculateLateFee, isTerminatedLease, normaliseDates } from '../services/leases';
+import { createLease, assertLeaseActivationApproved, terminateLease, previewLeaseSettlement, calculateLateFee, isTerminatedLease, normaliseDates } from '../services/leases';
 
 const router = Router();
 
@@ -57,6 +57,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
       const result = await terminateLease(id, body);
       return res.json({ success: true, ...result });
     }
+    await assertLeaseActivationApproved({ id }, body);
     await assertChangeAllowed('leases', prisma.leases, { id }, body);
     await prisma.leases.updateMany({ where: { id }, data: body });
     res.json({ success: true });

@@ -20,6 +20,7 @@ const TABLE_RULES: Record<string, Rule> = {
   user_access_rights: SERVER_ONLY,
   approval_workflows: SERVER_ONLY,
   approval_decisions: SERVER_ONLY,
+  approval_held: SERVER_ONLY,
   system_configurations: ADMIN_ONLY,
   modules: ADMIN_ONLY,
   platform_subscription_plans: ADMIN_ONLY,

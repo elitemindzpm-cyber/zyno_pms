@@ -33,6 +33,8 @@ import { useAppData } from "@/lib/app-data-context";
 import { buildUnitTenantCustomers } from "@/lib/unit-tenant-customers";
 import { fetchAssets, updateAsset, db, type Asset as DbAsset } from "@/lib/db";
 import { insertVoucherOnce, postVoucherWithLines } from "@/lib/finance/voucher-persist";
+import { leaseSentForApproval } from "@/lib/access-api";
+import { HeldDocuments } from "@/components/access/held-documents";
 import { request as apiRequest } from "@/lib/api-client";
 import { getTodayIST, getCurrentISTDate, formatDateDDMMYYYY } from "@/lib/date-utils";
 import { DYNAMIC_MASTERS_UPDATED_EVENT, DynamicMastersService } from "@/lib/dynamic-masters-service";
@@ -115,6 +117,15 @@ import { getDocumentBranding } from "@/lib/document-branding";
 import { getImpersonationSession } from "@/lib/impersonation";
 import { getCurrentProfile } from "@/lib/auth-guards";
 import { exportToExcel } from "@/lib/excel-export";
+
+/** What happened to a lease sent to the server. "held": it waits for approval and is not active yet. */
+type LeaseSave = "saved" | "held" | "failed";
+/** A receipt entered with a renewal, in the form the server posts when the renewal is approved. */
+const approvalReceipt = (header: Record<string, any>, lines: Record<string, any>[]) => ({
+  voucher_number: header.voucher_number,
+  description: header.description,
+  lines: lines.map((l) => ({ account_code: l.account_code, debit: l.debit_amount, credit: l.credit_amount, description: l.description })),
+});
 
 
 type ReservationStatus = "reserved" | "converted" | "expired" | "released";
@@ -4325,6 +4336,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     });
     // Persist to DB using valid schema columns
     void (async () => {
+      let created = false;
       try {
         const uRow = await findUnitByName(lease.unit, { propertyName: lease.property });
 
@@ -4345,6 +4357,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           number_of_pdc: lease.pdcCount || monthsDiff,
           // Cheques are entered and registered by the PDC flow below; do not create placeholder schedule rows.
           pdc_schedule: "none",
+          approval_followup: { reservation_id: reservation.id },
           payment_frequency: lease.paymentFrequency || "Monthly",
           // The terms chosen in the form. They were never saved, so the agreement printed the defaults.
           maintenance_responsibility: lease.maintenanceResponsibility || undefined,
@@ -4361,6 +4374,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           customer_id: customer?.id && customer.id.length === 36 ? customer.id : undefined,
         } as any);
         if (leaseInsertError) throw new Error(leaseInsertError.message || "Lease insert failed");
+        created = true;
 
         await updateUnitForLease({
           status: "Occupied",
@@ -4376,6 +4390,16 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         window.dispatchEvent(new Event("pms_data_updated"));
         toast.success(`Lease agreement created successfully for ${lease.tenantName} (${lease.unit})!`);
       } catch (e: any) {
+        // Not created: the lease is taken off the screen and the reservation stays open.
+        if (!created) {
+          setLeases((items) => items.filter((item) => item !== lease));
+          setReservations((items) => items.map((item) => (item.id === reservation.id ? reservation : item)));
+          setUnits((items) => items.map((u) => units.find((x) => x.id === u.id && x.unit === lease.unit) ?? u));
+        }
+        if (leaseSentForApproval(e)) {
+          toast.success(`The lease for ${lease.tenantName} (${lease.unit}) was sent for approval. It becomes active after the last approval.`);
+          return;
+        }
         console.warn("DB lease sync:", e);
         toast.error(`Lease was not saved to the database: ${e?.message || "unknown error"}`);
       }
@@ -5914,6 +5938,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const newStartDate = data.startDate;
     const newEndDate = data.endDate;
     const renewedId = `l-ren-${Date.now()}`;
+    // Receipts are posted only once the lease itself is saved. If it waits for approval, they are sent along with it.
+    const receipts: ReturnType<typeof approvalReceipt>[] = [];
+    let leaseSaved: Promise<LeaseSave> = Promise.resolve("saved");
+    const postAfterLease = (header: Record<string, any>, lines: Record<string, any>[]): ReturnType<typeof postVoucherWithLines> => {
+      receipts.push(approvalReceipt(header, lines));
+      return leaseSaved.then((r) => (r === "saved" ? postVoucherWithLines(header, lines) : { ok: true }));
+    };
+    const undoRenewal = () => {
+      const before = renewals.find((r) => r.leaseId === oldLease.id);
+      setLeases((items) => items.filter((item) => item.id !== renewedId).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+      setPdcs((items) => items.filter((item) => item.leaseId !== renewedId));
+      setVouchers((items) => items.filter((item) => item.leaseId !== renewedId));
+      if (before) setRenewals((items) => items.map((item) => (item.id === before.id ? before : item)));
+    };
     const contractNo = data.contractNumber;
     const newSecurityDeposit = data.securityDeposit.newTotalDeposit;
     const depositTopUp = data.securityDeposit.topUpAmount;
@@ -5952,8 +5990,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       ...items.map((item) => (item.id === oldLease.id ? { ...item, status: "renewed" as LeaseStatus } : item)),
     ]);
 
-    // Persist renewed lease and update previous lease in PostgreSQL via DB REST API
-    void (async () => {
+    // Persist renewed lease and update the previous lease
+    leaseSaved = (async (): Promise<LeaseSave> => {
       try {
         const isOldUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(oldLease.id);
         // The server creates the renewal and marks the old lease RENEWED in one transaction; nothing is
@@ -5992,7 +6030,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           property_id: uRow?.property_id || (oldLease as any).propertyId || undefined,
           customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
         };
-        const { error: renewErr } = await db.from("leases").insert(leasePayload);
+        const { error: renewErr } = await db.from("leases").insert({ ...leasePayload, approval_followup: { vouchers: receipts } });
         if (renewErr) throw renewErr;
 
         if (uRow?.id) {
@@ -6009,11 +6047,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("pms_data_updated"));
         }
+        return "saved";
       } catch (dbErr: any) {
-        // The renewal was not saved: undo it on screen and say so, instead of leaving a lease that exists only here.
-        setLeases((items) => items.filter((item) => item.id !== renewedId).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+        undoRenewal();
+        if (leaseSentForApproval(dbErr)) {
+          toast.success(`The renewal for ${oldLease.tenantName} was sent for approval. The current lease stays as it is until then.`);
+          return "held";
+        }
+        // The renewal was not saved: it is undone on screen, instead of leaving a lease that exists only here.
         toast.error(`Renewal was not saved: ${dbErr?.message || "the server refused it"}. The original lease is unchanged.`);
         console.warn("Database lease renewal persistence notice:", dbErr);
+        return "failed";
       }
     })();
 
@@ -6084,7 +6128,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = data.securityDeposit.chequeDate || today.toISOString().split("T")[0];
-      void postVoucherWithLines({
+      void postAfterLease({
         voucher_number: `VCH-SD-${sdRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -6128,7 +6172,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       // Save it to the ledger too (it used to exist on screen only, so it never reached the Trial Balance).
       const rentDrCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const rentDrName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
-      void postVoucherWithLines({
+      void postAfterLease({
         voucher_number: `VCH-RENT-${rentRef}`,
         voucher_date: data.increasedRent.date || today.toISOString().split("T")[0],
         voucher_type: "RV",
@@ -6168,7 +6212,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       output: `New Lease ${contractNo} created with ${data.pdcs.length} PDCs registered. Deposit held: ${formatMoney(newSecurityDeposit)}. Notes: ${data.notes || "None"}`,
     });
 
-    toast.success(`New Lease ${contractNo} created successfully for ${oldLease.tenantName}!`);
+    void leaseSaved.then((r) => { if (r === "saved") toast.success(`New Lease ${contractNo} created successfully for ${oldLease.tenantName}!`); });
     handleTabChange("signatures");
   }
 
@@ -6232,6 +6276,20 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     const newStartDate = renewalResponseForm.startDate || addDays(new Date(oldLease.endDate), 1);
     const newEndDate = renewalResponseForm.endDate || addDays(new Date(oldLease.endDate), 366);
     const renewedId = `l-ren-${Date.now()}`;
+    // Receipts are posted only once the lease itself is saved. If it waits for approval, they are sent along with it.
+    const receipts: ReturnType<typeof approvalReceipt>[] = [];
+    let leaseSaved: Promise<LeaseSave> = Promise.resolve("saved");
+    const postAfterLease = (header: Record<string, any>, lines: Record<string, any>[]): ReturnType<typeof postVoucherWithLines> => {
+      receipts.push(approvalReceipt(header, lines));
+      return leaseSaved.then((r) => (r === "saved" ? postVoucherWithLines(header, lines) : { ok: true }));
+    };
+    const undoRenewal = () => {
+      const before = renewals.find((r) => r.leaseId === oldLease.id);
+      setLeases((items) => items.filter((item) => item.id !== renewedId).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+      setPdcs((items) => items.filter((item) => item.leaseId !== renewedId));
+      setVouchers((items) => items.filter((item) => item.leaseId !== renewedId));
+      if (before) setRenewals((items) => items.map((item) => (item.id === before.id ? before : item)));
+    };
     const renewalSeq = (leases.filter((l) => l.unit === oldLease.unit).length) + 1;
     const contractNo = renewalResponseForm.contractNumber || `${oldLease.contractNumber ? oldLease.contractNumber.replace(/-R\d+$/, "") : ("SLT-" + (oldLease.unit || "").replace(/\s+/g, ""))}-R${renewalSeq}`;
 
@@ -6272,7 +6330,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       setLeases((items) => [renewed!, ...items.map((item) => (item.id === oldLease.id ? { ...item, status: "renewed" as LeaseStatus } : item))]);
 
       // Persist to DB asynchronously
-      void (async () => {
+      leaseSaved = (async (): Promise<LeaseSave> => {
         try {
           const isOldUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(oldLease.id);
           // The server creates the renewal and marks the old lease RENEWED in one transaction.
@@ -6299,7 +6357,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
             property_id: uRow?.property_id || (oldLease as any).propertyId || undefined,
             customer_id: oldLease.customerId && oldLease.customerId.length === 36 ? oldLease.customerId : undefined,
           };
-          const { error: renewErr } = await db.from("leases").insert(leasePayload);
+          const { error: renewErr } = await db.from("leases").insert({ ...leasePayload, approval_followup: { vouchers: receipts } });
           if (renewErr) throw renewErr;
 
           if (uRow?.id) {
@@ -6317,10 +6375,17 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("pms_data_updated"));
           }
+          return "saved";
         } catch (dbErr: any) {
-          setLeases((items) => items.filter((item) => item.id !== renewed!.id).map((item) => (item.id === oldLease.id ? { ...item, status: oldLease.status } : item)));
+          undoRenewal();
+          if (leaseSentForApproval(dbErr)) {
+            toast.success(`The renewal for ${oldLease.tenantName} was sent for approval. The current lease stays as it is until then.`);
+            return "held";
+          }
+          // The renewal was not saved: it is undone on screen, instead of leaving a lease that exists only here.
           toast.error(`Renewal was not saved: ${dbErr?.message || "the server refused it"}. The original lease is unchanged.`);
           console.warn("Database lease renewal persistence notice:", dbErr);
+          return "failed";
         }
       })();
     } else {
@@ -6411,7 +6476,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.rentPaymentDate || today.toISOString().split("T")[0];
-      void postVoucherWithLines({
+      void postAfterLease({
         voucher_number: `VCH-RENT-${rentRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -6473,7 +6538,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       const drCode = isPdc ? "12900001" : isCash ? "12100001" : "12000001";
       const drName = isPdc ? "Rent PDC In Hand" : isCash ? "Cash in Hand / Operating Cash" : "Bank Operating Account (QNB)";
       const postingDate = renewalResponseForm.securityChequeDate || today.toISOString().split("T")[0];
-      void postVoucherWithLines({
+      void postAfterLease({
         voucher_number: `VCH-SD-${sdRef}`,
         voucher_date: postingDate,
         voucher_type: "RV",
@@ -6515,7 +6580,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       output: `Renewal completed. Provisions executed: ${provisionsSummary.join(", ") || "Decision recorded"}. Notes: ${renewalResponseForm.notes || "None"}`,
     });
 
-    toast.success(`Lease renewed for ${oldLease.tenantName}! ${provisionsSummary.join(" | ")}`);
+    void leaseSaved.then((r) => { if (r === "saved") toast.success(`Lease renewed for ${oldLease.tenantName}! ${provisionsSummary.join(" | ")}`); });
     if (renewalResponseForm.createNewLease) {
       handleTabChange("signatures");
     }
@@ -15584,6 +15649,8 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       {/* ── PAGE HEADER ───────────────────────────────────────────── */}
 
       {/* ── DYNAMIC CONTEXTUAL PAGE HEADER & SUB-MODULE CARDS ───────────────────────────────────────────── */}
+
+      <HeldDocuments types={["LEASE"]} hideWhenEmpty />
 
       {activeTab === "customers" && (
         <>

@@ -1,4 +1,4 @@
-// Administrator screen: create approval workflows for purchase requests and purchase orders.
+// Administrator screen: create approval workflows.
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, GitBranch, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,7 +16,11 @@ import {
   type DocumentType, type StaffUser, type Workflow, type WorkflowStep,
 } from "@/lib/access-api";
 
-const TYPES: Record<DocumentType, string> = { PURCHASE_REQUEST: "Purchase Request", PURCHASE_ORDER: "Purchase Order" };
+const TYPES: Record<DocumentType, string> = {
+  PURCHASE_REQUEST: "Purchase Request", PURCHASE_ORDER: "Purchase Order",
+  SUPPLIER_INVOICE: "Supplier Invoice", SUPPLIER_PAYMENT: "Supplier Payment", LEASE: "Lease or Renewal",
+};
+const HELD = ["SUPPLIER_INVOICE", "SUPPLIER_PAYMENT", "LEASE"];
 type Draft = Omit<Workflow, "id"> & { id?: string };
 const newStep = (n: number): WorkflowStep => ({ name: `Step ${n}`, approver_ids: [], min_amount: 0 });
 
@@ -147,6 +151,13 @@ export function WorkflowManager() {
                   </Select>
                 </div>
               </div>
+              {HELD.includes(draft.document_type) && (
+                <p className="text-sm text-muted-foreground">
+                  {draft.document_type === "LEASE"
+                    ? "New leases and renewals are not created until the last approval. The amount is the rent for the whole term."
+                    : "Nothing is posted to the ledger until the last approval. The last approver confirms the ledger date."}
+                </p>
+              )}
               <div className="flex items-center gap-3">
                 <Switch id="wf-active" checked={draft.is_active} onCheckedChange={(v) => setDraft({ ...draft, is_active: v })} />
                 <Label htmlFor="wf-active" className="font-normal">Active. This replaces any other active workflow for the same document.</Label>

@@ -12,9 +12,10 @@ import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
 import { approvesDocument } from '../lib/approval-rules';
 import { activeWorkflow } from '../services/workflows';
+import { assertNotUnapprovedPayment } from '../services/held-approvals';
 import { asksPrivateField, hidePrivateFields, ownEmployeeIds, readPlan, seesPay } from '../lib/read-access';
 import type { Area } from '../lib/user-access';
-import { createLease, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
+import { createLease, assertLeaseActivationApproved, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
 import { assertInsertAllowed, assertChangeAllowed } from '../lib/module-periods';
@@ -542,6 +543,9 @@ router.post('/:table/insert', async (req: Request, res: Response) => {
       return res.status(400).json({ data: null, error: 'No data provided for insert' });
     }
     await assertInsertAllowed(modelName, data);
+    if (modelName === 'fin_voucher_lines') {
+      await assertNotUnapprovedPayment([data].flat().filter(Boolean).map((l: any) => ({ account_code: l.account_code, debit: l.debit_amount, credit: l.credit_amount })));
+    }
 
     if (modelName === 'customers') {
       const rows = Array.isArray(data) ? data : [data];
@@ -626,6 +630,7 @@ router.post('/:table/update', async (req: Request, res: Response) => {
     if (modelName === 'maintenance_work_orders' && await prisma.maintenance_work_orders.count({ where: { AND: [where, { status: 'closed' }] } })) {
       throw new HttpError(409, 'A closed work order cannot be changed');
     }
+    if (modelName === 'leases') await assertLeaseActivationApproved(where, data);
     await assertChangeAllowed(modelName, model, where, data);
 
     // D5: Block edits to posted vouchers, posted accounting events, and their lines.

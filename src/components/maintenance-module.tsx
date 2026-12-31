@@ -1457,7 +1457,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       const totalAmt = inv.amount;
 
       // Post the AP invoice through the backend (database + ledger) instead of a browser-side cache.
-      void createApInvoiceOnBackend({
+      const posted = createApInvoiceOnBackend({
         invoice_no: inv.invoice_no,
         vendor: inv.vendor,
         date: inv.date,
@@ -1468,8 +1468,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         property: inv.property || "Unassigned",
       });
 
-      // Also register in centralized ApInvoicesApi cache so Vendor Management -> Financials -> AP Invoices reflects it
-      void ApInvoicesApi.create({
+      // Also list it in Vendor Management -> Financials -> AP Invoices, unless it still waits for approval
+      void posted.then((r) => r !== "held" && ApInvoicesApi.create({
         invoice_number: inv.invoice_no,
         vendor_id: inv.vendor,
         vendor_name: inv.vendor,
@@ -1491,7 +1491,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
         unit_ref: inv.unit_ref,
         expense_gl_account: inv.account,
         expense_gl_code: inv.account_code,
-      });
+      }));
 
       // Dispatch cross-module sync event
       window.dispatchEvent(new Event("finance_vouchers_updated"));
