@@ -133,7 +133,10 @@ export function AppShell({
 
   // ── Active-state helpers ────────────────────────────────────────────────────
   function isItemActive(item: NavItem): boolean {
-    const pathOk = item.to !== "/" && (pathname === item.to || pathname.startsWith(item.to as string));
+    const to = item.to as string;
+    // A console's home ("/admin") is a prefix of all its pages, so it only matches exactly.
+    const isHome = to.split("/").length === 2;
+    const pathOk = to !== "/" && (pathname === to || (!isHome && pathname.startsWith(`${to}/`)));
     if (item.search?.tab) return pathOk && searchParams?.tab === item.search.tab;
     return pathOk;
   }

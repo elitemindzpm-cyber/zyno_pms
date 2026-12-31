@@ -688,7 +688,7 @@ function DocumentBrandingPage() {
 
         {/* ── TAB 1: GLOBAL BRANDING & SIGNATURE ASSETS ── */}
         <TabsContent value="global" className="space-y-6 pt-4">
-          <div className="grid grid-cols-2 lg:grid-cols-12 gap-6 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left: Uploads & Signatures */}
             <div className="lg:col-span-7 space-y-6">
               {/* Header Letterhead Upload */}
@@ -1210,7 +1210,7 @@ function DocumentBrandingPage() {
             const sub = branding.submodules[subKey];
             return (
               <TabsContent key={subKey} value={subKey} className="space-y-6 pt-4">
-                <div className="grid grid-cols-2 lg:grid-cols-12 gap-6 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   {/* Left Column: Submodule Controls & Image Sizing */}
                   <div className="lg:col-span-6 space-y-5">
                     

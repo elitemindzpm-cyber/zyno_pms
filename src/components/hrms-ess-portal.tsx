@@ -512,7 +512,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
 
       {/* ── TAB 1: MY PROFILE / DOSSIER ────────────────────────────────────────── */}
       {activeTab === "my_details" && (
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle className="text-base font-semibold">Personal & Organizational Dossier</CardTitle>

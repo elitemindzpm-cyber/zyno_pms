@@ -53,12 +53,12 @@ function CashierDashboard() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Cashier Operations</h1>
           <p className="text-muted-foreground mt-1">Manage daily collections and post-dated cheques.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="gap-1 text-green-700 border-green-300 bg-green-50">
             <Wifi className="h-3 w-3" />
             Live Sync

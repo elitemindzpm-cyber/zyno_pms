@@ -115,7 +115,7 @@ function LeasePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Unit Details */}
         <Card className="lg:col-span-2">
           <CardHeader className="pb-3">

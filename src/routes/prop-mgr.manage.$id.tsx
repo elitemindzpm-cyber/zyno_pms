@@ -726,7 +726,7 @@ export function ManagePropertyPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-8 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
 
         {/* ── Left Column: Property Edit Form ── */}
         <div className="lg:col-span-2 space-y-6">

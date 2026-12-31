@@ -206,8 +206,8 @@ function DynamicMasterPanel({
         </div>
       </div>
 
-      <div className="flex items-center justify-between mb-4">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="relative sm:flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder={`Search ${definition.label}...`}
@@ -216,7 +216,7 @@ function DynamicMasterPanel({
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <Button size="sm" className="gap-2 ml-3 bg-teal-600 hover:bg-teal-700 text-white" onClick={openAdd}>
+        <Button size="sm" className="gap-2 bg-teal-600 hover:bg-teal-700 text-white" onClick={openAdd}>
           <Plus className="h-4 w-4" /> Add New {definition.label}
         </Button>
       </div>

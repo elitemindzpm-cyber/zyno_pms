@@ -35,14 +35,6 @@ const statusColors: Record<string, string> = {
   rejected: "bg-red-100 text-red-700",
 };
 
-const SEED_APPROVALS: Omit<ApprovalRequest, "id" | "created_at" | "updated_at">[] = [
-  { target_record_id: "00000000-0000-4000-8000-000000000011", target_table: "deposit_deductions", requested_by: "Property Manager", amount: 1500, status: "pending", notes: "Damage deduction from security deposit for unit A-1201 — broken AC remote, repainted walls" },
-  { target_record_id: "00000000-0000-4000-8000-000000000012", target_table: "discount_overrides", requested_by: "Leasing Agent", amount: 500, status: "pending", notes: "Monthly rent discount for tenant Sara Al-Qahtani — unit V-07. Requesting 3-month discount of $500/mo to retain long-term tenant" },
-  { target_record_id: "00000000-0000-4000-8000-000000000013", target_table: "maintenance_escalations", requested_by: "Facilities Manager", amount: 4500, status: "pending", notes: "Emergency elevator repair — OTIS parts replacement required. Exceeds $2,000 pre-approval threshold." },
-  { target_record_id: "00000000-0000-4000-8000-000000000014", target_table: "rent_waivers", requested_by: "Property Manager", amount: 4500, status: "approved", notes: "Waiver of June rent for Khalid Al-Mutairi — unit uninhabitable due to water damage. Insurance claim pending." },
-  { target_record_id: "00000000-0000-4000-8000-000000000015", target_table: "lease_terminations", requested_by: "Legal", amount: 0, status: "rejected", notes: "Early termination request for Omar Industries LLC (C-2210). Rejected — contract penalty clause not met." },
-];
-
 function ApprovalsPage() {
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +42,6 @@ function ApprovalsPage() {
   const [showNew, setShowNew] = useState(false);
   const [reviewItem, setReviewItem] = useState<ApprovalRequest | null>(null);
   const [saving, setSaving] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const [reviewNotes, setReviewNotes] = useState("");
 
   const [form, setForm] = useState({
@@ -70,25 +61,6 @@ function ApprovalsPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  // Auto-seed approvals when none exist
-  useEffect(() => {
-    if (!loading && requests.length === 0) {
-      seedApprovals();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
-
-  async function seedApprovals() {
-    setSeeding(true);
-    try {
-      for (const a of SEED_APPROVALS) {
-        await createApprovalRequest(a);
-      }
-      await load();
-    } catch (e: any) { console.error(e.message); }
-    finally { setSeeding(false); }
-  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -140,8 +112,6 @@ function ApprovalsPage() {
           </Button>
         </div>
       </div>
-
-      {/* Auto-seed approvals when empty handled in effect below */}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
@@ -198,7 +168,7 @@ function ApprovalsPage() {
           ) : filtered.length === 0 ? (
             <div className="p-12 text-center text-muted-foreground">
               <ShieldCheck className="h-10 w-10 mx-auto mb-3 opacity-30" />
-              <p>No requests in this category. Click "Seed Sample Data" to get started.</p>
+              <p>No requests in this category.</p>
             </div>
           ) : (
             <div className="divide-y divide-border">

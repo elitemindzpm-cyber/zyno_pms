@@ -2666,7 +2666,7 @@ export function PdcManagement() {
             </div>
 
             {/* Sub-row: Date Range & Search & Sort Order */}
-            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 pt-1 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
               <div className="sm:col-span-4 relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
