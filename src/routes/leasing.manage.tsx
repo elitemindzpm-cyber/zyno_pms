@@ -77,7 +77,7 @@ function HostLeases() {
         </div>
         <CardContent className="p-0">
           <div className="max-h-[32rem] overflow-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm whitespace-nowrap">
               <thead className="border-y border-border bg-muted/10">
                 <tr>
                   {["Ref", "Tenant", "Unit", "Start", "End", "Monthly Rent", "Status"].map((heading) => (
