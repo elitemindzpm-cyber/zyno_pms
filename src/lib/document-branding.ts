@@ -1,5 +1,6 @@
 import { kvStore } from "@/lib/kv-store";
 import { getTenantId } from "@/lib/api-client";
+import { savedAcknowledgement } from "@/lib/receipt-heading";
 /**
  * document-branding.ts
  * Manages organization branding assets (Header Image / Letterhead, Authorized Signature, Company Stamp, and Legal Document Templates)
@@ -142,10 +143,10 @@ const DEFAULT_TOKEN_SUBMODULE: SubmoduleDocBranding = {
 };
 
 const DEFAULT_ACKNOWLEDGEMENT_SUBMODULE: SubmoduleDocBranding = {
-  documentTitle: "PAYMENT & TOKEN ACKNOWLEDGEMENT RECEIPT",
-  documentSubtitle: "Official Transaction & Security Booking Acknowledgment",
-  documentTitleAr: "إيصال إقرار واستلام دفعة الحجز",
-  documentSubtitleAr: "إقرار رسمي باستلام عربون حجز الوحدة العقارية",
+  documentTitle: "RECEIPT",
+  documentSubtitle: "",
+  documentTitleAr: "إيصال",
+  documentSubtitleAr: "",
   bannerImageUrl: null,
   bannerHeight: 120,
   bannerWidthPercent: 100,
@@ -278,7 +279,7 @@ export function getDocumentBranding(): DocumentBranding {
       submodules: {
         receiptVoucher: { ...base.submodules.receiptVoucher, ...(parsed.submodules?.receiptVoucher || {}) },
         tokenHandover: { ...base.submodules.tokenHandover, ...(parsed.submodules?.tokenHandover || {}) },
-        acknowledgementReceipt: { ...base.submodules.acknowledgementReceipt, ...(parsed.submodules?.acknowledgementReceipt || {}) },
+        acknowledgementReceipt: { ...base.submodules.acknowledgementReceipt, ...savedAcknowledgement(parsed.submodules?.acknowledgementReceipt) },
         leaseAgreement: { ...base.submodules.leaseAgreement, ...(parsed.submodules?.leaseAgreement || {}) },
       },
     };

@@ -18,7 +18,7 @@ import {
   Users, Plus, Pencil, Trash2, RefreshCw, Search, Building2,
   Phone, Mail, CreditCard, Star, CheckCircle2, AlertTriangle,
   FileText, Shield, ShieldCheck, Banknote, TrendingUp, BarChart3, Activity,
-  ChevronRight, Info, CheckCheck, Clock, DollarSign,
+  ChevronRight, Info, CheckCheck, Clock, 
   Upload, History, ShoppingBag, Eye, FileUp, Paperclip, FileCheck, Layers,
   FileSpreadsheet, Download, Loader2
 } from "lucide-react";
@@ -41,7 +41,7 @@ type APInvoice = ProcApInvoice;
 const VENDOR_TABS = [
   { key: "master",        label: "Vendor Master",      icon: Users,      color: "text-violet-500" },
   { key: "invoices",      label: "AP Invoices",        icon: FileText,   color: "text-cyan-500"   },
-  { key: "advances",      label: "Vendor Advances",    icon: DollarSign, color: "text-emerald-500"},
+  { key: "advances",      label: "Vendor Advances",    icon: Banknote, color: "text-emerald-500"},
   { key: "payments",      label: "Payment History",    icon: CreditCard, color: "text-rose-500"   },
   { key: "performance",   label: "Supplier Scorecard", icon: TrendingUp, color: "text-indigo-500" },
 ] as const;
@@ -655,7 +655,7 @@ async function handleSaveInvoice() {
                 className="text-muted-foreground border-dashed gap-1"
                 onClick={() => toast.info("Vendor advances are disbursed and booked exclusively by the Finance Team under Finance → Payment Vouchers.")}
               >
-                <DollarSign className="mr-1.5 h-4 w-4 text-emerald-500" /> Advance Disbursed by Finance
+                <Banknote className="mr-1.5 h-4 w-4 text-emerald-500" /> Advance Disbursed by Finance
               </Button>
             )}
             {activeTab === "invoices" && <Button size="sm" onClick={() => setShowInvoiceModal(true)}><Plus className="mr-2 h-4 w-4" /> New AP Invoice</Button>}
@@ -1550,7 +1550,7 @@ async function handleSaveInvoice() {
         >
           <DialogHeader className="p-5 pb-3 border-b">
             <DialogTitle className="flex items-center gap-2 text-base">
-              <DollarSign className="h-5 w-5 text-emerald-600" />
+              <Banknote className="h-5 w-5 text-emerald-600" />
               Disburse Advance Payment to Vendor
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -2074,7 +2074,7 @@ async function handleSaveInvoice() {
                           <div className="p-3 rounded-lg bg-violet-500/10 border-2 border-violet-500/30 space-y-2">
                             <div className="flex items-center justify-between">
                               <p className="text-xs font-bold text-violet-700 dark:text-violet-400 flex items-center gap-1.5">
-                                <DollarSign className="h-3.5 w-3.5" />
+                                <Banknote className="h-3.5 w-3.5" />
                                 Step 1 — Apply Vendor Advance (First Priority)
                               </p>
                               <span className="text-[10px] font-mono bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-400 px-2 py-0.5 rounded border border-violet-300/40">

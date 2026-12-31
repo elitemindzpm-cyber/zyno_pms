@@ -14,7 +14,7 @@ import {
   Trash2, 
   Plus, 
   FileText, 
-  DollarSign, 
+  Banknote, 
   PenLine, 
   Download,
   Building,

@@ -71,6 +71,7 @@ const ARABIC_DICTIONARY: Record<string, string> = {
   "Payment & Rent Collection Voucher": "سند تحصيل الإيجار والدفعات المالية",
   "TOKEN & KEY HANDOVER CERTIFICATE": "محضر تسليم المفاتيح وعربون الحجز",
   "Unit Handover & Security Token Confirmation": "إقرار استلام الوحدة السكنية وبطاقات الدخول",
+  "RECEIPT": "إيصال",
   "PAYMENT & TOKEN ACKNOWLEDGEMENT RECEIPT": "إيصال إقرار واستلام دفعة الحجز",
   "Official Transaction & Security Booking Acknowledgment": "إقرار رسمي باستلام عربون حجز الوحدة العقارية",
   "RESIDENTIAL & COMMERCIAL LEASE AGREEMENT": "عقد إيجار سكني وتجاري موحد",

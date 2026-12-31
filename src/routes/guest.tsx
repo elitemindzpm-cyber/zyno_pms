@@ -47,11 +47,6 @@ export const Route = createFileRoute("/guest")({
 const MOCK_GUEST_ID = "00000000-0000-4000-8000-000000000002";
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&q=80&w=800";
 
-const payments = [
-  { receipt: "RCP-10421", date: "May 28, 2026", method: "Visa •••• 4242", amount: "$1,180", status: "Paid" },
-  { receipt: "RCP-10422", date: "Jun 28, 2026", method: "Mastercard •••• 8812", amount: "$1,180", status: "Due" },
-];
-
 const facilities = [
   { name: "Swimming Pool", hours: "06:00 - 22:00", status: "Confirmed", slot: "Tomorrow, 08:00 AM" },
   { name: "Gym", hours: "24 Hours", status: "Pending", slot: "Waiting List" },
@@ -85,14 +80,6 @@ type GuestDocument = {
   status: "Verified" | "Ready" | "Updated" | "Needs review" | "Signed";
 };
 
-type GuestPayment = {
-  receipt: string;
-  date: string;
-  method: string;
-  amount: string;
-  status: "Completed" | "Due" | "Scheduled";
-};
-
 type SupportItem = {
   ref: string;
   subject: string;
@@ -114,12 +101,6 @@ const initialGuestDocuments: GuestDocument[] = [
   { name: "Booking confirmation", size: "112 KB", date: "2026-06-22", action: "Download", status: "Ready" },
   { name: "Arrival instructions", size: "86 KB", date: "2026-06-23", action: "Download", status: "Updated" },
   { name: "House rules acknowledgement - sign required", size: "44 KB", date: "Pending", action: "Sign", status: "Needs review" },
-];
-
-const initialPayments: GuestPayment[] = [
-  { receipt: "GST-10421", date: "2026-06-18", method: "Visa", amount: "$420", status: "Completed" },
-  { receipt: "GST-10422", date: "2026-06-28", method: "Card", amount: "$1,180", status: "Due" },
-  { receipt: "GST-10423", date: "Check-in", method: "Hold", amount: "$300", status: "Scheduled" },
 ];
 
 const initialSupportItems: SupportItem[] = [
@@ -275,14 +256,7 @@ function GuestDashboard() {
                 </PortalCard>
 
                 <PortalCard title="Next payment" description="Balance due before arrival.">
-                  <p className="mt-2 text-3xl font-semibold">$1,180</p>
-                  <p className="text-xs text-[#53615e]">Due Jun 28, 2026 - Stay balance</p>
-                  <div className="mt-5 space-y-3 text-sm">
-                    <Row k="Method" v="Card ending 4242" />
-                    <Row k="Reference" v="GST-10422" />
-                    <Row k="Security hold" v="$300 at check-in" />
-                  </div>
-                  <Button className="mt-5 w-full bg-[#004d48] hover:bg-[#003f3b]">Pay now</Button>
+                  <p className="text-sm text-[#53615e]">No payment due.</p>
                 </PortalCard>
               </div>
             </TabsContent>
@@ -363,31 +337,8 @@ function GuestDashboard() {
 
             <TabsContent value="payments" className="m-0 space-y-5">
               <PageTitle title="Payments" />
-              <div className="rounded-lg border border-[#e5c478] bg-white p-6 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.18em] text-[#40524f]">Next balance</p>
-                    <p className="mt-1 text-3xl font-semibold">$1,180</p>
-                    <p className="text-sm text-[#53615e]">Due Jun 28, 2026 - Reference GST-10422</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button className="bg-[#004d48] hover:bg-[#003f3b]">Pay with card</Button>
-                    <Button variant="outline">Pay with bank</Button>
-                    <Button variant="ghost">Set up auto-pay</Button>
-                  </div>
-                </div>
-              </div>
               <PortalCard title="Payment history" description="All receipts on your guest account">
-                <DataTable
-                  columns={["Receipt", "Date", "Method", "Amount", "Status"]}
-                  rows={payments.map((payment) => [
-                    payment.receipt,
-                    payment.date,
-                    <SoftBadge key="method" label={payment.method} />,
-                    <span key="amount" className="font-semibold">{payment.amount}</span>,
-                    <SoftBadge key="status" label={payment.status} tone={payment.status === "Due" ? "warning" : "success"} />,
-                  ])}
-                />
+                <p className="text-sm text-[#53615e]">No payments recorded yet.</p>
               </PortalCard>
             </TabsContent>
 
@@ -530,7 +481,7 @@ function ActiveStay({ booking }: { booking: Booking }) {
           <StayFact label="Check-in" value={formatDate(booking.check_in)} />
           <StayFact label="Check-out" value={formatDate(booking.check_out)} />
           <StayFact label="Guests" value={String(booking.guests_count)} />
-          <StayFact label="Total" value={`$${booking.total_price}`} />
+          <StayFact label="Total" value={`QAR ${booking.total_price}`} />
         </div>
         <Button asChild className="mt-5 bg-[#004d48] hover:bg-[#003f3b]">
           <Link to="/guest">View property</Link>
@@ -552,7 +503,7 @@ function BookingRow({ booking }: { booking: Booking }) {
       </div>
       <span>{formatShortDate(booking.check_in)} - {formatShortDate(booking.check_out)}</span>
       <span>{booking.guests_count} guests</span>
-      <span className="font-semibold">${booking.total_price}</span>
+      <span className="font-semibold">QAR {booking.total_price}</span>
       <Badge variant="outline" className={status.className}>{status.label}</Badge>
     </div>
   );
@@ -596,25 +547,6 @@ function PageTitle({ title, description }: { title: string; description?: string
     <div>
       <h2 className="text-base font-semibold">{title}</h2>
       {description && <p className="mt-1 text-sm text-[#40524f]">{description}</p>}
-    </div>
-  );
-}
-
-function DataTable({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
-  return (
-    <div className="-m-6 overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead className="bg-[#f4f2ec] text-left text-[11px] uppercase tracking-[0.12em] text-[#40524f]">
-          <tr>{columns.map((column) => <th key={column} className="px-6 py-3 font-medium">{column}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={rowIndex} className="border-t border-[#d9ded8]">
-              {row.map((cell, cellIndex) => <td key={cellIndex} className="px-6 py-3">{cell}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

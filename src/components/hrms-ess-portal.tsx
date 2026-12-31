@@ -1,7 +1,7 @@
 import { showDate } from "@/lib/date-utils";
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  User, Calendar, Clock, DollarSign, Award, Receipt, FileText, Send,
+  User, Calendar, Clock, Banknote, Award, Receipt, FileText, Send,
   Plus, CheckCircle2, XCircle, AlertTriangle, Download, Eye, EyeOff, Lock,
   BookOpen, HelpCircle, LogOut, MessageSquare, Briefcase, RefreshCw,
   Search, Shield, Layers, UploadCloud, ChevronRight, CreditCard, Key,
@@ -446,7 +446,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
     attendance: { title: "Punch Attendance & Timesheet", subtitle: "Live biometric / web punch clock, work hour calculations, and overtime tracking", icon: Clock },
     leaves: { title: "Apply Leave", subtitle: "Submit leave requests and track leave balance quotas across cycles", icon: Calendar },
     cancel_leave: { title: "Cancel Leave", subtitle: "Cancel pending or approved leave requests before commencement", icon: XCircle },
-    payslips: { title: "My Payslips", subtitle: "Disbursed monthly payroll slips with component breakdown and PDF receipts", icon: DollarSign },
+    payslips: { title: "My Payslips", subtitle: "Disbursed monthly payroll slips with component breakdown and PDF receipts", icon: Banknote },
     statutory_gratuity: { title: "Statutory & Gratuity", subtitle: "Qatar Labor Law compliance, 0% Tax, WPS, and EOSB Gratuity accrual", icon: ShieldCheck },
     tax_declaration: { title: "Statutory & Gratuity", subtitle: "Qatar Labor Law compliance, 0% Tax, WPS, and EOSB Gratuity accrual", icon: ShieldCheck },
     expenses: { title: "Claim Expense", subtitle: "Submit travel reimbursements, client entertainment, and petty claims", icon: Receipt },
@@ -584,7 +584,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
                 className="w-full text-xs gap-1.5 mt-2"
                 onClick={() => setActiveTab("payslips")}
               >
-                <DollarSign className="h-3.5 w-3.5" /> View Detailed Payslips
+                <Banknote className="h-3.5 w-3.5" /> View Detailed Payslips
               </Button>
             </CardContent>
           </Card>
@@ -1177,7 +1177,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
             <Card className="p-4 bg-card/60 border-l-4 border-l-primary">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Net Pay (Latest)</span>
-                <DollarSign className="h-4 w-4 text-primary" />
+                <Banknote className="h-4 w-4 text-primary" />
               </div>
               <div className="text-2xl font-bold mt-2 text-foreground">
                 {myPayslips[0]?.net?.toLocaleString() ?? "—"} <span className="text-xs text-muted-foreground font-normal">QAR</span>
@@ -1223,7 +1223,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
                 <div>
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-primary" /> Payroll Disbursement History
+                    <Banknote className="h-4 w-4 text-primary" /> Payroll Disbursement History
                   </CardTitle>
                   <CardDescription>Monthly salary slips with full component breakdown and PDF downloads</CardDescription>
                 </div>
@@ -1362,7 +1362,7 @@ export function HrmsEssPortal({ currentEmployee, activeTabProp }: HrmsEssPortalP
               {/* Statutory Computation Summary */}
               <div className="p-4 rounded-xl border bg-card/60 space-y-4">
                 <h4 className="text-sm font-bold flex items-center gap-2">
-                  <DollarSign className="h-4 w-4 text-primary" /> End-of-Service Benefit (EOSB) Accrual Snapshot
+                  <Banknote className="h-4 w-4 text-primary" /> End-of-Service Benefit (EOSB) Accrual Snapshot
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
                   <div className="p-3 rounded-lg border bg-muted/20">

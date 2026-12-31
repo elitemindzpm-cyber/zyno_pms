@@ -3,7 +3,7 @@ import { kvStore } from "@/lib/kv-store";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { ExcelImportEmbedded } from "@/components/excel-import-embedded";
 import {
-  Users, Building2, Briefcase, Calendar, Clock, DollarSign, Award,
+  Users, Building2, Briefcase, Calendar, Clock, Banknote, Award,
   Receipt, ShieldCheck, LogOut, Megaphone, HelpCircle, Plus, Search,
   Filter, Download, CheckCircle2, XCircle, AlertTriangle, Eye, RefreshCw,
   FileText, ArrowRight, UserCheck, ChevronRight, ChevronLeft, X, Settings, Trash2, Edit3, Send,
@@ -65,7 +65,7 @@ const HRMS_TABS = [
   { key: "employees", label: "Employees", icon: UserCheck, color: "text-emerald-500", bg: "bg-emerald-500/10" },
   { key: "attendance", label: "Attendance & Shifts", icon: Clock, color: "text-purple-500", bg: "bg-purple-500/10" },
   { key: "leaves", label: "Leave Management", icon: Calendar, color: "text-amber-500", bg: "bg-amber-500/10" },
-  { key: "payroll", label: "Payroll & Salary", icon: DollarSign, color: "text-teal-500", bg: "bg-teal-500/10" },
+  { key: "payroll", label: "Payroll & Salary", icon: Banknote, color: "text-teal-500", bg: "bg-teal-500/10" },
   { key: "performance", label: "Performance / KPA", icon: Award, color: "text-rose-500", bg: "bg-rose-500/10" },
   { key: "expenses", label: "Expenses & Claims", icon: Receipt, color: "text-indigo-500", bg: "bg-indigo-500/10" },
   { key: "exit_lifecycle", label: "Exit & FNF", icon: LogOut, color: "text-red-500", bg: "bg-red-500/10" },
@@ -1336,7 +1336,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                   className="w-full justify-start gap-2.5 h-11"
                   onClick={() => setShowCreatePayrollModal(true)}
                 >
-                  <DollarSign className="h-4 w-4 text-teal-600" /> Start Monthly Payroll Run
+                  <Banknote className="h-4 w-4 text-teal-600" /> Start Monthly Payroll Run
                 </Button>
                 <Button
                   variant="outline"
@@ -2281,7 +2281,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                     {paginatedPayslips.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={10} className="text-center py-10 text-muted-foreground text-sm">
-                          <DollarSign className="h-8 w-8 mx-auto mb-2 text-muted-foreground/40" />
+                          <Banknote className="h-8 w-8 mx-auto mb-2 text-muted-foreground/40" />
                           {payrollSearch
                             ? "No payslips match your search query."
                             : "No payslips calculated for this cycle yet. Click \"Calculate Salary & Leave Pay\" above."}
@@ -2686,7 +2686,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                               className="h-8 text-xs bg-primary text-primary-foreground gap-1.5"
                               onClick={() => handleApproveAndPostFnfToGL(fnf)}
                             >
-                              <DollarSign className="h-3.5 w-3.5" /> Post to GL & Disburse
+                              <Banknote className="h-3.5 w-3.5" /> Post to GL & Disburse
                             </Button>
                           )}
                           {fnf.status === "Disbursed" && (
@@ -2795,7 +2795,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
                   },
                   {
                     group: "Payroll & Financials",
-                    icon: DollarSign,
+                    icon: Banknote,
                     color: "text-violet-500",
                     items: [
                       { key: "currencies", label: "Currencies & Multi-FX" },
@@ -3612,7 +3612,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           <DialogHeader>
             <div className="flex items-center gap-2">
               <div className="h-9 w-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
-                <DollarSign className="h-5 w-5" />
+                <Banknote className="h-5 w-5" />
               </div>
               <div>
                 <DialogTitle className="text-base font-bold">Initialize Payroll Cycle</DialogTitle>

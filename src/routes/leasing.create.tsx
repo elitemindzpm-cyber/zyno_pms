@@ -337,145 +337,19 @@ type AuditEvent = {
 
 const today = new Date("2026-07-16");
 
-const initialUnits: Unit[] = [
-  { id: "u1", property: "Old Salata - Residence No:23", unit: "AAA - GF2", status: "Available", rent: 5500 },
-  { id: "u2", property: "Old Salata - Residence No:23", unit: "AAA - Flat16", status: "Occupied", rent: 5100 },
-  { id: "u3", property: "Old Salata - Residence No:13", unit: "Old Salata 2 - Flat04", status: "Available", rent: 4300 },
-  { id: "u4", property: "Old Salata - Residence No:23", unit: "AAA - Flat21", status: "Occupied", rent: 6400 },
-];
+const initialUnits: Unit[] = [];
 
-const initialCustomers: Customer[] = [
-  {
-    id: "c1",
-    name: "Mr. Hafeez Shaik",
-    type: "individual",
-    qatarId: "QID-28475630123",
-    passport: "P9823114",
-    crNumber: "",
-    nationality: "Indian",
-    mobile: "+974 5511 2200",
-    email: "hafeez@example.com",
-    permanentAddress: "Chennai, India",
-    localAddress: "Old Salata, Doha, Qatar",
-    authorizedSignatory: "",
-    emergencyContact: "+974 5511 9900 (Spouse)",
-    employerInfo: "ABC Contracting WLL",
-    status: "active",
-  },
-  {
-    id: "c2",
-    name: "M/S. Al Ameen Real Estate",
-    type: "company",
-    qatarId: "",
-    passport: "",
-    crNumber: "CR-779214",
-    nationality: "Qatari",
-    mobile: "+974 4477 8800",
-    email: "accounts@alameen.qa",
-    permanentAddress: "",
-    localAddress: "West Bay, Doha, Qatar",
-    authorizedSignatory: "Mr. Khalid Al Ameen",
-    emergencyContact: "+974 4477 9900",
-    employerInfo: "Al Ameen Real Estate LLC",
-    status: "active",
-  },
-];
+const initialCustomers: Customer[] = [];
 
-const initialReservations: Reservation[] = [
-  {
-    id: "r1",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - GF2",
-    tenantName: "Mr. Abdullah Saleh",
-    agent: "Marketing Agent",
-    agentContact: "+974 5566 7788",
-    startDate: "2026-08-01",
-    endDate: "2027-07-31",
-    proposedLeasePeriod: "12 months",
-    validUntil: "2026-07-22",
-    rent: 5500,
-    status: "reserved",
-    remarks: "Awaiting QID and salary certificate",
-  },
-];
+const initialReservations: Reservation[] = [];
 
-const initialDocuments: TenantDocument[] = [
-  { id: "d1", customerId: "c1", name: "Qatar ID", mandatory: true, status: "verified", issueDate: "2021-04-10", expiryDate: "2027-04-20", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d2", customerId: "c1", name: "Passport copy", mandatory: true, status: "verified", issueDate: "2019-12-01", expiryDate: "2029-12-10", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d3", customerId: "c1", name: "Security deposit proof", mandatory: true, status: "pending", issueDate: "", expiryDate: "", reviewer: "", remarks: "Cashier receipt pending" },
-  { id: "d4", customerId: "c2", name: "Commercial Registration", mandatory: true, status: "verified", issueDate: "2021-01-15", expiryDate: "2026-12-31", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d5", customerId: "c2", name: "Computer Card", mandatory: true, status: "info_required", issueDate: "", expiryDate: "2026-10-10", reviewer: "Leasing Dept", remarks: "Need renewed copy" },
-];
+const initialDocuments: TenantDocument[] = [];
 
-const initialLeases: Lease[] = [
-  {
-    id: "l1",
-    customerId: "c1",
-    reservationId: "",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - Flat16",
-    tenantName: "Mr. Hafeez Shaik",
-    startDate: "2025-10-01",
-    endDate: "2026-09-30",
-    monthlyRent: 5600,
-    securityDeposit: 5100,
-    pdcCount: 12,
-    paymentFrequency: "monthly",
-    gracePeriodDays: 5,
-    penalties: "Late payment penalty after grace period",
-    maintenanceResponsibility: "Property Manager for major repairs, tenant for misuse damages",
-    utilityResponsibility: "Tenant",
-    parkingDetails: "1 parking remote and access card",
-    specialConditions: "Subject to landlord signature and key handover",
-    noticePeriodDays: 60,
-    status: "collection_completed",
-    tenantSignedAt: "2025-09-24",
-    signedDocument: "tenant-signed-lease-l1.pdf",
-    receivedBy: "Leasing Department",
-    collectionCompleted: true,
-  },
-  {
-    id: "l2",
-    customerId: "c2",
-    reservationId: "",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - GF1",
-    tenantName: "M/S. Al Ameen Real Estate",
-    startDate: "2025-01-01",
-    endDate: "2026-08-31",
-    monthlyRent: 5500,
-    securityDeposit: 5500,
-    pdcCount: 12,
-    paymentFrequency: "monthly",
-    gracePeriodDays: 5,
-    penalties: "Returned cheque charges apply",
-    maintenanceResponsibility: "Shared as per lease clause",
-    utilityResponsibility: "Tenant",
-    parkingDetails: "Covered parking",
-    specialConditions: "Corporate authorized signatory required",
-    noticePeriodDays: 60,
-    status: "renewal_due",
-    tenantSignedAt: "2024-12-20",
-    landlordSignedAt: "2024-12-22",
-    signedDocument: "fully-signed-lease-l2.pdf",
-    receivedBy: "Leasing Department",
-    landlordPackageSubmittedAt: "2024-12-21",
-    sharedWithTenant: true,
-    collectionCompleted: true,
-  },
-];
+const initialLeases: Lease[] = [];
 
-const initialPdcs: Pdc[] = [
-  { id: "p1", leaseId: "l1", chequeNo: "CHQ-1001", bank: "QNB", date: "2026-08-01", amount: 5600, payerName: "Mr. Hafeez Shaik", period: "Aug 2026", status: "received" },
-  { id: "p2", leaseId: "l1", chequeNo: "CHQ-1002", bank: "QNB", date: "2026-09-01", amount: 5600, payerName: "Mr. Hafeez Shaik", period: "Sep 2026", status: "received" },
-  { id: "p3", leaseId: "l2", chequeNo: "CHQ-2001", bank: "Doha Bank", date: "2026-08-01", amount: 5500, payerName: "M/S. Al Ameen Real Estate", period: "Aug 2026", status: "deposited" },
-];
+const initialPdcs: Pdc[] = [];
 
-const initialVouchers: Voucher[] = [
-  { id: "v1", leaseId: "l1", name: "Receipts Voucher - Rent", receiptNo: "RV-2025-1001", method: "PDC", period: "Oct 2025 - Sep 2026", debit: "PDC In Hand", credit: "Customer(PDC)-AAA Flat16", amount: 67200, status: "posted" },
-  { id: "v2", leaseId: "l1", name: "Receipts Voucher - Deposit", receiptNo: "RV-2025-1002", method: "Cash", period: "Security deposit", debit: "Cash In Hand", credit: "Security Deposit Liability", amount: 5100, status: "posted" },
-  { id: "v3", leaseId: "l1", name: "Rental Income Doc", receiptNo: "RID-2025-1001", method: "Batch", period: "Oct 2025", debit: "Receivable-AAA Flat16", credit: "Rental Income", amount: 5600, status: "draft" },
-];
+const initialVouchers: Voucher[] = [];
 
 function addDays(date: Date, days: number) {
   const next = new Date(date);
@@ -519,18 +393,7 @@ function LeasingPage() {
   const [checkouts, setCheckouts] = useState<CheckoutCase[]>([]);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>(initialVouchers);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([
-    {
-      id: "a1",
-      stage: "Receipt Generation",
-      owner: "Finance",
-      input: "Lease L1, PDC schedule, security deposit",
-      approval: "Cashier posting",
-      status: "Posted",
-      output: "Rent and deposit receipts available for print/email/share",
-      at: "2025-09-24",
-    },
-  ]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [busyAction, setBusyAction] = useState("");
 
   // ── Dialog States ──────────────────────────────────────────────
@@ -812,7 +675,6 @@ function LeasingPage() {
     bank: "",
     chequeDate: today.toISOString().split("T")[0],
   });
-
 
   const [reservationForm, setReservationForm] = useState({
     unit: "AAA - GF2",
@@ -3260,7 +3122,6 @@ function LeasingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
 
       {/* ── KEY NOTIFY DIALOG ─────────────────────────────────── */}
       <Dialog open={keyNotifyOpen} onOpenChange={setKeyNotifyOpen}>
