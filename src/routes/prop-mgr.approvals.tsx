@@ -182,7 +182,7 @@ function ApprovalsPage() {
                         </span>
                         <span className="text-xs text-muted-foreground bg-muted rounded px-2 py-0.5">{req.target_table.replace(/_/g, " ")}</span>
                         {req.amount && req.amount > 0 && (
-                          <span className="text-xs font-semibold text-slate-700">${Number(req.amount).toLocaleString()}</span>
+                          <span className="text-xs font-semibold text-slate-700">QAR {Number(req.amount).toLocaleString()}</span>
                         )}
                       </div>
                       <p className="text-sm text-foreground mt-1">{req.notes || "No details provided"}</p>
@@ -223,7 +223,7 @@ function ApprovalsPage() {
             <div className="space-y-4">
               <div className="rounded-lg bg-muted/50 p-4 text-sm">
                 {reviewItem.amount && reviewItem.amount > 0 && (
-                  <div className="text-lg font-bold mb-2">${Number(reviewItem.amount).toLocaleString()}</div>
+                  <div className="text-lg font-bold mb-2">QAR {Number(reviewItem.amount).toLocaleString()}</div>
                 )}
                 <p>{reviewItem.notes}</p>
               </div>
@@ -286,7 +286,7 @@ function ApprovalsPage() {
                 <Input required value={form.requested_by} onChange={e => setForm(p => ({ ...p, requested_by: e.target.value }))} placeholder="Your name / role" />
               </div>
               <div className="space-y-1">
-                <Label>Amount ($)</Label>
+                <Label>Amount (QAR)</Label>
                 <Input type="number" value={form.amount} onChange={e => setForm(p => ({ ...p, amount: e.target.value }))} placeholder="0" />
               </div>
             </div>

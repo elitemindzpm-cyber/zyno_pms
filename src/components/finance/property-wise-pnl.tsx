@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import {
-  Building2, Building, TrendingUp, TrendingDown, DollarSign,
+  Building2, Building, TrendingUp, TrendingDown, Banknote,
   Download, Printer, RefreshCw, Calendar, Filter, Search,
   CheckCircle2, AlertCircle, FileText, ChevronRight, Layers,
   PieChart, ShieldCheck, ArrowUpRight, ArrowDownRight, Eye
@@ -744,7 +744,7 @@ export function PropertyWiseProfitAndLossSubModule() {
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Net Operating Profit</span>
             <div className={`p-1.5 rounded-md ${portfolioSummary.netProfit >= 0 ? "bg-emerald-500/20 text-emerald-700" : "bg-rose-500/20 text-rose-700"}`}>
-              <DollarSign className="h-4 w-4" />
+              <Banknote className="h-4 w-4" />
             </div>
           </div>
           <div className="mt-2 flex items-baseline justify-between">

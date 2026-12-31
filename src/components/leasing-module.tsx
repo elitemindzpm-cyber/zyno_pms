@@ -532,31 +532,6 @@ const today = getCurrentISTDate();
 const initialUnits: Unit[] = [];
 
 
-function createSampleAssetsForUnits(units: Unit[]) {
-  const categories = ["Furniture", "Electronics", "Appliance", "Safety", "Housekeeping", "IT"];
-  return units.flatMap((unit) => {
-    const list = Array.from({ length: 20 }, (_, index) => {
-      const category = categories[index % categories.length];
-      const isPropertyOnly = index < 3;
-      return {
-        id: `demo-${unit.id}-${index + 1}`,
-        asset_name: index === 0 ? "Executive Wooden Desk & Table" : `${category} Item ${index + 1}`,
-        asset_code: index === 0 ? "FUR-TAB-1775" : `${unit.unit.replace(/\W/g, "").slice(0, 10).toUpperCase()}-${index + 1}`,
-        category: index === 0 ? "Furniture" : category,
-        asset_condition: index % 5 === 0 ? "Fair" : "Good",
-        remarks: index % 5 === 0 ? "Needs attention" : "Operational",
-        assigned_property_id: unit.id,
-        assigned_property_code: unit.property,
-        assigned_unit_id: unit.id,
-        assigned_unit_code: unit.unit,
-        created_at: today.toISOString(),
-        updated_at: today.toISOString(),
-      } as DbAsset;
-    });
-    return list;
-  });
-}
-
 const initialCustomers: Customer[] = [];
 
 
@@ -2439,7 +2414,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
     setAssetLoading(true);
     try {
       const data = await fetchAssets();
-      const allAssets = Array.isArray(data) && data.length > 0 ? data : createSampleAssetsForUnits(units);
+      const allAssets = Array.isArray(data) && data.length > 0 ? data : [];
       setAssets(allAssets || []);
       const initial = Object.fromEntries((allAssets || []).map((asset) => [asset.id, {
         condition: asset.asset_condition || "Good",
@@ -2448,7 +2423,7 @@ function LeasingPage({ role }: { role?: "admin" | "prop-mgr" | "leasing" }) {
       setAssetChanges(initial);
     } catch (error) {
       console.error("Failed to load assets", error);
-      const fallback = createSampleAssetsForUnits(units);
+      const fallback: DbAsset[] = [];
       setAssets(fallback);
       const initial = Object.fromEntries(fallback.map((asset) => [asset.id, {
         condition: asset.asset_condition || "Good",

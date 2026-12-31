@@ -15,7 +15,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Loader2, Plus, Package, CheckCircle2, AlertTriangle, Trash2, Printer, ArrowRightLeft, FileDown, FileUp, Building2,
-  Calendar, Layers, ShieldCheck, Tag, DollarSign, Upload, Percent, RefreshCw, FileText, Check, PlusCircle, TrendingUp, TrendingDown,
+  Calendar, Layers, ShieldCheck, Tag, Banknote, Upload, Percent, RefreshCw, FileText, Check, PlusCircle, TrendingUp, TrendingDown,
   Eye, Wrench, Clock, CheckCheck, XCircle, ArrowUpRight, ArrowDownLeft, Info, HelpCircle, User, MapPin, Hash, Sparkles,
   Pencil, Search, Shield, FileCheck, Paperclip, ChevronRight, ChevronLeft, Download, FileSpreadsheet
 } from "lucide-react";
@@ -2543,7 +2543,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             <Card className="bg-card/50">
               <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Total Acquisition Cost</CardTitle>
-                <DollarSign className="h-4 w-4 text-primary" />
+                <Banknote className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent className="p-4 pt-0">
                 <div className="text-xl font-bold text-foreground font-mono">QAR {depreciationMetrics.totalCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
@@ -3255,7 +3255,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             <Card className="bg-card/50">
               <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-1 p-4">
                 <CardTitle className="text-xs font-semibold text-muted-foreground">Total Maint. Spend</CardTitle>
-                <DollarSign className="h-4 w-4 text-primary" />
+                <Banknote className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent className="p-4 pt-0">
                 <div className="text-xl font-bold text-foreground font-mono">
@@ -3493,7 +3493,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
           <CardContent className="p-0">
             {sells.length === 0 ? (
               <div className="text-center py-10 text-muted-foreground">
-                <DollarSign className="mx-auto h-8 w-8 mb-2 opacity-30" />
+                <Banknote className="mx-auto h-8 w-8 mb-2 opacity-30" />
                 <p className="text-xs">No asset sales recorded yet. Click "Record Asset Sale" to begin.</p>
               </div>
             ) : (
@@ -4730,7 +4730,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                       <Layers className="h-3 w-3" /> Master Info
                     </TabsTrigger>
                     <TabsTrigger value="financials" className="text-xs gap-1">
-                      <DollarSign className="h-3 w-3" /> Financials &amp; Depr.
+                      <Banknote className="h-3 w-3" /> Financials &amp; Depr.
                     </TabsTrigger>
                     <TabsTrigger value="history" className="text-xs gap-1">
                       <ArrowRightLeft className="h-3 w-3" /> Custody &amp; Move
@@ -4831,7 +4831,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                   <TabsContent value="financials" className="space-y-4 pt-3 text-xs">
                     <div className="rounded-lg border p-4 bg-muted/20 space-y-4">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <DollarSign className="h-3.5 w-3.5 text-emerald-500" /> Acquisition, Valuation &amp; General Ledger Balances
+                        <Banknote className="h-3.5 w-3.5 text-emerald-500" /> Acquisition, Valuation &amp; General Ledger Balances
                       </h4>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div className="p-3 rounded bg-card border">
@@ -5141,7 +5141,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
             {/* Stepper Navigation */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3">
               {[
-                { step: 1, label: "Asset & Finance GL", icon: DollarSign },
+                { step: 1, label: "Asset & Finance GL", icon: Banknote },
                 { step: 2, label: "Warranty & SLA", icon: ShieldCheck },
                 { step: 3, label: "Documents & Invoices", icon: Paperclip },
                 { step: 4, label: "Specifications & Review", icon: Layers },
@@ -5381,7 +5381,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 <div className="p-3.5 rounded-lg border bg-muted/20 space-y-2">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <DollarSign className="h-3.5 w-3.5 text-emerald-600" /> General Ledger Accounting Postings (Automated)
+                      <Banknote className="h-3.5 w-3.5 text-emerald-600" /> General Ledger Accounting Postings (Automated)
                     </Label>
                     <Badge variant="outline" className="text-[10px] font-mono text-emerald-600 border-emerald-500/30">
                       Balance: QAR {Number(form.acquisition_amount || 0).toLocaleString()}
@@ -5870,7 +5870,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
                 {/* Section B: Financial & Depreciation Balances */}
                 <div className="p-3.5 rounded-lg border bg-muted/20 space-y-3">
                   <h4 className="font-bold text-foreground text-xs flex items-center gap-1.5">
-                    <DollarSign className="h-3.5 w-3.5 text-emerald-500" /> Depreciation &amp; Asset Valuation Balances (QAR)
+                    <Banknote className="h-3.5 w-3.5 text-emerald-500" /> Depreciation &amp; Asset Valuation Balances (QAR)
                   </h4>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
@@ -6416,7 +6416,7 @@ export function AssetManager({ role }: { role: "admin" | "prop-mgr" }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <DollarSign className="h-4 w-4 text-emerald-500" /> Record Asset Sale &amp; Disposal
+              <Banknote className="h-4 w-4 text-emerald-500" /> Record Asset Sale &amp; Disposal
             </DialogTitle>
             <DialogDescription className="text-xs">
               Dispose of unallocated assets with automated Receipt Voucher generation and GL derecognition.

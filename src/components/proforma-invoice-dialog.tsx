@@ -19,7 +19,7 @@ import {
   Clock, 
   AlertCircle,
   ExternalLink,
-  DollarSign,
+  Banknote,
   User,
   ArrowRight,
   QrCode

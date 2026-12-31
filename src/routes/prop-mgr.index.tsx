@@ -199,7 +199,7 @@ function HostDashboard() {
                             {property.is_active ? "Active" : "Unlisted"}
                           </span>
                         </td>
-                        <td className="p-4 align-middle">${property.base_price_per_night}</td>
+                        <td className="p-4 align-middle">QAR {property.base_price_per_night}</td>
                         <td className="p-4 align-middle text-muted-foreground">{property.city}, {property.country}</td>
                         <td className="p-4 align-middle text-right">
                           <Button asChild variant="outline" size="sm">
