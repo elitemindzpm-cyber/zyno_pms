@@ -1,5 +1,6 @@
 // server/routes/accounting.ts
 // Finance / GL / Accounting Events endpoints
+import { returnedByGrn } from '../services/goods-return';
 import { creditNoteProblem, creditsByInvoice, isRentInvoiceEvent, takeCredit } from '../lib/vacate-reversal';
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
@@ -3377,13 +3378,15 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
     // and a payment made on one of them counts for the GRN.
     const grnNumbers = new Set(grns.map((g: any) => String(g.grn_number)));
     const invoices = allInvoices.filter((i) => !i.grn_number || !grnNumbers.has(String(i.grn_number)));
+    const returned = await returnedByGrn(prisma, grns.map((g: any) => String(g.id)));
     const paidByGrn = new Map<string, number>();
     for (const r of receipts) {
       if (r.grn_number) paidByGrn.set(String(r.grn_number), money2((paidByGrn.get(String(r.grn_number)) || 0) + Number(r.amount_paid || 0)));
     }
 
     const grnItems = grns.map((g: any) => {
-      const totalAmt = money2(g.total_amount ?? 0);
+      // Goods sent back to the supplier are no longer owed.
+      const totalAmt = Math.max(0, money2(Number(g.total_amount ?? 0) - (returned.get(String(g.id)) || 0)));
       const { paid: paidAmt, remaining: remainingAmt } = grnSettlement(totalAmt, g.status, paidByGrn.get(String(g.grn_number)),
         allInvoices.filter((i) => String(i.grn_number || '') === String(g.grn_number)));
       return {
@@ -3506,7 +3509,8 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
             SELECT COALESCE(SUM(r.amount_paid), 0) AS paid FROM fin_payment_receipts r
              WHERE r.grn_number = ${grnNo}
                AND EXISTS (SELECT 1 FROM fin_vouchers v WHERE v.voucher_number = r.voucher_number AND LOWER(v.status) = 'posted')`;
-          const grnTotal = money2(g.total_amount ?? 0);
+          const back = (await returnedByGrn(tx, [String(g.id)])).get(String(g.id)) || 0;
+          const grnTotal = Math.max(0, money2(Number(g.total_amount ?? 0) - back));
           const settled = grnSettlement(grnTotal, g.status, paidRows[0]?.paid, await grnInvoiceCopies(tx, grnNo, vendorLedger.name));
           grnIds.add(String(g.id));
           allocInputs.push({

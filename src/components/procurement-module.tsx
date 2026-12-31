@@ -34,6 +34,7 @@ import { getDocumentBranding } from "@/lib/document-branding";
 import { parseReceiptRemarks } from "@/lib/procurement/receipt-remarks";
 import { LocationSelect, VIRTUAL_STORE, storeLabel, storeOf, loadStores } from "@/components/procurement/location-select";
 import { ItemsCell, ItemsTable, type DocItem } from "@/components/procurement/document-items";
+import { GoodsReturnDialog, GoodsReturnHistory, fetchGoodsReturns, type GoodsReturn } from "@/components/procurement/goods-return";
 import { SearchableSelect } from "@/components/maintenance-module";
 import { MaintenanceStock } from "@/components/procurement/maintenance-stock";
 import { stockMovements, stockPosition } from "@/lib/stock-ledger";
@@ -1075,6 +1076,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   });
 
   // ── Load All Data ───────────────────────────────────────────────────────────
+  const [goodsReturns, setGoodsReturns] = useState<GoodsReturn[]>([]);
+  const [returnGrn, setReturnGrn] = useState<GoodsReceipt | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -1136,6 +1140,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       setPoLines(polRes.data || []);
       setGrns((grnRes.data || []).map((x: any) => ({ ...x, grn_date: day(x.grn_date) })));
       setGrnLines(grnlRes.data || []);
+      setGoodsReturns(await fetchGoodsReturns().catch(() => []));
       setRfxList(rfxRes.data || []);
       setQuoteList(vqRes.data || []);
       setShipments(normalizedShipments);
@@ -1300,10 +1305,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   /** Payment made against a GRN through Payment Vouchers. */
   function grnPayment(g: GoodsReceipt) {
     if (isDead(g.status)) return { paid: 0, due: 0, label: "Cancelled" };
-    const total = Number(g.total_amount) || 0;
+    const back = goodsReturns.filter(r => r.goods_receipt_id === g.id).reduce((t, r) => t + Number(r.total_amount), 0);
+    const total = Math.max(0, (Number(g.total_amount) || 0) - back);
     const settled = g.status === "CLOSED" || apInvoices.some(i => i.grn_number === g.grn_number && i.status === "PAID");
     const paid = settled ? total : Math.min(total, grnReceipts.filter(x => x.grn_number === g.grn_number).reduce((t, x) => t + Number(x.amount_paid || 0), 0));
-    return { paid, due: Math.max(0, total - paid), label: total > 0 && total - paid <= 0.005 ? "Paid" : paid > 0 ? "Partly paid" : "Unpaid" };
+    return { paid, due: Math.max(0, total - paid), label: back > 0 && total <= 0.005 ? "Returned" : total > 0 && total - paid <= 0.005 ? "Paid" : paid > 0 ? "Partly paid" : "Unpaid" };
   }
   function PaymentBadge({ grn }: { grn: GoodsReceipt }) {
     const pay = grnPayment(grn);
@@ -1553,7 +1559,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       const grn: any = grns.find(g => g.id === gl.goods_receipt_id);
       if (!grn || ["DRAFT", "CANCELLED", "REJECTED", "REVERSED"].includes(String(grn.status))) return [];
       if (isAssetReceipt(gl) || catalog.find(c => c.item_code === gl.item_code)?.stockable === false) return [];
-      return [{ code: gl.item_code, quantity: gl.accepted_quantity, date: grn.grn_date, grnNumber: grn.grn_number, supplier: vendors.find((v: any) => v.id === grn.vendor_id)?.name }];
+      const supplier = vendors.find((v: any) => v.id === grn.vendor_id)?.name;
+      const sentBack = goodsReturns.flatMap(r => r.proc_grr_lines
+        .filter(l => l.grn_line_id === gl.id)
+        .map(l => ({ code: gl.item_code, quantity: -Number(l.quantity), date: r.return_date, grnNumber: r.grr_number, supplier })));
+      return [{ code: gl.item_code, quantity: gl.accepted_quantity, date: grn.grn_date, grnNumber: grn.grn_number, supplier }, ...sentBack];
     }),
     usageRows.map((u: any) => ({
       code: u.item_code || inventoryParts.find(p => p.id === u.part_id)?.sku, quantity: u.quantity, date: u.created_at,
@@ -2233,6 +2243,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                               <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-primary border-primary/40 hover:bg-primary/10" onClick={() => setViewGrn(g)}>
                                 <Eye className="h-3 w-3" /> View
                               </Button>
+                              {!isDead(g.status) && (
+                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-rose-700 border-rose-500/40" onClick={() => setReturnGrn(g)}>
+                                  Return
+                                </Button>
+                              )}
                               <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => printGrn(g)}>
                                 <Printer className="h-3 w-3" /> Print
                               </Button>
@@ -2437,7 +2452,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 ["Pending PR Approvals", prs.filter(p => p.status === "SUBMITTED").length, "text-amber-500"],
                 ["Pending PO Approvals", pos.filter(p => p.status === "SUBMITTED").length, "text-cyan-500"],
                 ["In-Transit Shipments", shipments.filter(s => s.status === "APPROVED" || s.status === "DRAFT").length, "text-violet-500"],
-                ["GRNs to Pay", grns.filter(g => !["Paid", "Cancelled"].includes(grnPayment(g).label)).length, "text-emerald-500"],
+                ["GRNs to Pay", grns.filter(g => !["Paid", "Cancelled", "Returned"].includes(grnPayment(g).label)).length, "text-emerald-500"],
               ].map(([label, count, color]: any) => (
                 <Card key={label} className="bg-card/50 shadow-sm">
                   <CardContent className="p-4">
@@ -3186,7 +3201,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                             <div>
                               <p className={`font-semibold flex items-center gap-1 ${isReceipt ? "text-emerald-600" : "text-blue-600"}`}>
                                 {isReceipt ? <CheckCircle2 className="h-3 w-3" /> : <Wrench className="h-3 w-3" />}
-                                {isReceipt ? `Inward Receipt (${mov.ref})` : `Issue to ${mov.ref}`}
+                                {isReceipt ? `Inward Receipt (${mov.ref})` : mov.type === "return" ? `Returned to supplier (${mov.ref})` : `Issue to ${mov.ref}`}
                               </p>
                               <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
                                 <span>{mov.detail}</span>
@@ -5048,6 +5063,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
         </DialogContent>
       </Dialog>
 
+      <GoodsReturnDialog grn={returnGrn} onClose={() => setReturnGrn(null)} onSaved={loadAll} />
+
       {/* ── DETAIL VIEW DIALOG 4: GRN / RECEIVING ───────────────────────── */}
       <Dialog open={!!viewGrn} onOpenChange={(open) => !open && setViewGrn(null)}>
         <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden shadow-2xl">
@@ -5121,6 +5138,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                   </h4>
                   <ItemsTable items={grnItems(viewGrn)} quantityLabel="Accepted" extra={grnLines.some(l => l.goods_receipt_id === viewGrn.id) ? ["Ordered", "Delivered", "Rejected"] : []} />
                 </div>
+
+                <GoodsReturnHistory returns={goodsReturns.filter(r => r.goods_receipt_id === viewGrn.id)} />
 
                 {grnRefs(viewGrn).remarks && <p className="p-3 border rounded-lg bg-muted/10 text-foreground whitespace-pre-line">{grnRefs(viewGrn).remarks}</p>}
               </div>

@@ -101,3 +101,15 @@ export function shipmentLines(remarks: unknown): ShipmentLine[] {
     return Array.isArray(parsed?.lines) ? parsed.lines : [];
   } catch { return []; }
 }
+
+/** Error text when accepted goods cannot be returned, or null when they can. `inStore` is null when nothing limits the return. */
+export function returnError(name: string, accepted: unknown, returnedBefore: unknown, quantity: number, inStore: number | null): string | null {
+  const left = Math.max(0, qty(qty(accepted) - qty(returnedBefore)));
+  if (!(quantity > 0)) return `${name}: return quantity must be above zero`;
+  if (quantity > left) return `${name}: only ${left} of this receipt can still be returned`;
+  if (inStore !== null) {
+    if (!Number.isInteger(quantity)) return `${name}: this item is returned in whole numbers`;
+    if (quantity > inStore) return `${name}: only ${inStore} in store; the rest has already been issued`;
+  }
+  return null;
+}

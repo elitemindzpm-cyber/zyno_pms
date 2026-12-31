@@ -3665,6 +3665,7 @@ function GrnCostMappingSubModule() {
       const { data: dbGrns } = await db.from("proc_goods_receipts").select("*").order("created_at", { ascending: false });
       const { data: dbPos } = await db.from("proc_purchase_orders").select("*");
       const { data: dbVendors } = await db.from("fin_vendors").select("*");
+      const returns = await apiRequest<{ data: any[] }>("/api/procurement/returns").then(r => r.data || []).catch(() => []);
 
       // 2. Load custom mapped GRNs from local storage
       const stored = kvStore.getItem("grn_cost_mappings_v2");
@@ -3710,7 +3711,7 @@ function GrnCostMappingSubModule() {
               date: g.grn_date || new Date().toISOString().slice(0, 10),
               vendor: matchedVendor?.name || `Vendor #${g.vendor_id || "1"}`,
               description: g.remarks || "Warehouse Inward Goods Receipt",
-              amount: Number(g.total_amount || g.subtotal || 0),
+              amount: Number(g.total_amount || g.subtotal || 0) - returns.filter((r: any) => r.goods_receipt_id === g.id).reduce((t: number, r: any) => t + Number(r.total_amount), 0),
               mapped_gl: "51004001 - Repair and Maintenance Cost",
               property: "Central Property Portfolio",
               status: "Posted to GL",

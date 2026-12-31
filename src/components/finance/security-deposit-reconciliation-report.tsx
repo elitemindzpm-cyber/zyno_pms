@@ -142,7 +142,7 @@ export function SecurityDepositReconciliationSubModule() {
         const matchedDbDep = dbDeposits.find(
           (d) =>
             (d.lease_id && (String(d.lease_id) === String(l.id) || String(d.lease_id) === String((l as any).reservationId || ""))) ||
-            (norm(d.unit_ref) === uKey && norm(d.tenant_name) === norm(l.tenantName)),
+            (!d.lease_id && norm(d.unit_ref) === uKey && norm(d.tenant_name) === norm(l.tenantName)),
         );
 
         // Match Maintenance / Move-Out Snagging tickets strictly for THIS exact (property + unit)
@@ -180,7 +180,9 @@ export function SecurityDepositReconciliationSubModule() {
             (tx.account_code.startsWith("211") || tx.account_code.startsWith("215")) &&
             tx.debit > 0 &&
             norm(tx.property_name) === pKey &&
-            norm(tx.unit_ref) === uKey,
+            norm(tx.unit_ref) === uKey &&
+            // A unit passes from tenant to tenant: an earlier occupant's refund is not this lease's refund.
+            norm(tx.tenant_name) === norm(l.tenantName),
         );
 
         const gross = collectedFor(l);

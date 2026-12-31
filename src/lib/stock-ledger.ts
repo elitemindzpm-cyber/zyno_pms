@@ -7,7 +7,7 @@ export interface StockMovement {
   code: string;
   date: string; // YYYY-MM-DD
   quantity: number; // positive received, negative issued
-  type: "receipt" | "issue";
+  type: "receipt" | "issue" | "return"; // return: sent back to the supplier
   ref: string;
   detail: string;
 }
@@ -32,16 +32,18 @@ export interface IssuedLine {
 const day = (v: unknown) => String(v ?? "").slice(0, 10);
 const round = (n: number) => Math.round(n * 10000) / 10000;
 
-/** Pass only lines that went into the store: not fixed assets, not services. */
+/** Pass only lines that went into the store: not fixed assets, not services. A return is a line with a negative quantity. */
 export function stockMovements(received: ReceivedLine[], issued: IssuedLine[]): StockMovement[] {
   const inward: StockMovement[] = received.map((r) => ({
     code: String(r.code || ""),
     date: day(r.date),
     // The store counts whole units, the same as the receipt does.
     quantity: Math.floor(Number(r.quantity) || 0),
-    type: "receipt" as const,
+    type: Number(r.quantity) < 0 ? ("return" as const) : ("receipt" as const),
     ref: r.grnNumber || "Goods receipt",
-    detail: r.supplier ? `Received from ${r.supplier}` : "Goods received",
+    detail: Number(r.quantity) < 0
+      ? (r.supplier ? `Returned to ${r.supplier}` : "Returned to supplier")
+      : r.supplier ? `Received from ${r.supplier}` : "Goods received",
   }));
   const outward: StockMovement[] = issued.map((i) => ({
     code: String(i.code || ""),
@@ -73,7 +75,7 @@ export function stockPosition(code: string, onHandToday: number, all: StockMovem
   const opening = round(onHandToday - sum(mine));
   return {
     onHand: round(opening + sum(upTo)),
-    received: sum(upTo.filter((m) => m.type === "receipt")),
+    received: sum(upTo.filter((m) => m.type !== "issue")), // net of what was sent back
     issued: -sum(upTo.filter((m) => m.type === "issue")) || 0,
     opening,
     movements: upTo,
