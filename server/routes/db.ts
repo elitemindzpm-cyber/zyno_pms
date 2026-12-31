@@ -10,6 +10,8 @@ import { postManualVoucher, postAccountingEvent, resolveUnitSl, refreshEventTota
 import { HttpError, sendDbError } from '../lib/errors';
 import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
+import { approvesDocument } from '../lib/approval-rules';
+import { activeWorkflow } from '../services/workflows';
 import { createLease, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
@@ -199,8 +201,15 @@ router.use((_req: Request, res: Response, next: NextFunction) => {
 const OP_FOR_ROUTE: Record<string, Op> = { query: 'read', insert: 'write', upsert: 'write', update: 'write', delete: 'delete' };
 router.use((req: Request, res: Response, next: NextFunction) => {
   const role = (req as any).user?.role as string | undefined;
-  const parts = req.path.split('/').filter(Boolean);   // ['<table>', '<op>']  or  ['rpc', '<fn>']
-  if (parts[0] === 'rpc') {
+  // Decoded like req.params, so an encoded table name gets the rules of the table it really is.
+  let parts: string[];
+  try {
+    parts = req.path.split('/').filter(Boolean).map(decodeURIComponent);   // ['<table>', '<op>']  or  ['rpc', '<fn>']
+  } catch {
+    return res.status(400).json({ data: null, error: 'Invalid path' });
+  }
+  if (parts[1] && parts[0].toLowerCase() !== 'rpc') parts[1] = parts[1].toLowerCase();
+  if (parts[0]?.toLowerCase() === 'rpc') {
     if (!rpcAllowed(role, parts[1] ?? '')) return res.status(403).json({ data: null, error: 'INSUFFICIENT_PERMISSIONS' });
     return next();
   }
@@ -212,6 +221,20 @@ router.use((req: Request, res: Response, next: NextFunction) => {
     return res.status(403).json({ data: null, error: 'INSUFFICIENT_PERMISSIONS', requiredRole: ruleFor(model)[op] });
   }
   next();
+});
+// While an approval workflow is active, purchase requests and orders are approved only through /api/workflows.
+router.use(async (req: Request, res: Response, next: NextFunction) => {
+  if (!req.body?.data) return next();
+  let table = '';
+  try { table = decodeURIComponent(req.path.split('/').filter(Boolean)[0] ?? ''); } catch { /* refused above */ }
+  const type = approvesDocument(resolveModelName(table), req.body.data);
+  if (!type) return next();
+  try {
+    if (!(await activeWorkflow(type))) return next();
+    return res.status(409).json({ data: null, error: 'An approval workflow is active for this document. Use Approve in Procurement.' });
+  } catch (e: any) {
+    return sendDbError(res, e, 'db-proxy.workflow');
+  }
 });
 // Legacy clients send the renter as `tenant_id`; map it to customer_id (see lib/legacy-tenant.ts).
 router.use(legacyTenantAdapter((t) => resolveModelName(t)));

@@ -65,11 +65,22 @@ import documentsRouter from './routes/documents';
 import leaseDocsRouter from './routes/lease-docs';
 import featuresRouter from './routes/features';
 import { startScheduler } from './services/scheduler';
+import { userAccessPolicy } from './lib/user-access';
+import { accessRouter, workflowsRouter } from './routes/access';
+// Routes match "/API/..." too, but the session and tenant checks below look for "/api/", so other spellings are refused.
+app.use((req, res, next) => {
+  if (/^\/api(\/|$)/i.test(req.path) && !/^\/api(\/|$)/.test(req.path)) return res.status(404).json({ error: 'Not found' });
+  return next();
+});
 app.use(requireSession);
 // Scope every Prisma query in this request to the session's tenant (see lib/prisma.ts).
 app.use(tenantContext);
 // Tenants may call only the endpoints in tenant-policy.ts; everything else answers 403.
 app.use(tenantPolicy);
+// Users limited by an administrator (user-based access) cannot change data of modules they were not given.
+app.use(userAccessPolicy);
+app.use('/api/access', accessRouter);
+app.use('/api/workflows', workflowsRouter);
 app.use(documentsRouter);
 app.use(leaseDocsRouter);
 app.use('/api/payments', paymentsRouter);

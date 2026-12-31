@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { InAppNotificationBell } from "@/components/in-app-notification-bell";
 import { getDocumentBranding } from "@/lib/document-branding";
+import { fetchMyAccess } from "@/lib/access-api";
+import { checkPage, filterNavModules } from "@/lib/user-access";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -87,6 +89,41 @@ function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+// ─── User-based access ────────────────────────────────────────────────────────
+
+type MyAccess = { status: "loading" | "error" } | { status: "ready"; allowed: string[] | null };
+
+/** The menu items an administrator limited this user to. Checked again each time a console is opened. */
+function useMyAccess(enabled: boolean) {
+  const [access, setAccess] = useState<MyAccess>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    setAccess({ status: "loading" });
+    fetchMyAccess()
+      .then((r) => { if (active) setAccess({ status: "ready", allowed: r.allowed_keys }); })
+      .catch((e: any) => {
+        if (!active) return;
+        // 404: the API does not have this feature yet. 401: not signed in, which the route guards handle.
+        const notApplicable = /404|not found|401|not signed in|session expired/i.test(String(e?.message));
+        setAccess(notApplicable ? { status: "ready", allowed: null } : { status: "error" });
+      });
+    return () => { active = false; };
+  }, [enabled, attempt]);
+  return { access: enabled ? access : ({ status: "ready", allowed: null } as MyAccess), retry: () => setAttempt((n) => n + 1) };
+}
+
+function AccessMessage({ title, text, onRetry }: { title: string; text: string; onRetry?: () => void }) {
+  return (
+    <div className="mx-auto mt-16 max-w-md text-center">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{text}</p>
+      {onRetry && <button type="button" onClick={onRetry} className="mt-4 rounded-md border px-4 py-2 text-sm hover:bg-muted">Try again</button>}
+    </div>
+  );
+}
+
 // ─── AppShell ─────────────────────────────────────────────────────────────────
 
 export function AppShell({
@@ -95,7 +132,7 @@ export function AppShell({
   consoleLabel,
   nav,
   navGroups,
-  navModules,
+  navModules: allNavModules,
   children,
   user,
 }: {
@@ -163,6 +200,18 @@ export function AppShell({
     navigate({ to: "/super-admin/tenants" as any });
   }
 
+  // Tenants use the portal, which has its own fixed list of allowed pages.
+  const { access, retry } = useMyAccess(!!allNavModules && variant !== "portal");
+  const allowed = access.status === "ready" ? access.allowed : [];
+  const navModules = allNavModules && filterNavModules(allNavModules, allowed);
+  const page = access.status === "ready" && allNavModules ? checkPage(allNavModules, allowed, pathname, searchParams?.tab) : null;
+  const redirectTo = page && !page.allowed ? page.redirect : undefined;
+  const redirectPath = redirectTo?.to;
+  const redirectTab = redirectTo?.tab;
+  useEffect(() => {
+    if (redirectPath) navigate({ to: redirectPath as any, search: (redirectTab ? { tab: redirectTab } : {}) as any, replace: true });
+  }, [redirectPath, redirectTab]);
+
   const branding = getDocumentBranding();
   const orgName = impersonation?.tenantName || branding.companyName || "ZYNO Property Management System";
   const orgInitial = orgName.charAt(0).toUpperCase();
@@ -213,7 +262,13 @@ export function AppShell({
                 <InAppNotificationBell />
               </div>
             </header>
-            <main className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
+            <main className="flex-1 overflow-y-auto p-3 sm:p-6">
+              {access.status === "error" ? (
+                <AccessMessage title="Access could not be checked" text="Your access rights could not be loaded." onRetry={retry} />
+              ) : page?.allowed ? children : page && !redirectPath ? (
+                <AccessMessage title="No access to this page" text="Your user access does not include this page. Choose another one from the menu, or ask your administrator." />
+              ) : null}
+            </main>
           </div>
         </div>
       </div>

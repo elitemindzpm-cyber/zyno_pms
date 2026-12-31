@@ -24,6 +24,8 @@ import {
 import { fetchProperties, fetchUnits, type Property, type Unit } from "@/lib/db";
 import { db } from "@/lib/db";
 import { request as apiRequest, runSave } from "@/lib/api-client";
+import { fetchApprovalState, type ApprovalState } from "@/lib/access-api";
+import { DocumentApproval, DocumentApprovalHistory } from "@/components/access/document-approval";
 import { BusyOverlay } from "@/components/busy-overlay";
 import { ReceiptAssetFields, defaultReceiptAsset, type ReceiptAsset } from "@/components/procurement/receipt-asset-fields";
 import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describeSchedule, newSplit, scheduleAmounts, scheduleError, totalPercent, type PaymentSplit } from "@/lib/payment-schedule";
@@ -1079,8 +1081,14 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
   const [goodsReturns, setGoodsReturns] = useState<GoodsReturn[]>([]);
   const [returnGrn, setReturnGrn] = useState<GoodsReceipt | null>(null);
 
+  // Where each open request and order stands in its approval workflow (null until loaded).
+  const [prApprovals, setPrApprovals] = useState<ApprovalState | null>(null);
+  const [poApprovals, setPoApprovals] = useState<ApprovalState | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
+    void fetchApprovalState("PURCHASE_REQUEST").then(setPrApprovals).catch(() => setPrApprovals(null));
+    void fetchApprovalState("PURCHASE_ORDER").then(setPoApprovals).catch(() => setPoApprovals(null));
     try {
       const [
         pRes, uRes, vRes, prRes, poRes, polRes, grnRes, grnlRes, rfxRes, vqRes, shRes, invRes, apInvRes, catRes, prlRes, rcptRes
@@ -1465,19 +1473,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
     }
   }
 
-  async function handleApprovePR(pr: PurchaseRequest) {
-    setSaving(true);
-    try {
-      await db.from("proc_purchase_requests").update({ status: "APPROVED" }).eq("id", pr.id);
-      toast.success(`PR ${pr.doc_number} approved. Ready to create RFX or PO.`);
-      await loadAll();
-    } catch (e: any) {
-      toast.error(e.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleCreatePO() {
     const scheduleProblem = scheduleError(poForm.payments);
     if (scheduleProblem) { toast.error(scheduleProblem); return; }
@@ -1524,19 +1519,6 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
       await loadAll();
     } catch (e: any) {
       toast.error(e.message || "Failed to create PO");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleApprovePO(po: PurchaseOrder) {
-    setSaving(true);
-    try {
-      await db.from("proc_purchase_orders").update({ status: "APPROVED" }).eq("id", po.id);
-      toast.success(`PO ${po.doc_number} approved. Ready to dispatch shipment or receive.`);
-      await loadAll();
-    } catch (e: any) {
-      toast.error(e.message);
     } finally {
       setSaving(false);
     }
@@ -1985,9 +1967,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 </Button>
                               )}
                               {pr.status === "SUBMITTED" && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => runSave(() => handleApprovePR(pr))} disabled={saving}>
-                                  <CheckCheck className="mr-1 h-3.5 w-3.5 text-emerald-500" /> Approve
-                                </Button>
+                                <DocumentApproval type="PURCHASE_REQUEST" id={pr.id} docNumber={pr.doc_number} state={prApprovals} label="Approve" disabled={saving} onDone={loadAll} />
                               )}
                               {pr.status === "APPROVED" && toOrder.length > 0 && (
                                 <Button size="sm" className="h-7 text-xs gap-1 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold shadow-sm" onClick={() => {
@@ -2092,31 +2072,10 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                                 <Printer className="h-3 w-3" /> Print
                               </Button>
                               {po.status === "DRAFT" && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  className="h-7 text-xs gap-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
-                                  onClick={() => runSave(async () => {
-                                    setSaving(true);
-                                    try {
-                                      await db.from("proc_purchase_orders").update({ status: "APPROVED" }).eq("id", po.id);
-                                      toast.success(`Purchase Order ${po.doc_number} confirmed and approved! Ready for Shipment or GRN Receiving.`);
-                                      await loadAll();
-                                    } catch (e: any) {
-                                      toast.error(e.message || "Failed to approve PO");
-                                    } finally {
-                                      setSaving(false);
-                                    }
-                                  })}
-                                  disabled={saving}
-                                >
-                                  <CheckCheck className="h-3.5 w-3.5 text-emerald-300" /> Approve PO
-                                </Button>
+                                <DocumentApproval type="PURCHASE_ORDER" id={po.id} docNumber={po.doc_number} state={poApprovals} label="Approve PO" disabled={saving} onDone={loadAll} />
                               )}
                               {po.status === "SUBMITTED" && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-50" onClick={() => runSave(() => handleApprovePO(po))} disabled={saving}>
-                                  <CheckCheck className="h-3.5 w-3.5 text-emerald-500" /> Approve Order
-                                </Button>
+                                <DocumentApproval type="PURCHASE_ORDER" id={po.id} docNumber={po.doc_number} state={poApprovals} label="Approve Order" disabled={saving} onDone={loadAll} />
                               )}
                               {po.status === "APPROVED" && (
                                 <>
@@ -2497,9 +2456,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell><Badge variant="outline">{pr.priority || "NORMAL"}</Badge></TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(pr.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
-                            <Button size="sm" className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => runSave(() => handleApprovePR(pr))}>
-                              <CheckCircle2 className="h-3 w-3" /> Approve PR
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <DocumentApproval type="PURCHASE_REQUEST" id={pr.id} docNumber={pr.doc_number} state={prApprovals} label="Approve PR" disabled={saving} onDone={loadAll} />
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -2543,9 +2502,9 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                           <TableCell>{po.payment_terms || "Net 30 Days"}</TableCell>
                           <TableCell className="text-right font-mono font-bold">QAR {Number(po.total_amount || 0).toLocaleString()}</TableCell>
                           <TableCell className="text-right">
-                            <Button size="sm" className="h-7 text-xs gap-1 bg-cyan-600 hover:bg-cyan-700 text-white" onClick={() => runSave(() => handleApprovePO(po))}>
-                              <CheckCircle2 className="h-3 w-3" /> Approve PO
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <DocumentApproval type="PURCHASE_ORDER" id={po.id} docNumber={po.doc_number} state={poApprovals} label="Approve PO" disabled={saving} onDone={loadAll} />
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -4808,6 +4767,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </div>
               </div>
 
+              <DocumentApprovalHistory type="PURCHASE_REQUEST" id={viewPr.id} status={viewPr.status} />
               <DialogFooter className="p-4 border-t bg-muted/10 shrink-0">
                 <Button variant="outline" size="sm" onClick={() => setViewPr(null)}>Close</Button>
               </DialogFooter>
@@ -4895,29 +4855,11 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </div>
               </div>
 
+              <DocumentApprovalHistory type="PURCHASE_ORDER" id={viewPo.id} status={viewPo.status} />
               <DialogFooter className="p-4 border-t bg-muted/10 shrink-0 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   {viewPo.status === "DRAFT" && (
-                    <Button
-                      size="sm"
-                      className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground font-semibold shadow-sm"
-                      onClick={() => runSave(async () => {
-                        setSaving(true);
-                        try {
-                          await db.from("proc_purchase_orders").update({ status: "APPROVED" }).eq("id", viewPo.id);
-                          toast.success(`Purchase Order ${viewPo.doc_number} approved!`);
-                          setViewPo({ ...viewPo, status: "APPROVED" });
-                          await loadAll();
-                        } catch (e: any) {
-                          toast.error(e.message || "Failed to approve PO");
-                        } finally {
-                          setSaving(false);
-                        }
-                      })}
-                      disabled={saving}
-                    >
-                      <CheckCheck className="h-3.5 w-3.5 text-emerald-300" /> Approve Purchase Order
-                    </Button>
+                    <DocumentApproval type="PURCHASE_ORDER" id={viewPo.id} docNumber={viewPo.doc_number} state={poApprovals} label="Approve Purchase Order" disabled={saving} onDone={async () => { setViewPo(null); await loadAll(); }} />
                   )}
                   {viewPo.status === "APPROVED" && (
                     <>
