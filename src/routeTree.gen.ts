@@ -18,7 +18,6 @@ import { Route as PortalRouteImport } from './routes/portal'
 import { Route as OwnerRouteImport } from './routes/owner'
 import { Route as MaintenanceRouteImport } from './routes/maintenance'
 import { Route as LeasingRouteImport } from './routes/leasing'
-import { Route as GuestRouteImport } from './routes/guest'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as CashierRouteImport } from './routes/cashier'
 import { Route as AuthRouteImport } from './routes/auth'
@@ -156,11 +155,6 @@ const MaintenanceRoute = MaintenanceRouteImport.update({
 const LeasingRoute = LeasingRouteImport.update({
   id: '/leasing',
   path: '/leasing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuestRoute = GuestRouteImport.update({
-  id: '/guest',
-  path: '/guest',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FinanceRoute = FinanceRouteImport.update({
@@ -635,7 +629,6 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/cashier': typeof CashierRouteWithChildren
   '/finance': typeof FinanceRouteWithChildren
-  '/guest': typeof GuestRoute
   '/leasing': typeof LeasingRouteWithChildren
   '/maintenance': typeof MaintenanceRouteWithChildren
   '/owner': typeof OwnerRouteWithChildren
@@ -737,7 +730,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/guest': typeof GuestRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sales': typeof SalesRouteWithChildren
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -836,7 +828,6 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/cashier': typeof CashierRouteWithChildren
   '/finance': typeof FinanceRouteWithChildren
-  '/guest': typeof GuestRoute
   '/leasing': typeof LeasingRouteWithChildren
   '/maintenance': typeof MaintenanceRouteWithChildren
   '/owner': typeof OwnerRouteWithChildren
@@ -943,7 +934,6 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cashier'
     | '/finance'
-    | '/guest'
     | '/leasing'
     | '/maintenance'
     | '/owner'
@@ -1045,7 +1035,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
-    | '/guest'
     | '/reset-password'
     | '/sales'
     | '/sitemap.xml'
@@ -1143,7 +1132,6 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cashier'
     | '/finance'
-    | '/guest'
     | '/leasing'
     | '/maintenance'
     | '/owner'
@@ -1249,7 +1237,6 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   CashierRoute: typeof CashierRouteWithChildren
   FinanceRoute: typeof FinanceRouteWithChildren
-  GuestRoute: typeof GuestRoute
   LeasingRoute: typeof LeasingRouteWithChildren
   MaintenanceRoute: typeof MaintenanceRouteWithChildren
   OwnerRoute: typeof OwnerRouteWithChildren
@@ -1325,13 +1312,6 @@ declare module '@tanstack/react-router' {
       path: '/leasing'
       fullPath: '/leasing'
       preLoaderRoute: typeof LeasingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guest': {
-      id: '/guest'
-      path: '/guest'
-      fullPath: '/guest'
-      preLoaderRoute: typeof GuestRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/finance': {
@@ -2277,7 +2257,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   CashierRoute: CashierRouteWithChildren,
   FinanceRoute: FinanceRouteWithChildren,
-  GuestRoute: GuestRoute,
   LeasingRoute: LeasingRouteWithChildren,
   MaintenanceRoute: MaintenanceRouteWithChildren,
   OwnerRoute: OwnerRouteWithChildren,
