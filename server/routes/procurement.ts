@@ -5,6 +5,7 @@ import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/mid
 import { dbAllowed } from '../lib/db-policy';
 import { sendDbError } from '../lib/errors';
 import { createPurchaseOrder, createShipment, receiveGoods } from '../services/procurement-flow';
+import { listGoodsReturns, goodsReturnContext, returnGoods } from '../services/goods-return';
 
 const router = Router();
 router.use(tenantMiddleware);
@@ -94,6 +95,25 @@ router.post('/receipts', async (req: Request, res: Response) => {
   if (!mayWrite(req, res, ['proc_goods_receipts', 'fin_vouchers'], 'receive goods and post them to the ledger')) return;
   try { res.status(201).json({ data: await receiveGoods(req.body || {}, (req as any).user?.id ?? null) }); }
   catch (e: any) { sendDbError(res, e, 'procurement:receipt'); }
+});
+
+// Goods returns. A return posts to the ledger, so it needs the same rights as a receipt.
+router.get('/returns', async (req: Request, res: Response) => {
+  if (!dbAllowed((req as any).user?.role, 'proc_goods_receipts', 'read')) return res.status(403).json({ error: 'Not authorized to view goods returns' });
+  try { res.json({ data: await listGoodsReturns() }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:returns'); }
+});
+
+router.get('/returns/context/:grnId', async (req: Request, res: Response) => {
+  if (!mayWrite(req, res, ['proc_goods_receipts', 'fin_vouchers'], 'return goods and post them to the ledger')) return;
+  try { res.json({ data: await goodsReturnContext(String(req.params.grnId)) }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:return-context'); }
+});
+
+router.post('/returns', async (req: Request, res: Response) => {
+  if (!mayWrite(req, res, ['proc_goods_receipts', 'fin_vouchers'], 'return goods and post them to the ledger')) return;
+  try { res.status(201).json({ data: await returnGoods(req.body || {}, (req as any).user?.id ?? null) }); }
+  catch (e: any) { sendDbError(res, e, 'procurement:return'); }
 });
 
 export default router;

@@ -4,6 +4,7 @@ import prisma, { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { num, money } from './leases';
 import { postGlEvent } from './posting';
+import { returnedForPoLine } from './goods-return';
 import { ensureVendorLedgerTx } from '../lib/vendor-ledger';
 
 /**
@@ -75,7 +76,8 @@ export async function matchPayableInvoice(invoiceId: string) {
         continue;
       }
       const grnLines = await tx.proc_grn_lines.findMany({ where: { purchase_order_line_id: poLine.id } });
-      const grnQty = grnLines.reduce((s: number, g: any) => s + num(g.accepted_quantity ?? g.received_quantity), 0);
+      const returnedQty = await returnedForPoLine(tx, poLine.id);
+      const grnQty = grnLines.reduce((s: number, g: any) => s + num(g.accepted_quantity ?? g.received_quantity), 0) - returnedQty;
       const poQty = num(poLine.ordered_quantity ?? poLine.quantity);
       const billQty = num(line.quantity);
 

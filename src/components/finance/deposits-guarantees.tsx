@@ -27,6 +27,7 @@ import { useAppData } from "@/lib/app-data-context";
 import { useFinanceStore } from "@/lib/finance/finance-store";
 import { ReceiptModal, type TenantReceiptDetails } from "@/components/receipt-modal";
 import { HrmsApi } from "@/lib/hrmsService";
+import { leaseOfDeposit } from "@/lib/deposit-lease";
 
 const PAGE_SIZE = 20;
 
@@ -560,7 +561,7 @@ export function DepositsGuarantees() {
 
       // Also propagate settlement status from any closed leases
       for (const d of allMap.values()) {
-        const lease = leases?.find((l) => l.id === d.leaseId || l.tenantName === d.tenant_name || l.unit === d.unit_ref);
+        const lease = leaseOfDeposit({ leaseId: d.leaseId, tenant: d.tenant_name, unit: d.unit_ref, property: d.property_name }, leases || []);
         if (lease && lease.status === "closed") {
           d.status = "Settled";
           if (!d.settled_at) {

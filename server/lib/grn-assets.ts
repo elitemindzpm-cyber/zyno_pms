@@ -39,6 +39,10 @@ export function assetTerms(name: string, raw: any, fallbackCategory: unknown, un
   return { category, method, lifeMonths, rate, salvage };
 }
 
+/** Start of the register codes of one received line. */
+export const assetTag = (grnNumber: string, lineNo: unknown): string =>
+  `AST-${grnNumber.replace(/^GRN-/, '').replace(/[^A-Za-z0-9]+/g, '-')}-${lineNo}-`;
+
 /** Register rows for one received line. Their costs always add up to the amount posted for the line. */
 export function assetRows(
   line: { line_no: number; item_name: string; description?: string | null },
@@ -48,12 +52,11 @@ export function assetRows(
   if (!Number.isInteger(accepted) || accepted < 1) throw new HttpError(400, `${line.item_name}: fixed assets are received in whole units`);
   if (accepted > MAX_UNITS) throw new HttpError(400, `${line.item_name}: receive at most ${MAX_UNITS} assets at a time`);
   const each = Math.floor((amount / accepted) * 100) / 100;
-  const tag = `AST-${receipt.grnNumber.replace(/^GRN-/, '').replace(/[^A-Za-z0-9]+/g, '-')}-${line.line_no}`;
   return Array.from({ length: accepted }, (_, i) => {
     // The last unit carries the rounding difference.
     const cost = i === accepted - 1 ? money(amount - each * (accepted - 1)) : each;
     return {
-      asset_code: `${tag}-${i + 1}`,
+      asset_code: `${assetTag(receipt.grnNumber, line.line_no)}${i + 1}`,
       asset_name: line.item_name,
       category: terms.category,
       ownership_type: 'Company Owned',

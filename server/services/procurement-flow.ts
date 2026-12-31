@@ -18,7 +18,7 @@ const isoDay = (v: unknown): string => {
   const s = String(v || '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
 };
-const NON_STOCK_EXPENSE = '51004006';   // Cost of CMEP Materials, the same default as material issues
+export const NON_STOCK_EXPENSE = '51004006';   // Cost of CMEP Materials, the same default as material issues
 /** Id the screen gives a document before saving it, so sending the same save twice cannot make two. */
 const requestId = (v: unknown): string | undefined => {
   const s = String(v ?? '').toLowerCase();
@@ -27,7 +27,7 @@ const requestId = (v: unknown): string | undefined => {
 const asDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** Next document number, taken inside the transaction so a failed save does not use one up. */
-async function nextNumberTx(tx: any, type: 'PO' | 'SH'): Promise<string> {
+export async function nextNumberTx(tx: any, type: 'PO' | 'SH' | 'GRR'): Promise<string> {
   const now = new Date();
   const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
   await tx.$executeRaw`INSERT INTO proc_document_sequences (document_type, prefix, current_number, padding_length, fiscal_year)

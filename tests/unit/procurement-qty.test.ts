@@ -71,3 +71,12 @@ test('a GRN counts payments made on it or on an invoice generated from it, once'
   assert.equal(grnSettlement(5, 'APPROVED', 0, [{ status: 'PAID' }]).remaining, 0);
   assert.equal(grnSettlement(5, 'CLOSED', 0).remaining, 0);
 });
+
+import { returnError } from "../../server/lib/procurement-qty";
+
+test("only what was accepted, not yet returned and still in store can go back", () => {
+  assert.equal(returnError("Pipe", 10, 4, 6, null), null);
+  assert.match(returnError("Pipe", 10, 4, 7, null)!, /only 6/);
+  assert.match(returnError("Pipe", 10, 0, 5, 3)!, /already been issued/);
+  assert.match(returnError("Pipe", 10, 0, 1.5, 10)!, /whole numbers/);
+});
