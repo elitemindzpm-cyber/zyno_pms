@@ -3,8 +3,14 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './errors';
 
-export const DOCUMENT_TYPES = ['PURCHASE_REQUEST', 'PURCHASE_ORDER'] as const;
+/** Purchase documents are rows with a status. The held types wait in approval_held until the last approval. */
+export const PURCHASE_TYPES = ['PURCHASE_REQUEST', 'PURCHASE_ORDER'] as const;
+export const HELD_TYPES = ['SUPPLIER_INVOICE', 'SUPPLIER_PAYMENT', 'LEASE'] as const;
+export const DOCUMENT_TYPES = [...PURCHASE_TYPES, ...HELD_TYPES] as const;
+export type PurchaseType = (typeof PURCHASE_TYPES)[number];
+export type HeldType = (typeof HELD_TYPES)[number];
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const isHeldType = (t: DocumentType): t is HeldType => (HELD_TYPES as readonly string[]).includes(t);
 
 /** Any one of the approvers completes the step. The step is skipped when the amount is below min_amount. */
 export interface WorkflowStep { id: string; name: string; approver_ids: string[]; min_amount: number }
@@ -52,7 +58,7 @@ export function progress(steps: WorkflowStep[], decisions: Decision[], amount: n
   return { required, next, position: next ? required.indexOf(next) + 1 : required.length, remaining: required.filter((s) => !done.has(s.id)).length };
 }
 
-const TABLE_TYPE: Record<string, DocumentType> = {
+const TABLE_TYPE: Record<string, PurchaseType> = {
   proc_purchase_requests: 'PURCHASE_REQUEST',
   proc_purchase_orders: 'PURCHASE_ORDER',
 };
@@ -62,8 +68,8 @@ const BEFORE_APPROVAL = new Set(['DRAFT', 'SUBMITTED', 'PENDING_APPROVAL', 'REJE
  * The document type a generic write would approve, or null. Used to stop the workflow being bypassed.
  * It also looks inside nested writes, such as an order changed through the record of its vendor.
  */
-export function approvesDocument(table: string, data: unknown): DocumentType | null {
-  const walk = (node: any, type: DocumentType | null): DocumentType | null => {
+export function approvesDocument(table: string, data: unknown): PurchaseType | null {
+  const walk = (node: any, type: PurchaseType | null): PurchaseType | null => {
     if (!node || typeof node !== 'object') return null;
     if (Array.isArray(node)) {
       for (const n of node) {

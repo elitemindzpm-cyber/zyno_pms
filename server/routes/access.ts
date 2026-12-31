@@ -6,13 +6,15 @@ import prisma from '../lib/prisma';
 import { HttpError, sendDbError } from '../lib/errors';
 import { ADMIN_ROLES, STAFF_ROLES } from '../lib/db-policy';
 import { allowedKeysFor, forgetUserAccess, isMissingTable, parseKeys } from '../lib/user-access';
+import { isHeldType, HELD_TYPES } from '../lib/approval-rules';
+import { cancelHeld, decideHeld, listHeld } from '../services/held-approvals';
 import {
   APPROVER_ROLES, approvalHistory, approvalState, decide, deleteWorkflow, documentType, listWorkflows, saveWorkflow, staffUsers,
   type Claims,
 } from '../services/workflows';
 
 const claimsOf = (req: Request) => (req as any).user as Claims;
-const NOT_READY = 'This feature is not set up in the database yet. Apply the migration 20261231000000_user_access_and_workflows.';
+const NOT_READY = 'This feature is not set up in the database yet. Apply the migration 20261231000000_user_access_and_workflows and 20261231120000_approval_held.';
 
 const handle = (context: string, fn: (req: Request) => Promise<any>) => async (req: Request, res: Response) => {
   try {
@@ -99,12 +101,25 @@ workflowsRouter.delete('/:id', only(ADMIN_ROLES), handle('workflows.delete', asy
   return { deleted: true };
 }));
 
-workflowsRouter.get('/documents/:type', only(STAFF_ROLES), handle('workflows.state', async (req) =>
-  approvalState(documentType(req.params.type), claimsOf(req))));
+// Supplier invoices, supplier payments and leases waiting for approval. ?types=LEASE,SUPPLIER_PAYMENT narrows the list.
+workflowsRouter.get('/held', only(STAFF_ROLES), handle('workflows.held', async (req) => {
+  const wanted = String(req.query.types ?? '').split(',').filter(Boolean);
+  return listHeld(HELD_TYPES.filter((t) => !wanted.length || wanted.includes(t)), claimsOf(req), (req as any).userAreas);
+}));
+workflowsRouter.post('/held/:id/cancel', only(STAFF_ROLES), handle('workflows.cancel', async (req) => cancelHeld(String(req.params.id), claimsOf(req))));
+
+workflowsRouter.get('/documents/:type', only(STAFF_ROLES), handle('workflows.state', async (req) => {
+  const type = documentType(req.params.type);
+  if (isHeldType(type)) throw new HttpError(400, 'Use /api/workflows/held for this document type');
+  return approvalState(type, claimsOf(req));
+}));
 workflowsRouter.get('/documents/:type/:id/history', only(STAFF_ROLES), handle('workflows.history', async (req) =>
   approvalHistory(documentType(req.params.type), String(req.params.id))));
 workflowsRouter.post('/documents/:type/:id/:action', only(STAFF_ROLES), handle('workflows.decide', async (req) => {
   const action = String(req.params.action);
   if (action !== 'approve' && action !== 'reject') throw new HttpError(404, 'Unknown action');
-  return decide(documentType(req.params.type), String(req.params.id), action === 'approve' ? 'APPROVED' : 'REJECTED', claimsOf(req), req.body?.comment);
+  const type = documentType(req.params.type), id = String(req.params.id), decision = action === 'approve' ? 'APPROVED' as const : 'REJECTED' as const;
+  return isHeldType(type)
+    ? decideHeld(type, id, decision, claimsOf(req), req.body?.comment, req.body?.entry_date, (req as any).userAreas)
+    : decide(type, id, decision, claimsOf(req), req.body?.comment);
 }));

@@ -853,18 +853,6 @@ export async function updatePropertyImages(propertyId: string, images: { image_u
   }
 }
 
-/** Fetch bookings for a guest */
-export async function fetchGuestBookings(guestId: string) {
-  const { data, error } = await db
-    .from('bookings')
-    .select('*, properties(title, city, country, property_images(image_url))')
-    .eq('guest_id', guestId)
-    .order('check_in', { ascending: false });
-
-  if (error) throw error;
-  return data as Booking[];
-}
-
 /** Fetch bookings for all host's properties */
 export async function fetchHostBookings(hostId: string) {
   // Related-table filters ('properties.host_id') are not supported by the query API, so scope by property ids.

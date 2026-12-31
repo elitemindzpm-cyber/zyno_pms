@@ -1,3 +1,4 @@
+import { heldMessage } from "@/lib/access-api";
 import { request } from "@/lib/api-client";
 import { toast } from "sonner";
 
@@ -50,9 +51,10 @@ export async function createApInvoiceOnBackend(inv: {
   account_code: string;
   amount: number;
   property?: string;
-}): Promise<boolean> {
+}): Promise<boolean | "held"> {
   try {
-    await request("/api/accounting/ap-invoices", { method: "POST", body: JSON.stringify(inv) });
+    const waiting = heldMessage(await request("/api/accounting/ap-invoices", { method: "POST", body: JSON.stringify(inv) }));
+    if (waiting) { toast.success(waiting); return "held"; }
     announce();
     return true;
   } catch (e: any) {

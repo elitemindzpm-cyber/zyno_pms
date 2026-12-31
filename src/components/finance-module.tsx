@@ -17,6 +17,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { HeldDocuments } from "@/components/access/held-documents";
+import { heldMessage } from "@/lib/access-api";
 import {
   Settings, Calendar, MapPin, Users, UserCheck, Layers, LayoutDashboard,
   Clock, BookOpen, FileText, PlusCircle, MinusCircle, ArrowDownLeft, ArrowUpRight, Receipt as ReceiptIcon,
@@ -3797,7 +3799,7 @@ function GrnCostMappingSubModule() {
     }
     const cleanGl = row.mapped_gl.replace(/^\d+\s*[-–—]\s*/, "");
     const glCode = row.mapped_gl.split(/\s+/)[0] || "51004001";
-    addPayableInvoice({
+    void addPayableInvoice({
       invoice_no: invNo,
       vendor: row.vendor,
       property: row.property || "Main Portfolio",
@@ -3818,7 +3820,6 @@ function GrnCostMappingSubModule() {
         }
       ]
     });
-    toast.success(`AP Payable Invoice ${invNo} booked successfully and posted to GL!`);
   }
 
   const totalCostAllocated = grnList.reduce((acc, g) => acc + (Number(g.amount) || 0), 0);
@@ -4455,6 +4456,7 @@ function PayableInvoiceSubModule() {
     } as any);
     // Not saved: the reason is already on screen, and the form stays open with what was entered.
     if (!voucherNo) return;
+    if (voucherNo === "HELD") { setOpen(false); return; }
 
     // Copy for the Vendor module's invoice list. The finance register above is the record that counts.
     await ApInvoicesApi.create({
@@ -4554,6 +4556,8 @@ function PayableInvoiceSubModule() {
             allocations: allocations.map(({ due, ...a }) => a),
           }),
         });
+        const waiting = heldMessage(res);
+        if (waiting) { toast.success(waiting); setPayTarget(null); setSelectedPay([]); return; }
         window.dispatchEvent(new Event("finance_vouchers_updated"));
         window.dispatchEvent(new Event("ap_invoices_updated"));
         window.dispatchEvent(new Event("pms_vendor_invoices_updated"));
@@ -4595,6 +4599,9 @@ function PayableInvoiceSubModule() {
           ],
         }),
       });
+
+      const waiting = heldMessage(payRes);
+      if (waiting) { toast.success(waiting); setPayTarget(null); return; }
 
       const pvNo = payRes?.data?.voucher_number || `PV-${payTarget.invoice_no}`;
 
@@ -4647,6 +4654,7 @@ function PayableInvoiceSubModule() {
 
   return (
     <div className="space-y-4">
+      <HeldDocuments types={["SUPPLIER_INVOICE", "SUPPLIER_PAYMENT"]} hideWhenEmpty />
       <div className="flex justify-between items-center">
         <div>
           <h3 className="text-sm font-semibold">Accounts Payable (AP) Invoices</h3>
@@ -5628,6 +5636,14 @@ function VoucherManagerSubModule({ type }: { type: "Journal Voucher" | "Payment 
             allocations,
           }),
         });
+        const waiting = heldMessage(res);
+        if (waiting) {
+          toast.success(waiting);
+          setOpen(false);
+          setSelectedAllocs({});
+          setUnallocatedPayAmount("");
+          return;
+        }
         const d = res.data;
         window.dispatchEvent(new Event("finance_vouchers_updated"));
         window.dispatchEvent(new Event("ap_invoices_updated"));

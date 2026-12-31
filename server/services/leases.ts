@@ -9,6 +9,9 @@ import { postGlEvent } from './posting';
 import { postManualVoucher, resolveUnitSl } from '../lib/finance-rpc';
 import { num, money } from '../lib/money';
 import { computeDepositSettlement } from '../lib/settlement';
+import { inApprovalRun } from '../lib/approval-run';
+import { activeWorkflow } from './workflows';
+import { holdLease, registerLeaseKind } from './held-approvals';
 
 export { num, money, computeDepositSettlement };
 
@@ -222,8 +225,19 @@ export async function insertDeposit(row: Record<string, any>) {
 }
 
 /** Creates a lease, its PDCs and its unit status in one transaction. */
+registerLeaseKind(createLease);
+
+/** A stored lease may not be switched to active around the approval of new leases. */
+export async function assertLeaseActivationApproved(where: any, data: any) {
+  if (!isActiveLease(data?.lease_status?.set ?? data?.lease_status) || !(await activeWorkflow('LEASE'))) return;
+  if (await prisma.leases.count({ where: { AND: [where, { NOT: { lease_status: { in: ACTIVE_LEASE_STATUSES } } }] } })) {
+    throw new HttpError(409, 'New leases need approval. Create the lease or renewal again, so it can be sent for approval.');
+  }
+}
+
 export async function createLease(input: Record<string, any>) {
-  const { pdc_schedule, pdcs, previous_lease_number, transaction_date, ...raw } = input || {};
+  if (isActiveLease(input?.lease_status) && !inApprovalRun() && await activeWorkflow('LEASE')) await holdLease(input);
+  const { pdc_schedule, pdcs, previous_lease_number, transaction_date, approval_followup: _followup, ...raw } = input || {};
   // The date the cheques are booked in the ledger (Dr PDC In Hand / Cr Customer PDC Liability). Defaults to today.
   const txnDate = /^\d{4}-\d{2}-\d{2}$/.test(String(transaction_date || '').slice(0, 10)) ? String(transaction_date).slice(0, 10) : '';
   const body = normaliseDates({ ...raw });

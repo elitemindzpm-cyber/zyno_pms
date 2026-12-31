@@ -3,9 +3,11 @@
 // record keeps everything their role allows. It only ever narrows the role, never widens it.
 //
 // The browser hides and blocks the individual pages. Many pages share tables, so the server works per area:
-// a restricted user cannot change data that belongs only to areas they have no page in.
+// a restricted user cannot change data that belongs only to areas they have no page in, and cannot read data
+// none of their pages needs (read-access.ts).
 import { Request, Response, NextFunction } from 'express';
 import prisma from './prisma';
+import { mayReadRoute } from './read-access';
 
 export type Area =
   | 'portfolio' | 'leasing' | 'finance' | 'assets' | 'procurement' | 'vendors'
@@ -131,12 +133,12 @@ export async function userAccessPolicy(req: Request, res: Response, next: NextFu
   const claims = (req as any).user;
   if (!claims?.sub) return next();
   const needed = areasForRequest(req.method, req.path);
-  if (!needed) return next();
   try {
     const keys = await allowedKeysFor(claims.sub, claims.role);
     if (!keys) return next();
     const mine = areasOf(keys);
-    if (needed.some((a) => mine.has(a))) return next();
+    (req as any).userAreas = mine;   // /api/db applies it per table (see read-access.ts)
+    if (needed ? needed.some((a) => mine.has(a)) : mayReadRoute(mine, req.path)) return next();
     return res.status(403).json({ data: null, error: 'Your user access does not include this module. Ask your administrator.' });
   } catch (e: any) {
     console.error('[user-access]', e?.message);

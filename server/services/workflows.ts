@@ -1,16 +1,16 @@
 // server/services/workflows.ts
-// Approval workflows for purchase requests and purchase orders. While a workflow is active for a document
+// Approval workflows. Purchase requests and orders are decided here, held documents in held-approvals.ts. While a workflow is active for a document
 // type, a document of that type is approved only by the named users, one step after another.
 import prisma, { txn } from '../lib/prisma';
 import { HttpError } from '../lib/errors';
 import { currentTenantId } from '../lib/tenant-context';
 import { dbAllowed } from '../lib/db-policy';
 import { isMissingTable } from '../lib/user-access';
-import { cleanSteps, progress, DOCUMENT_TYPES, type Decision, type DocumentType, type WorkflowStep } from '../lib/approval-rules';
+import { cleanSteps, progress, DOCUMENT_TYPES, type Decision, type DocumentType, type PurchaseType, type WorkflowStep } from '../lib/approval-rules';
 
 export type Claims = { sub: string; role: string; email?: string; full_name?: string };
 
-const DOCUMENT: Record<DocumentType, { table: 'proc_purchase_requests' | 'proc_purchase_orders'; label: string; open: string[] }> = {
+const DOCUMENT: Record<PurchaseType, { table: 'proc_purchase_requests' | 'proc_purchase_orders'; label: string; open: string[] }> = {
   PURCHASE_REQUEST: { table: 'proc_purchase_requests', label: 'Purchase request', open: ['SUBMITTED', 'PENDING_APPROVAL'] },
   // Orders are approved straight from draft on the Purchase Orders screen.
   PURCHASE_ORDER: { table: 'proc_purchase_orders', label: 'Purchase order', open: ['DRAFT', 'SUBMITTED', 'PENDING_APPROVAL'] },
@@ -25,7 +25,7 @@ export function documentType(value: unknown): DocumentType {
 }
 
 const readSteps = (raw: string): WorkflowStep[] => JSON.parse(raw);
-const toDecision = (d: any): Decision => ({ step_id: d.step_id, decision: d.decision, amount: Number(d.amount) });
+export const toDecision = (d: any): Decision => ({ step_id: d.step_id, decision: d.decision, amount: Number(d.amount) });
 
 export async function activeWorkflow(type: DocumentType, client: any = prisma) {
   try {
@@ -89,7 +89,7 @@ export async function deleteWorkflow(id: string) {
   if (!r.count) throw new HttpError(404, 'Workflow not found');
 }
 
-async function lockDocument(tx: any, type: DocumentType, id: string) {
+async function lockDocument(tx: any, type: PurchaseType, id: string) {
   const tenant = currentTenantId();
   // The row lock makes two approvals of one document wait for each other.
   const rows: any[] = type === 'PURCHASE_REQUEST'
@@ -99,7 +99,7 @@ async function lockDocument(tx: any, type: DocumentType, id: string) {
   return { doc_number: String(rows[0].doc_number), status: String(rows[0].status), amount: Number(rows[0].total_amount ?? 0) };
 }
 
-export async function decide(type: DocumentType, id: string, decision: 'APPROVED' | 'REJECTED', claims: Claims, comment?: unknown) {
+export async function decide(type: PurchaseType, id: string, decision: 'APPROVED' | 'REJECTED', claims: Claims, comment?: unknown) {
   const def = DOCUMENT[type];
   const note = String(comment ?? '').trim().slice(0, 1000) || null;
   if (decision === 'REJECTED' && !note) throw new HttpError(400, 'Give a reason for the rejection');
@@ -157,7 +157,7 @@ export async function decide(type: DocumentType, id: string, decision: 'APPROVED
 }
 
 /** Approval state of every open document of one type, for the lists and the inbox. */
-export async function approvalState(type: DocumentType, claims: Claims) {
+export async function approvalState(type: PurchaseType, claims: Claims) {
   const wf = await activeWorkflow(type);
   if (!wf) return { workflow: null, documents: {} };
   const def = DOCUMENT[type];

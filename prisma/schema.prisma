@@ -4660,3 +4660,25 @@ model approval_decisions {
 
   @@index([tenant_id, document_type, document_id], map: "idx_approval_decisions_document")
 }
+
+model approval_held {
+  id              String   @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  document_type   String   @db.VarChar(40)
+  doc_number      String   @db.VarChar(255)
+  party           String   @db.VarChar(255)
+  description     String?  @db.Text
+  amount          Decimal  @db.Decimal(18, 4)
+  entry_date      String   @db.VarChar(10)
+  payload         String   @db.LongText
+  status          String   @default("PENDING") @db.VarChar(20)
+  pending_key     String?  @db.VarChar(255)
+  result_ref      String?  @db.VarChar(255)
+  created_by      String   @db.VarChar(36)
+  created_by_name String   @db.VarChar(255)
+  created_at      DateTime @default(now()) @db.DateTime(6)
+  updated_at      DateTime @default(now()) @db.DateTime(6)
+  tenant_id       String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@unique([tenant_id, pending_key], map: "approval_held_pending_key")
+  @@index([tenant_id, document_type, status], map: "idx_approval_held_status")
+}

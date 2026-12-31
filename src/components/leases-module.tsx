@@ -1,4 +1,5 @@
 import { updateUnitForLease } from "@/lib/unit-lookup";
+import { leaseSentForApproval } from '@/lib/access-api';
 import { leaseState } from '@/lib/lease-state';
 import { getDocumentBranding } from "@/lib/document-branding";
 import { leaseTermMonths, monthlyFromTotal } from "@/lib/lease-term";
@@ -243,6 +244,11 @@ export function LeasesModule({ role }: LeasesModuleProps) {
             unit_id: uMatch.id,
             property_id: uMatch.property_id,
           });
+          if (leaseSentForApproval(renewErr)) {
+            toast.success('The renewal was sent for approval. The current lease stays as it is until then.');
+            setRenewModalOpen(false);
+            return;
+          }
           if (renewErr) throw new Error(`Renewal was not saved: ${renewErr.message || 'the server refused it'}. The original lease is unchanged.`);
 
           await db.from('units').update({
