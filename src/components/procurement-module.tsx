@@ -3433,7 +3433,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inputs Grid */}
-                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                         {/* Catalog Item Selector */}
                         <div className="md:col-span-6 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -3752,7 +3752,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <span className="col-span-2">Payment Terms</span><span className="col-span-3">Payment Mode</span><span className="col-span-1" />
                     </div>
                     {poForm.payments.map((split, i) => (
-                      <div key={split.id} className="grid grid-cols-2 md:grid-cols-12 gap-2 items-center">
+                      <div key={split.id} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
                         <div className="md:col-span-3">{pick(split, "stage", PAYMENT_STAGES, "Stage")}</div>
                         <Input
                           type="number" min="0" max="100" step="any" aria-label="Share in percent"
@@ -3864,7 +3864,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inputs Grid */}
-                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                         {/* Item Selector */}
                         <div className="md:col-span-6 space-y-1">
                           <label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -4220,7 +4220,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       </div>
 
                       {/* Card Inspection Grid */}
-                      <div className="grid grid-cols-2 md:grid-cols-12 gap-3 items-center max-md:[&>:last-child:nth-child(odd)]:col-span-2">
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                         {/* Ordered Spec Info */}
                         <div className="md:col-span-3 p-2.5 rounded-lg bg-muted/40 border space-y-0.5">
                           <span className="text-[10px] text-muted-foreground uppercase font-bold block">Ordered Quantity</span>

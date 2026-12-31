@@ -183,7 +183,7 @@ function AuthPage() {
 
       {/* Main Container */}
       <main className="flex-1 flex items-center justify-center p-6 md:p-12 relative z-10">
-        <div className="w-full max-w-6xl grid grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-12 items-center max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+        <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           
           {/* Left Column: Rich Enterprise Highlights */}
           <div className="lg:col-span-7 flex flex-col space-y-6">

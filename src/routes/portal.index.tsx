@@ -156,7 +156,7 @@ function PortalHome() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent Activity */}
         <Card className="lg:col-span-2">
           <CardContent className="p-0">

@@ -1302,7 +1302,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           </div>
 
           {/* Quick Actions & Recent Broadcasts */}
-          <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* Quick Actions */}
             <Card className="lg:col-span-1">
               <CardHeader>
@@ -1639,7 +1639,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
       {/* ── TAB 3: ATTENDANCE & SHIFTS ────────────────────────────────────────── */}
       {activeTab === "attendance" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* Shifts Overview */}
             <Card className="lg:col-span-1">
               <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-3">
@@ -2738,7 +2738,7 @@ export function HrmsModule({ role = "admin" }: HrmsModuleProps) {
           </div>
 
           {/* Master Explorer: 2-Column Split View with Interactive Tree on Left */}
-          <div className="grid grid-cols-2 gap-6 lg:grid-cols-12 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Organization Hierarchy Tree View Navigation */}
             <Card className="lg:col-span-4 h-fit">
               <CardHeader className="pb-3 border-b">

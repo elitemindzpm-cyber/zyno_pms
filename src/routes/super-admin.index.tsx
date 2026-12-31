@@ -288,7 +288,7 @@ function SuperAdminDashboard() {
       </div>
 
       {/* Middle Section: Recent Organisations & System Health */}
-      <div className="grid grid-cols-2 gap-6 lg:grid-cols-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent Organisations */}
         <Card className="lg:col-span-2 border border-border/80 shadow-sm bg-card">
           <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center justify-between pb-4 border-b border-border/40">

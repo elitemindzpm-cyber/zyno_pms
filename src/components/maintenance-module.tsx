@@ -3012,7 +3012,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
                     {partSourceMode === "warehouse" ? (
                       <div className="space-y-3 pt-1">
-                        <div className="grid grid-cols-2 md:grid-cols-12 gap-2 items-end max-md:[&>:last-child:nth-child(odd)]:col-span-2">
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
                           <div className="md:col-span-7">
                             <Label className="text-[11px]">Select Warehouse Spare Part</Label>
                             <SearchableSelect

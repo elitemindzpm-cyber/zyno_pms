@@ -14,15 +14,6 @@ export interface UsersModuleProps {
   role: "admin" | "prop-mgr";
 }
 
-const staffUsers = [
-  { name: "Ahmad Al-Rashid", email: "ahmad@ZYNO Property Management.example", role: "Finance Officer", status: "ACTIVE", mfa: "ENABLED" },
-  { name: "Noura Al-Saud", email: "noura@ZYNO Property Management.example", role: "Real Estate Officer", status: "ACTIVE", mfa: "ENABLED" },
-  { name: "Yousef Bin Hamad", email: "yousef@ZYNO Property Management.example", role: "Maintenance Coordinator", status: "ACTIVE", mfa: "ENABLED" },
-  { name: "Hala Al-Otaibi", email: "hala@ZYNO Property Management.example", role: "Management", status: "ACTIVE", mfa: "ENABLED" },
-  { name: "Faisal T.", email: "faisal@ZYNO Property Management.example", role: "Technician", status: "ACTIVE", mfa: "OFF" },
-  { name: "Mahmoud K.", email: "mahmoud@ZYNO Property Management.example", role: "Technician", status: "INVITED", mfa: "OFF" },
-];
-
 const DEFAULT_ROLES = [
   { name: "Admin", desc: "Full platform" },
   { name: "Finance Officer", desc: "Finance, PDC, ledger, reports" },
@@ -91,21 +82,6 @@ export function UsersModule({ role }: UsersModuleProps) {
   }
 
   useEffect(() => { load(); }, []);
-
-  // Auto-seed staff users when none exist
-  useEffect(() => {
-    if (!loading && profiles.length === 0) {
-      (async () => {
-        try {
-          for (const s of staffUsers) {
-            await createProfile(s as any);
-          }
-        } catch (e) { console.error(e); }
-        await load();
-      })();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();

@@ -479,7 +479,7 @@ export function AdminExcelImportPage() {
           VIEW 2: LANDING & UPLOAD WORKFLOW (STEP 1: Fit completely without page scroll)
       ───────────────────────────────────────────────────────────────────────────── */}
       {currentStep === "upload" && (
-        <div className="flex-1 min-h-0 grid grid-cols-2 lg:grid-cols-12 gap-3 overflow-hidden max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
           {/* Left Column (5 Cols): Module Selection + Operation */}
           <div className="lg:col-span-5 flex flex-col gap-3 min-h-0">
             {/* Module Picker */}

@@ -27,6 +27,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SuperAdminIndexRouteImport } from './routes/super-admin.index'
 import { Route as PropMgrIndexRouteImport } from './routes/prop-mgr.index'
 import { Route as PortalIndexRouteImport } from './routes/portal.index'
+import { Route as OwnerIndexRouteImport } from './routes/owner.index'
 import { Route as MaintenanceIndexRouteImport } from './routes/maintenance.index'
 import { Route as LeasingIndexRouteImport } from './routes/leasing.index'
 import { Route as FinanceIndexRouteImport } from './routes/finance.index'
@@ -201,6 +202,11 @@ const PortalIndexRoute = PortalIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => PortalRoute,
+} as any)
+const OwnerIndexRoute = OwnerIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => OwnerRoute,
 } as any)
 const MaintenanceIndexRoute = MaintenanceIndexRouteImport.update({
   id: '/',
@@ -716,6 +722,7 @@ export interface FileRoutesByFullPath {
   '/finance/': typeof FinanceIndexRoute
   '/leasing/': typeof LeasingIndexRoute
   '/maintenance/': typeof MaintenanceIndexRoute
+  '/owner/': typeof OwnerIndexRoute
   '/portal/': typeof PortalIndexRoute
   '/prop-mgr/': typeof PropMgrIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
@@ -731,7 +738,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/guest': typeof GuestRoute
-  '/owner': typeof OwnerRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/sales': typeof SalesRouteWithChildren
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -811,6 +817,7 @@ export interface FileRoutesByTo {
   '/finance': typeof FinanceIndexRoute
   '/leasing': typeof LeasingIndexRoute
   '/maintenance': typeof MaintenanceIndexRoute
+  '/owner': typeof OwnerIndexRoute
   '/portal': typeof PortalIndexRoute
   '/prop-mgr': typeof PropMgrIndexRoute
   '/super-admin': typeof SuperAdminIndexRoute
@@ -916,6 +923,7 @@ export interface FileRoutesById {
   '/finance/': typeof FinanceIndexRoute
   '/leasing/': typeof LeasingIndexRoute
   '/maintenance/': typeof MaintenanceIndexRoute
+  '/owner/': typeof OwnerIndexRoute
   '/portal/': typeof PortalIndexRoute
   '/prop-mgr/': typeof PropMgrIndexRoute
   '/super-admin/': typeof SuperAdminIndexRoute
@@ -1022,6 +1030,7 @@ export interface FileRouteTypes {
     | '/finance/'
     | '/leasing/'
     | '/maintenance/'
+    | '/owner/'
     | '/portal/'
     | '/prop-mgr/'
     | '/super-admin/'
@@ -1037,7 +1046,6 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/guest'
-    | '/owner'
     | '/reset-password'
     | '/sales'
     | '/sitemap.xml'
@@ -1117,6 +1125,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/leasing'
     | '/maintenance'
+    | '/owner'
     | '/portal'
     | '/prop-mgr'
     | '/super-admin'
@@ -1221,6 +1230,7 @@ export interface FileRouteTypes {
     | '/finance/'
     | '/leasing/'
     | '/maintenance/'
+    | '/owner/'
     | '/portal/'
     | '/prop-mgr/'
     | '/super-admin/'
@@ -1379,6 +1389,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/portal/'
       preLoaderRoute: typeof PortalIndexRouteImport
       parentRoute: typeof PortalRoute
+    }
+    '/owner/': {
+      id: '/owner/'
+      path: '/'
+      fullPath: '/owner/'
+      preLoaderRoute: typeof OwnerIndexRouteImport
+      parentRoute: typeof OwnerRoute
     }
     '/maintenance/': {
       id: '/maintenance/'
@@ -2113,6 +2130,7 @@ interface OwnerRouteChildren {
   OwnerDistributionsRoute: typeof OwnerDistributionsRoute
   OwnerPropertiesRoute: typeof OwnerPropertiesRoute
   OwnerStatementsRoute: typeof OwnerStatementsRoute
+  OwnerIndexRoute: typeof OwnerIndexRoute
   OwnerManageIdRoute: typeof OwnerManageIdRoute
 }
 
@@ -2121,6 +2139,7 @@ const OwnerRouteChildren: OwnerRouteChildren = {
   OwnerDistributionsRoute: OwnerDistributionsRoute,
   OwnerPropertiesRoute: OwnerPropertiesRoute,
   OwnerStatementsRoute: OwnerStatementsRoute,
+  OwnerIndexRoute: OwnerIndexRoute,
   OwnerManageIdRoute: OwnerManageIdRoute,
 }
 

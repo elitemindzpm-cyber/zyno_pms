@@ -148,7 +148,7 @@ function NewLeaseForm() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="rentalAmount">Annual Rent Amount (SAR) *</Label>
+                  <Label htmlFor="rentalAmount">Annual Rent Amount (QAR) *</Label>
                   <Input id="rentalAmount" name="rentalAmount" type="number" required value={formData.rentalAmount} onChange={handleChange} />
                 </div>
                 <div className="space-y-2">
