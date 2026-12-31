@@ -1469,29 +1469,32 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       });
 
       // Also list it in Vendor Management -> Financials -> AP Invoices, unless it still waits for approval
-      void posted.then((r) => r !== "held" && ApInvoicesApi.create({
-        invoice_number: inv.invoice_no,
-        vendor_id: inv.vendor,
-        vendor_name: inv.vendor,
-        po_number: inv.work_order_id || inv.ticket_id || "—",
-        grn_number: inv.ticket_id || "—",
-        invoice_date: inv.date,
-        due_date: inv.due_date,
-        amount: baseAmt,
-        tax_amount: taxAmt,
-        total_amount: totalAmt,
-        payment_terms: inv.payment_terms || "Net 30 Days",
-        settlement_mode: inv.settlement_mode || "Bank Wire / Electronic Transfer (QNB)",
-        status: "SUBMITTED",
-        posting_status: "UNPOSTED",
-        source_type: "MAINTENANCE",
-        remarks: `Maintenance AP Invoice: ${inv.vendor} (${inv.invoice_no})`,
-        receipt_attachment: inv.receipt_attachment,
-        property: inv.property,
-        unit_ref: inv.unit_ref,
-        expense_gl_account: inv.account,
-        expense_gl_code: inv.account_code,
-      }));
+      void posted.then(async (r) => {
+        if (r === "held") return;
+        await ApInvoicesApi.create({
+          invoice_number: inv.invoice_no,
+          vendor_id: inv.vendor,
+          vendor_name: inv.vendor,
+          po_number: inv.work_order_id || inv.ticket_id || "—",
+          grn_number: inv.ticket_id || "—",
+          invoice_date: inv.date,
+          due_date: inv.due_date,
+          amount: baseAmt,
+          tax_amount: taxAmt,
+          total_amount: totalAmt,
+          payment_terms: inv.payment_terms || "Net 30 Days",
+          settlement_mode: inv.settlement_mode || "Bank Wire / Electronic Transfer (QNB)",
+          status: "SUBMITTED",
+          posting_status: "UNPOSTED",
+          source_type: "MAINTENANCE",
+          remarks: `Maintenance AP Invoice: ${inv.vendor} (${inv.invoice_no})`,
+          receipt_attachment: inv.receipt_attachment,
+          property: inv.property,
+          unit_ref: inv.unit_ref,
+          expense_gl_account: inv.account,
+          expense_gl_code: inv.account_code,
+        });
+      });
 
       // Dispatch cross-module sync event
       window.dispatchEvent(new Event("finance_vouchers_updated"));
