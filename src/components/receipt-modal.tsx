@@ -337,7 +337,7 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData, onSaveCo
               <Badge variant="outline" className="text-xs font-mono px-3 py-1 bg-primary/10 border-primary text-primary font-bold">
                 {activeTab === 'secondary' && secondaryData
                   ? 'PAYMENT / REFUND VOUCHER'
-                  : (ackSub?.documentTitle || 'OFFICIAL PAYMENT RECEIPT')}
+                  : (ackSub?.documentTitle || 'RECEIPT')}
               </Badge>
               <p className="text-xs font-mono mt-1 text-muted-foreground">No: <strong className="text-foreground">{currentData.receiptNo}</strong></p>
               <p className="text-xs text-muted-foreground">Date: {showDate(currentData.date)}</p>
@@ -484,22 +484,11 @@ export function ReceiptModal({ open, onOpenChange, data, secondaryData, onSaveCo
             </div>
           )}
 
-          {/* Signatures as per branding */}
-          <div className="print-keep grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 text-center text-xs text-muted-foreground border-t">
-            <div>
+          {/* Signature */}
+          <div className="print-keep flex justify-end pt-8 text-center text-xs border-t">
+            <div className="w-56">
               <div className="border-b pb-8 border-dashed"></div>
-              <p className="mt-2 font-semibold text-foreground">Tenant's Signature</p>
-              <p className="text-[10px]">Received original duplicate copy</p>
-            </div>
-            <div>
-              <div className="border-b pb-8 border-dashed"></div>
-              <p className="mt-2 font-semibold text-foreground">Cashier / Prepared By</p>
-              <p className="text-[10px]">{currentData.cashierName || 'Finance Cashier'}</p>
-            </div>
-            <div>
-              <div className="border-b pb-8 border-dashed"></div>
-              <p className="mt-2 font-semibold text-foreground">Authorized Signatory</p>
-              <p className="text-[10px]">{branding.companyName || 'ZYNO Property Management System'}</p>
+              <p className="mt-2 font-semibold text-foreground">Received By</p>
             </div>
           </div>
         </div>
