@@ -1090,7 +1090,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
             items: [
               { to: "/super-admin", label: "Platform Overview", icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
               { to: "/super-admin/analytics", label: "Platform Analytics", icon: <BarChart3 className="h-3.5 w-3.5" /> },
-              { to: "/super-admin/health", label: "Health & Telemetry", icon: <Activity className="h-3.5 w-3.5" /> },
+              { to: "/super-admin/health", label: "Platform Health", icon: <Activity className="h-3.5 w-3.5" /> },
               { to: "/super-admin/config", label: "Global Config", icon: <Globe className="h-3.5 w-3.5" /> },
               { to: "/super-admin/alerts", label: "In-App & Alerts", icon: <Bell className="h-3.5 w-3.5" /> },
             ],
@@ -1155,7 +1155,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
       { match: "/super-admin/billing", title: "Billing & Plans" },
       { match: "/super-admin/invoices", title: "Platform Subscription Invoices" },
       { match: "/super-admin/analytics", title: "Platform Analytics" },
-      { match: "/super-admin/health", title: "Platform Health & Microservices Telemetry" },
+      { match: "/super-admin/health", title: "Platform Health" },
       { match: "/super-admin/config", title: "Global Configuration" },
       { match: "/super-admin/alerts", title: "In-App & Alerts Governance" },
       { match: "/super-admin/security", title: "System Audit Trail & Notification Analytics" },
