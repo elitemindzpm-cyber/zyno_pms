@@ -72,7 +72,7 @@ function HostLeases() {
         <div className="flex items-center justify-between p-6 pb-4">
           <CardTitle className="text-lg">Leases</CardTitle>
           <Button asChild className="bg-primary hover:bg-primary/90">
-            <Link to="/leasing/create">New lease</Link>
+            <Link to="/leasing/create" search={{ tab: "reservations" }}>New lease</Link>
           </Button>
         </div>
         <CardContent className="p-0">

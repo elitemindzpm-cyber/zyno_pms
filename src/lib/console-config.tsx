@@ -1204,7 +1204,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
     titleRules: [
       { match: "/leasing", title: "Leasing Overview" },
       { match: "/leasing/manage", title: "Manage Leases" },
-      { match: "/leasing/create", title: "Create Lease" },
+      { match: "/leasing/create", title: "Lease Lifecycle" },
       { match: "/leasing/ess", title: "My Self-Service (ESS)" },
     ],
   },
