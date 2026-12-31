@@ -26,7 +26,7 @@ import {
 import {
   Building2,
   Calendar,
-  DollarSign,
+  Banknote,
   Download,
   Printer,
   Search,
@@ -987,7 +987,7 @@ export function UnbilledUnitsReportSubModule() {
               <span className="text-[10px] uppercase font-bold text-amber-700 dark:text-amber-400">
                 Unbilled Rent Value
               </span>
-              <DollarSign className="h-3.5 w-3.5 text-amber-600" />
+              <Banknote className="h-3.5 w-3.5 text-amber-600" />
             </div>
             <p className="text-xl font-bold font-mono text-amber-700 dark:text-amber-400">
               QAR {kpiStats.unbilledRevenue.toLocaleString()}

@@ -21,7 +21,7 @@ import {
   Settings, Calendar, MapPin, Users, UserCheck, Layers, LayoutDashboard,
   Clock, BookOpen, FileText, PlusCircle, MinusCircle, ArrowDownLeft, ArrowUpRight, Receipt as ReceiptIcon,
   Building, Building2, CreditCard, FileCheck, FileSpreadsheet, PieChart, Landmark, Scale,
-  DollarSign, Activity, FileCode, CheckCircle, Search, Plus, Trash2, Pencil,
+  Banknote, Activity, FileCode, CheckCircle, Search, Plus, Trash2, Pencil,
   ChevronRight, ChevronDown, Loader2, Filter, Download, FilePlus, ArrowRight, CheckCircle2, XCircle,
   AlertTriangle, RefreshCw, Eye, Printer, ShieldCheck, TrendingUp, ArrowUpDown,
   Home as HomeIcon, User as UserIcon, FolderTree, Folder, FolderOpen, Network
@@ -136,7 +136,7 @@ const FINANCE_NAV = [
   },
   {
     group: "Finance",
-    icon: DollarSign,
+    icon: Banknote,
     color: "text-emerald-500",
     bg: "bg-emerald-500/10",
     activeBg: "bg-emerald-500",
@@ -219,10 +219,10 @@ const FINANCE_NAV = [
       { key: "profit_and_loss", label: "Profit & Loss", icon: Activity },
       { key: "balance_sheet", label: "Balance Sheet", icon: Landmark },
       { key: "general_ledger", label: "General Ledger", icon: BookOpen },
-      { key: "cash_flow_statement", label: "Cash Flow Statement", icon: DollarSign },
+      { key: "cash_flow_statement", label: "Cash Flow Statement", icon: Banknote },
       { key: "cash_book", label: "Cash Book", icon: BookOpen },
       { key: "petty_cash_book", label: "Petty Cash Book", icon: BookOpen },
-      { key: "cash_on_hand", label: "Cash On Hand", icon: DollarSign },
+      { key: "cash_on_hand", label: "Cash On Hand", icon: Banknote },
     ],
   },
 ];
@@ -3839,7 +3839,7 @@ function GrnCostMappingSubModule() {
             <p className="text-xs text-muted-foreground">Total Cost Mapped to GL</p>
             <p className="text-xl font-bold font-mono text-emerald-600 mt-0.5">QAR {totalCostAllocated.toLocaleString()}</p>
           </div>
-          <DollarSign className="h-5 w-5 text-emerald-600/40" />
+          <Banknote className="h-5 w-5 text-emerald-600/40" />
         </div>
         <div className="p-3.5 rounded-xl border bg-card/60 shadow-sm flex items-center justify-between">
           <div>
@@ -5133,7 +5133,7 @@ function PayableInvoiceSubModule() {
               {(payForm.paymentMethod.includes("Cash") || payForm.paymentMethod.includes("Petty")) && (
                 <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 space-y-3">
                   <div className="flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-400">
-                    <DollarSign className="h-4 w-4" /> Cash Disbursement & Handover Details
+                    <Banknote className="h-4 w-4" /> Cash Disbursement & Handover Details
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>

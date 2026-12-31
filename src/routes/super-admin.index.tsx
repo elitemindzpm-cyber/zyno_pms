@@ -1,11 +1,10 @@
-import { kvStore } from "@/lib/kv-store";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Building2, Users, CreditCard, TrendingUp, ShieldCheck,
   ArrowUpRight, AlertTriangle, CheckCircle2, Clock, Globe,
   Wallet, Activity, RefreshCw, Sparkles, Plus, Receipt,
-  DoorOpen, Check, Layers, ArrowRight, ShieldAlert, Zap
+  DoorOpen, Check, Layers, ArrowRight, Zap
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
 import { formatUptime, useApiHealth } from "@/lib/api-health";
 import { RBAC_MODULES } from "@/lib/rbac";
-import { toast } from "sonner";
 
 export const Route = createFileRoute("/super-admin/")({
   head: () => ({ meta: [{ title: "Platform Governance Overview — ZYNO Super Admin" }] }),
@@ -153,66 +151,6 @@ function SuperAdminDashboard() {
               className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs h-9 gap-1.5"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                if (!window.confirm("⚠️ DANGER: This will permanently delete ALL platform data — properties, units, leases, payments, employees, HRMS records, audit logs, subscriptions, and tenant organisations.\n\nThis action CANNOT be undone. Are you absolutely sure?")) {
-                  return;
-                }
-                if (!window.confirm("⚠️ SECOND CONFIRMATION: Last chance. Wipe EVERYTHING and start fresh?")) {
-                  return;
-                }
-                try {
-                  toast.loading("Wiping all platform data...", { id: "wipe-all" });
-
-                  // Order matters — delete child tables first to avoid FK constraint errors
-                  const tables = [
-                    "tenant_subscription_invoices",
-                    "journal_entry_lines",
-                    "journal_entries",
-                    "payments",
-                    "leases",
-                    "reservations",
-                    "units",
-                    "properties",
-                    "employees",
-                    "leave_applications",
-                    "attendance_records",
-                    "payroll_cycles",
-                    "payslips",
-                    "expense_claims",
-                    "fnf_settlements",
-                    "resignation_requests",
-                    "helpdesk_tickets",
-                    "maintenance_tickets",
-                    "security_deposits",
-                    "security_audit_logs",
-                    "tenant_organisations",
-                  ];
-
-                  for (const table of tables) {
-                    try {
-                      await db.from(table).delete().neq("id", "00000000-0000-0000-0000-000000000000");
-                    } catch {
-                      // Silently continue if table doesn't exist
-                    }
-                  }
-
-                  // Clear kvStore audit cache too
-                  kvStore.removeItem("pms_security_audit_logs");
-
-                  toast.success("✅ All platform data wiped. Ready for fresh tenant onboarding!", { id: "wipe-all" });
-                  loadDashboardStats();
-                } catch (e: any) {
-                  toast.error("Failed to wipe data: " + e.message, { id: "wipe-all" });
-                }
-              }}
-              disabled={loading}
-              className="bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-500/40 text-xs h-9 gap-1.5 font-semibold"
-            >
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-300" /> Wipe ALL Data
             </Button>
           </div>
         </div>

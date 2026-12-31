@@ -6,7 +6,7 @@ import {
   Calendar,
   Building2,
   Briefcase,
-  DollarSign,
+  Banknote,
   CreditCard,
   HeartHandshake,
   Shield,
@@ -375,7 +375,7 @@ export function EmployeeOnboardingWizard({
                 <User className="h-3.5 w-3.5 mr-1.5" /> Personal & Role
               </TabsTrigger>
               <TabsTrigger value="compensation" className="text-xs">
-                <DollarSign className="h-3.5 w-3.5 mr-1.5" /> Salary & Benefits
+                <Banknote className="h-3.5 w-3.5 mr-1.5" /> Salary & Benefits
               </TabsTrigger>
               <TabsTrigger value="emergency" className="text-xs">
                 <HeartHandshake className="h-3.5 w-3.5 mr-1.5" /> Emergency & ID

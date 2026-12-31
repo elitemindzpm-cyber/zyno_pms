@@ -72,10 +72,9 @@ const styles = StyleSheet.create({
 
   termsText: { fontSize: 6.5, color: '#64748b', fontStyle: 'italic', textAlign: 'center', marginTop: 6, marginBottom: 4 },
 
-  sigRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 18, paddingTop: 6 },
+  sigRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 40, paddingTop: 6 },
   sigBlock: { width: '28%', borderTopWidth: 0.8, borderTopColor: '#94a3b8', paddingTop: 4, alignItems: 'center' },
   sigTitle: { fontSize: 7.5, textAlign: 'center', fontFamily: 'Helvetica-Bold', color: '#334155' },
-  sigSub: { fontSize: 6.5, textAlign: 'center', color: '#64748b', marginTop: 1 },
 });
 
 export interface ReceiptLineItem {
@@ -189,8 +188,8 @@ const ReceiptDocument = ({ data }: { data: ReceiptData }) => {
 
         {/* ── Header Title & Subtitle ── */}
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>{ackSub?.documentTitle || 'RECEIPT ACKNOWLEDGEMENT'}</Text>
-          <Text style={styles.headerSubtitle}>{ackSub?.documentSubtitle || 'Official Transaction & Security Booking Acknowledgment'}</Text>
+          <Text style={styles.headerTitle}>{ackSub?.documentTitle || 'RECEIPT'}</Text>
+          {ackSub?.documentSubtitle ? <Text style={styles.headerSubtitle}>{ackSub.documentSubtitle}</Text> : null}
         </View>
 
         {/* ── Meta Bar ── */}
@@ -284,16 +283,7 @@ const ReceiptDocument = ({ data }: { data: ReceiptData }) => {
         {/* ── Signatures ── */}
         <View style={styles.sigRow}>
           <View style={styles.sigBlock}>
-            <Text style={styles.sigTitle}>PREPARED BY</Text>
-            <Text style={styles.sigSub}>{data.prepared_by || 'Finance Cashier'}</Text>
-          </View>
-          <View style={styles.sigBlock}>
-            <Text style={styles.sigTitle}>AUTHORIZED SIGNATORY</Text>
-            <Text style={styles.sigSub}>{branding.authorizedSignatoryName || ''} ({branding.authorizedSignatoryTitle || 'General Manager'})</Text>
-          </View>
-          <View style={styles.sigBlock}>
-            <Text style={styles.sigTitle}>TENANT ACKNOWLEDGEMENT</Text>
-            <Text style={styles.sigSub}>Received duplicate copy</Text>
+            <Text style={styles.sigTitle}>Received By</Text>
           </View>
         </View>
       </Page>

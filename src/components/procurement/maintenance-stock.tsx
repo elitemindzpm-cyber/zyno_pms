@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, CheckCircle2, DollarSign, Download, Eye, Wrench } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Banknote, Download, Eye, Wrench } from "lucide-react";
 import { showDate } from "@/lib/date-utils";
 import { exportToExcel } from "@/lib/excel-export";
 import { stockPosition, type StockMovement } from "@/lib/stock-ledger";
@@ -55,7 +55,7 @@ export function MaintenanceStock({ items, parts, movements, canSeePrices, typeLa
     { label: "Total Stock SKUs", value: rows.length, icon: Wrench, color: "text-primary" },
     { label: "In-Stock Items", value: rows.length - count("out"), icon: CheckCircle2, color: "text-emerald-500" },
     { label: "Low / Reorder Stock", value: count("low"), icon: AlertTriangle, color: "text-amber-500" },
-    { label: "Inventory Valuation", value: canSeePrices ? `QAR ${valuation.toLocaleString()}` : "—", icon: DollarSign, color: "text-violet-500" },
+    { label: "Inventory Valuation", value: canSeePrices ? `QAR ${valuation.toLocaleString()}` : "—", icon: Banknote, color: "text-violet-500" },
   ];
 
   const exportRows = () =>

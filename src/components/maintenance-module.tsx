@@ -27,7 +27,7 @@ import {
   Users,
   Package,
   Building2,
-  DollarSign,
+  Banknote,
   Plus,
   Search,
   ShoppingCart,
@@ -1755,7 +1755,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             { title: "Total Work Orders", value: workOrders.length, subtext: "Active & dispatched jobs", icon: ClipboardList, colorClass: "text-blue-600" },
             { title: "In-House Assigned", value: workOrders.filter(w => w.assigneeType === "in_house").length, subtext: "Handled by field staff", icon: Users, colorClass: "text-indigo-600" },
             { title: "Contractor Dispatched", value: workOrders.filter(w => w.assigneeType === "vendor").length, subtext: "Outsourced specialized MEP", icon: Building2, colorClass: "text-amber-600" },
-            { title: "Total Job Cost (MTD)", value: `QAR ${workOrders.reduce((s, w) => s + w.totalCost, 0).toLocaleString()}`, subtext: "Labor + parts incurred", icon: DollarSign, colorClass: "text-emerald-600" },
+            { title: "Total Job Cost (MTD)", value: `QAR ${workOrders.reduce((s, w) => s + w.totalCost, 0).toLocaleString()}`, subtext: "Labor + parts incurred", icon: Banknote, colorClass: "text-emerald-600" },
           ],
         };
       case "ppm":
@@ -1769,7 +1769,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
             { title: "Active Schedules", value: ppmSchedules.length, subtext: "Recurring asset routines", icon: Calendar, colorClass: "text-blue-600" },
             { title: "Due in 30 Days", value: ppmSchedules.filter(p => p.status === "Upcoming").length, subtext: "Upcoming inspection dates", icon: AlertCircle, colorClass: "text-amber-600" },
             { title: "Critical MEP Assets", value: ppmSchedules.filter(p => ["HVAC", "Elevator", "Fire Safety"].includes(p.category)).length, subtext: "Statutory compliance", icon: ShieldCheck, colorClass: "text-indigo-600" },
-            { title: "Estimated PPM Budget", value: `QAR ${ppmSchedules.reduce((s, p) => s + p.estimatedCost, 0).toLocaleString()}`, subtext: "Annual routine reserve", icon: DollarSign, colorClass: "text-emerald-600" },
+            { title: "Estimated PPM Budget", value: `QAR ${ppmSchedules.reduce((s, p) => s + p.estimatedCost, 0).toLocaleString()}`, subtext: "Annual routine reserve", icon: Banknote, colorClass: "text-emerald-600" },
           ],
         };
       case "technicians":
@@ -1807,7 +1807,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
           cards: [
             { title: "Catalog Items Tracked", value: stockCatalog.length, subtext: "Warehouse SKU parts", icon: Package, colorClass: "text-blue-600" },
             { title: "Low Stock Alerts", value: stockCatalog.filter(p => p.onHand <= p.minLevel).length, subtext: "Below reorder threshold", icon: AlertTriangle, colorClass: "text-red-600" },
-            { title: "Warehouse Valuation", value: `QAR ${stockCatalog.reduce((s, p) => s + (p.onHand * p.unitCost), 0).toLocaleString()}`, subtext: "Current inventory valuation", icon: DollarSign, colorClass: "text-emerald-600" },
+            { title: "Warehouse Valuation", value: `QAR ${stockCatalog.reduce((s, p) => s + (p.onHand * p.unitCost), 0).toLocaleString()}`, subtext: "Current inventory valuation", icon: Banknote, colorClass: "text-emerald-600" },
             { title: "Procurement Restocks", value: "0 Active PRs", subtext: "In PR -> PO -> GRN pipeline", icon: ShoppingCart, colorClass: "text-indigo-600" },
           ],
         };
@@ -1834,7 +1834,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
           onCtaClick: () => setShowNewChargebackModal(true),
           cards: [
             { title: "Tenant Chargeable Jobs", value: workOrders.filter(w => w.chargebackToTenant).length, subtext: "Tenant damage liabilities", icon: AlertCircle, colorClass: "text-orange-600" },
-            { title: "Billable Recovery Value", value: `QAR ${workOrders.filter(w => w.chargebackToTenant).reduce((s, w) => s + w.totalCost, 0).toLocaleString()}`, subtext: "To recover from tenants", icon: DollarSign, colorClass: "text-red-600" },
+            { title: "Billable Recovery Value", value: `QAR ${workOrders.filter(w => w.chargebackToTenant).reduce((s, w) => s + w.totalCost, 0).toLocaleString()}`, subtext: "To recover from tenants", icon: Banknote, colorClass: "text-red-600" },
             { title: "Deposit Deductions", value: "0 Settled", subtext: "Deducted on checkout", icon: CheckCircle, colorClass: "text-emerald-600" },
             { title: "Absorbed in OPEX", value: `QAR ${workOrders.filter(w => !w.chargebackToTenant).reduce((s, w) => s + w.totalCost, 0).toLocaleString()}`, subtext: "Property operating expense", icon: Building2, colorClass: "text-slate-600" },
           ],
@@ -4968,19 +4968,6 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                       />
                     </label>
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs shrink-0 gap-1 font-medium"
-                      onClick={() => {
-                        const sampleName = `Vendor_Bill_${vendorInvModalForm.invoiceNo || 'INV'}_Scanned.pdf`;
-                        setVendorInvModalForm(f => ({ ...f, receiptFileName: sampleName, receiptAttachment: sampleName }));
-                        toast.success("Sample invoice PDF attached");
-                      }}
-                    >
-                      <Paperclip className="h-3.5 w-3.5" /> Auto-Attach
-                    </Button>
                   </div>
 
                   {vendorInvModalForm.receiptFileName && (
@@ -5072,7 +5059,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
           <DialogHeader>
             <div className="flex items-center gap-2">
               <div className="p-2 rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300">
-                <DollarSign className="h-5 w-5" />
+                <Banknote className="h-5 w-5" />
               </div>
               <div>
                 <DialogTitle className="text-base font-bold">Issue Tenant Chargeback Notice</DialogTitle>

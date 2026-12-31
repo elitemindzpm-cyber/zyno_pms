@@ -6,7 +6,7 @@ import {
   ShieldCheck, Sparkles, ArrowRight, ArrowLeft, Key,
   Check, Lock, Globe, Server, Layers, HelpCircle,
   Copy, CheckCheck, RefreshCw, Send, AlertTriangle,
-  CreditCard, Banknote, Receipt, DollarSign, Wallet,
+  CreditCard, Banknote, Receipt, Wallet,
   Calendar, Percent, Shield, FileCheck, Tag, Landmark,
   Download, PackageOpen, Database
 } from "lucide-react";
@@ -456,24 +456,6 @@ export function TenantsPage() {
     }
   }
 
-  async function handlePurgeAllTenants() {
-    if (!window.confirm("⚠️ DANGER: Are you sure you want to wipe ALL tenant organisations and subscription records? You will be able to onboard a clean tenant from scratch.")) {
-      return;
-    }
-    try {
-      // Delete child subscription invoices
-      await db.from("tenant_subscription_invoices").delete().neq("id", "00000000-0000-0000-0000-000000000000");
-      // Delete all tenant organisations
-      const { error } = await db.from("tenant_organisations").delete().neq("id", "00000000-0000-0000-0000-000000000000");
-      if (error) throw error;
-
-      toast.success("All tenant data has been wiped. You can now onboard a fresh tenant.");
-      loadTenants();
-    } catch (err: any) {
-      toast.error("Failed to wipe tenant data: " + (err.message || "Unknown error"));
-    }
-  }
-
   function startOnboardingWizard() {
     const pwd = generateSecurePassword();
     const txn = generateTxnRef();
@@ -747,18 +729,6 @@ export function TenantsPage() {
               <Button variant="outline" size="sm" onClick={loadTenants} disabled={loading} className="text-xs gap-1.5">
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
               </Button>
-              {tenants.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handlePurgeAllTenants}
-                  disabled={loading}
-                  className="text-xs gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
-                  title="Wipe all tenant organisations to start fresh"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Clean / Wipe All
-                </Button>
-              )}
             </div>
           </div>
         </CardHeader>
