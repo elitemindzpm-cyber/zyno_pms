@@ -18,7 +18,7 @@ import {
   ClipboardList, Database, Info, Link2,
   Package, PackageCheck, Plus, Printer, RefreshCw, ShoppingCart,
   Truck, Users, Wrench, AlertOctagon, TrendingUp, Shield, Inbox,
-  CreditCard, Ship, DollarSign, Star, Pencil, Trash2, Send, CheckCheck, Search, FileText, Eye,
+  CreditCard, Ship, Banknote, Star, Pencil, Trash2, Send, CheckCheck, Search, FileText, Eye,
   ArrowRight, ShieldCheck, PieChart, Layers, Clock, Upload, Download, X, CheckCircle, XCircle
 } from "lucide-react";
 import { fetchProperties, fetchUnits, type Property, type Unit } from "@/lib/db";
@@ -1807,7 +1807,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
               ["Purchase Orders", pos.length, ClipboardList, "text-cyan-500"],
               ["GRNs Received", grns.length, Truck, "text-emerald-500"],
               ["Active Vendors", vendors.length, Users, "text-violet-500"],
-              ["Total PO Spend", `QAR ${totalSpend.toLocaleString()}`, DollarSign, "text-amber-500"],
+              ["Total PO Spend", `QAR ${totalSpend.toLocaleString()}`, Banknote, "text-amber-500"],
             ].map(([label, val, Icon, color]: any) => (
               <Card key={label} className="bg-card/50 shadow-sm border">
                 <CardContent className="p-4 flex items-center justify-between">
@@ -1841,7 +1841,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                     QAR {assetGrnLines.reduce((s, gl) => s + (Number(gl.accepted_quantity || 0) * Number(gl.unit_rate || 0)), 0).toLocaleString()}
                   </p>
                 </div>
-                <DollarSign className="h-5 w-5 text-emerald-500/60" />
+                <Banknote className="h-5 w-5 text-emerald-500/60" />
               </CardContent>
             </Card>
             <Card className="bg-card/50 shadow-sm border">
@@ -2617,7 +2617,7 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                       <p className="text-xs text-muted-foreground">Cumulative Order Spend</p>
                       <p className="text-2xl font-bold mt-1 text-amber-500 font-mono">QAR {totalSpend.toLocaleString()}</p>
                     </div>
-                    <DollarSign className="h-6 w-6 text-amber-500/50" />
+                    <Banknote className="h-6 w-6 text-amber-500/50" />
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-2">Across 9 purchase orders issued</p>
                 </CardContent>

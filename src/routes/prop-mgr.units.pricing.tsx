@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Plus, Calendar, DollarSign, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Calendar, Banknote, Trash2 } from 'lucide-react';
 
 export const Route = createFileRoute('/prop-mgr/units/pricing')({
   component: PricingEngine,
@@ -132,7 +132,7 @@ function PricingEngine() {
                       <p className="text-sm text-muted-foreground">{rule.units?.unit_name || rule.units?.unit_ref}</p>
                       <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
                         <span className="flex items-center"><Calendar className="mr-1 h-3 w-3"/> {showDate(rule.start_date)} to {showDate(rule.end_date)}</span>
-                        <span className="flex items-center"><DollarSign className="mr-1 h-3 w-3"/> {rule.modifier_type === 'PERCENTAGE' ? `${rule.price_modifier}%` : `QR ${rule.price_modifier}`}</span>
+                        <span className="flex items-center"><Banknote className="mr-1 h-3 w-3"/> {rule.modifier_type === 'PERCENTAGE' ? `${rule.price_modifier}%` : `QR ${rule.price_modifier}`}</span>
                         <span>Min Stay: {rule.min_stay_days} days</span>
                       </div>
                     </div>

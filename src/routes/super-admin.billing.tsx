@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import {
   CreditCard, CheckCircle2, TrendingUp, Wallet, AlertTriangle,
   Building2, Plus, Download, RefreshCw, Sparkles, Receipt,
-  Check, ArrowRight, Eye, ShieldCheck, DollarSign, Calendar,
+  Check, ArrowRight, Eye, ShieldCheck, Banknote, Calendar,
   Layers, Lock, Sliders, Trash2, Edit, Save
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";

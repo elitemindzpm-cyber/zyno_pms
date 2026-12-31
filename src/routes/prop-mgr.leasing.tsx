@@ -342,233 +342,7 @@ type AuditEvent = {
 
 const today = getCurrentISTDate();
 
-const initialUnits: Unit[] = [
-  { id: "u1", property: "Old Salata - Residence No:23", unit: "AAA - GF2", status: "Available", rent: 5500 },
-  { id: "u2", property: "Old Salata - Residence No:23", unit: "AAA - Flat16", status: "Occupied", rent: 5100 },
-  { id: "u3", property: "Old Salata - Residence No:13", unit: "Old Salata 2 - Flat04", status: "Available", rent: 4300 },
-  { id: "u4", property: "Old Salata - Residence No:23", unit: "AAA - Flat21", status: "Occupied", rent: 6400 },
-  { id: "u5", property: "Regency Residence Al Sadd 1", unit: "ARRS01-B00-F00-AG01", status: "Occupied", rent: 4000 },
-];
-
-function createSampleAssetsForUnits(units: Unit[]) {
-  const categories = ["Furniture", "Electronics", "Appliance", "Safety", "Housekeeping", "IT"];
-  return units.flatMap((unit) => {
-    const list = Array.from({ length: 20 }, (_, index) => {
-      const category = categories[index % categories.length];
-      const isPropertyOnly = index < 3;
-      return {
-        id: `demo-${unit.id}-${index + 1}`,
-        asset_name: index === 0 ? "Executive Wooden Desk & Table" : `${category} Item ${index + 1}`,
-        asset_code: index === 0 ? "FUR-TAB-1775" : `${unit.unit.replace(/\W/g, "").slice(0, 10).toUpperCase()}-${index + 1}`,
-        category: index === 0 ? "Furniture" : category,
-        asset_condition: index % 5 === 0 ? "Fair" : "Good",
-        remarks: index % 5 === 0 ? "Needs attention" : "Operational",
-        assigned_property_id: unit.id,
-        assigned_property_code: unit.property,
-        assigned_unit_id: unit.id,
-        assigned_unit_code: unit.unit,
-        created_at: today.toISOString(),
-        updated_at: today.toISOString(),
-      } as DbAsset;
-    });
-    return list;
-  });
-}
-
-const initialCustomers: Customer[] = [
-  {
-    id: "c1",
-    name: "Mr. Hafeez Shaik",
-    type: "individual",
-    qatarId: "QID-28475630123",
-    passport: "P9823114",
-    crNumber: "",
-    mobile: "+974 5511 2200",
-    email: "hafeez@example.com",
-    status: "active",
-  },
-  {
-    id: "c2",
-    name: "M/S. Al Ameen Real Estate",
-    type: "company",
-    qatarId: "",
-    passport: "",
-    crNumber: "CR-779214",
-    mobile: "+974 4477 8800",
-    email: "accounts@alameen.qa",
-    status: "active",
-  },
-  {
-    id: "c3",
-    name: "Vivek Viswakumaran Nair",
-    type: "individual",
-    qatarId: "QID-ARRS01-52",
-    passport: "",
-    crNumber: "",
-    mobile: "+974 4448 5111",
-    email: "vivek@example.com",
-    status: "active",
-  },
-];
-
-const initialReservations: Reservation[] = [
-  {
-    id: "r1",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - GF2",
-    tenantName: "Mr. Abdullah Saleh",
-    agent: "Marketing Agent",
-    startDate: "2026-08-01",
-    validUntil: "2026-07-22",
-    rent: 5500,
-    status: "reserved",
-    remarks: "Awaiting QID and salary certificate",
-  },
-];
-
-const initialDocuments: TenantDocument[] = [
-  { id: "d1", customerId: "c1", name: "Qatar ID", mandatory: true, status: "verified", expiryDate: "2027-04-20", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d2", customerId: "c1", name: "Passport copy", mandatory: true, status: "verified", expiryDate: "2029-12-10", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d3", customerId: "c1", name: "Security deposit proof", mandatory: true, status: "pending", expiryDate: "", reviewer: "", remarks: "Cashier receipt pending" },
-  { id: "d4", customerId: "c2", name: "Commercial Registration", mandatory: true, status: "verified", expiryDate: "2026-12-31", reviewer: "Leasing Dept", remarks: "" },
-  { id: "d5", customerId: "c2", name: "Computer Card", mandatory: true, status: "info_required", expiryDate: "2026-10-10", reviewer: "Leasing Dept", remarks: "Need renewed copy" },
-];
-
-const initialLeases: Lease[] = [
-  {
-    id: "l1",
-    customerId: "c1",
-    reservationId: "",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - Flat16",
-    tenantName: "Mr. Hafeez Shaik",
-    startDate: "2025-10-01",
-    endDate: "2026-09-30",
-    monthlyRent: 5600,
-    securityDeposit: 5100,
-    pdcCount: 12,
-    paymentFrequency: "monthly",
-    gracePeriodDays: 5,
-    penalties: "Late payment penalty after grace period",
-    maintenanceResponsibility: "Property Manager for major repairs, tenant for misuse damages",
-    utilityResponsibility: "Tenant",
-    parkingDetails: "1 parking remote and access card",
-    specialConditions: "Subject to landlord signature and key handover",
-    noticePeriodDays: 60,
-    status: "collection_completed",
-    tenantSignedAt: "2025-09-24",
-    signedDocument: "tenant-signed-lease-l1.pdf",
-    receivedBy: "Leasing Department",
-    collectionCompleted: true,
-  },
-  {
-    id: "l2",
-    customerId: "c2",
-    reservationId: "",
-    property: "Old Salata - Residence No:23",
-    unit: "AAA - GF1",
-    tenantName: "M/S. Al Ameen Real Estate",
-    startDate: "2025-01-01",
-    endDate: "2026-08-31",
-    monthlyRent: 5500,
-    securityDeposit: 5500,
-    pdcCount: 12,
-    paymentFrequency: "monthly",
-    gracePeriodDays: 5,
-    penalties: "Returned cheque charges apply",
-    maintenanceResponsibility: "Shared as per lease clause",
-    utilityResponsibility: "Tenant",
-    parkingDetails: "Covered parking",
-    specialConditions: "Corporate authorized signatory required",
-    noticePeriodDays: 60,
-    status: "renewal_due",
-    tenantSignedAt: "2024-12-20",
-    landlordSignedAt: "2024-12-22",
-    signedDocument: "fully-signed-lease-l2.pdf",
-    receivedBy: "Leasing Department",
-    landlordPackageSubmittedAt: "2024-12-21",
-    sharedWithTenant: true,
-    collectionCompleted: true,
-  },
-  {
-    // ARRS01-LES-25-52-0 — Receipt Acknowledgement dated 23-DEC-25
-    id: "l3",
-    customerId: "c3",
-    reservationId: "",
-    property: "Regency Residence Al Sadd 1",
-    unit: "ARRS01-B00-F00-AG01",
-    tenantName: "Vivek Viswakumaran Nair",
-    startDate: "2026-01-01",
-    endDate: "2026-12-31",
-    monthlyRent: 4000,
-    securityDeposit: 4000, // QR 1,000 cash + 2× QR 1,500 PDC
-    pdcCount: 12,
-    paymentFrequency: "monthly",
-    gracePeriodDays: 5,
-    penalties: "Returned cheque charges apply; late payment penalty after grace period",
-    maintenanceResponsibility: "Property Manager for major repairs",
-    utilityResponsibility: "Tenant",
-    parkingDetails: "Covered parking bay",
-    specialConditions: "Location code ARRS01-B00-F00-AG01; PO Box 9012",
-    noticePeriodDays: 60,
-    status: "fully_signed",
-    tenantSignedAt: "2025-12-23",
-    landlordSignedAt: "2025-12-23",
-    signedDocument: "ARRS01-LES-25-52-0-signed.pdf",
-    receivedBy: "Ms. MerricSuibai Murla",
-    landlordPackageSubmittedAt: "2025-12-23",
-    sharedWithTenant: true,
-    collectionCompleted: true,
-  },
-];
-
-const initialPdcs: Pdc[] = [
-  { id: "p1", leaseId: "l1", chequeNo: "CHQ-1001", bank: "QNB", date: "2026-08-01", amount: 5600, status: "received" },
-  { id: "p2", leaseId: "l1", chequeNo: "CHQ-1002", bank: "QNB", date: "2026-09-01", amount: 5600, status: "received" },
-  { id: "p3", leaseId: "l2", chequeNo: "CHQ-2001", bank: "Doha Bank", date: "2026-08-01", amount: 5500, status: "deposited" },
-  // Vivek Viswakumaran Nair — ARRS01-LES-25-52-0 (Security Deposits)
-  { id: "p4", leaseId: "l3", chequeNo: "25631298", bank: "Cash", date: "2025-12-23", amount: 1000, status: "cleared" },   // Deposit S/No.1 — Cash
-  { id: "p5", leaseId: "l3", chequeNo: "01000069", bank: "CBQ", date: "2026-01-05", amount: 1500, status: "received" },    // Deposit S/No.2 — PDC
-  { id: "p6", leaseId: "l3", chequeNo: "01000070", bank: "CBQ", date: "2026-02-05", amount: 1500, status: "received" },    // Deposit S/No.3 — PDC
-  // Vivek — Rent PDCs (S/No.4–15)
-  { id: "p7",  leaseId: "l3", chequeNo: "01000049", bank: "CBQ", date: "2026-01-05", amount: 4000, status: "deposited" },  // Jan 2026
-  { id: "p8",  leaseId: "l3", chequeNo: "01000050", bank: "CBQ", date: "2026-02-05", amount: 4000, status: "deposited" },  // Feb 2026
-  { id: "p9",  leaseId: "l3", chequeNo: "01000059", bank: "CBQ", date: "2026-03-05", amount: 4000, status: "deposited" },  // Mar 2026
-  { id: "p10", leaseId: "l3", chequeNo: "01000060", bank: "CBQ", date: "2026-04-05", amount: 4000, status: "deposited" },  // Apr 2026
-  { id: "p11", leaseId: "l3", chequeNo: "01000061", bank: "CBQ", date: "2026-05-05", amount: 4000, status: "deposited" },  // May 2026
-  { id: "p12", leaseId: "l3", chequeNo: "01000062", bank: "CBQ", date: "2026-06-05", amount: 4000, status: "deposited" },  // Jun 2026
-  { id: "p13", leaseId: "l3", chequeNo: "01000063", bank: "CBQ", date: "2026-07-05", amount: 4000, status: "received" },   // Jul 2026
-  { id: "p14", leaseId: "l3", chequeNo: "01000064", bank: "CBQ", date: "2026-08-05", amount: 4000, status: "received" },   // Aug 2026
-  { id: "p15", leaseId: "l3", chequeNo: "01000065", bank: "CBQ", date: "2026-09-05", amount: 4000, status: "received" },   // Sep 2026
-  { id: "p16", leaseId: "l3", chequeNo: "01000066", bank: "CBQ", date: "2026-10-05", amount: 4000, status: "received" },   // Oct 2026
-  { id: "p17", leaseId: "l3", chequeNo: "01000067", bank: "CBQ", date: "2026-11-05", amount: 4000, status: "received" },   // Nov 2026
-  { id: "p18", leaseId: "l3", chequeNo: "01000068", bank: "CBQ", date: "2026-12-05", amount: 4000, status: "received" },   // Dec 2026
-];
-
-const initialVouchers: Voucher[] = [
-  // ── L1: Mr. Hafeez Shaik / AAA - Flat16 ──────────────────────────────
-  { id: "v1", leaseId: "l1", name: "Receipts Voucher - Rent", receiptNo: "RV-2025-1001", method: "PDC", period: "Oct 2025 - Sep 2026", debit: "PDC In Hand", credit: "Customer(PDC)-AAA Flat16", amount: 67200, status: "posted" },
-  { id: "v2", leaseId: "l1", name: "Receipts Voucher - Deposit", receiptNo: "RV-2025-1002", method: "Cash", period: "Security deposit", debit: "Cash In Hand", credit: "Security Deposit Liability", amount: 5100, status: "posted" },
-  { id: "v3", leaseId: "l1", name: "Rental Income Doc", receiptNo: "RID-2025-1001", method: "Batch", period: "Oct 2025", debit: "Receivable-AAA Flat16", credit: "Rental Income", amount: 5600, status: "draft" },
-  // ── L3: Vivek Viswakumaran Nair / ARRS01-B00-F00-AG01 ───────────────
-  // Acknowledgement No. ARE-RT-25-3962-0 | Collection Date: 23-DEC-25
-  { id: "v4", leaseId: "l3", name: "Receipt Voucher - Security Deposit (Cash)", receiptNo: "ARE-RT-25-3962-0", method: "Cash", period: "Security Deposit", debit: "Cash In Hand", credit: "Security Deposit Liability-AG01", amount: 1000, status: "posted" },
-  { id: "v5", leaseId: "l3", name: "Receipt Voucher - Security Deposit (PDC)", receiptNo: "ARE-RT-25-3962-1", method: "PDC", period: "Security Deposit", debit: "PDC In Hand", credit: "Customer(PDC)-AG01", amount: 3000, status: "posted" },
-  { id: "v6", leaseId: "l3", name: "Receipt Voucher - Rent (PDC)", receiptNo: "ARE-RT-25-3962-2", method: "PDC", period: "Jan 2026 - Dec 2026", debit: "PDC In Hand", credit: "Customer(PDC)-AG01", amount: 48000, status: "posted" },
-  { id: "v7", leaseId: "l3", name: "Deposit Voucher - Jan Rent (CBQ)", receiptNo: "DV-L3-2601", method: "PDC", period: "Jan 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v8", leaseId: "l3", name: "Deposit Voucher - Feb Rent (CBQ)", receiptNo: "DV-L3-2602", method: "PDC", period: "Feb 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v9", leaseId: "l3", name: "Deposit Voucher - Mar Rent (CBQ)", receiptNo: "DV-L3-2603", method: "PDC", period: "Mar 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v10", leaseId: "l3", name: "Deposit Voucher - Apr Rent (CBQ)", receiptNo: "DV-L3-2604", method: "PDC", period: "Apr 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v11", leaseId: "l3", name: "Deposit Voucher - May Rent (CBQ)", receiptNo: "DV-L3-2605", method: "PDC", period: "May 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v12", leaseId: "l3", name: "Deposit Voucher - Jun Rent (CBQ)", receiptNo: "DV-L3-2606", method: "PDC", period: "Jun 2026", debit: "Bank Account-CBQ", credit: "PDC In Hand", amount: 4000, status: "posted" },
-  { id: "v13", leaseId: "l3", name: "Rental Income Doc - Jan 2026", receiptNo: "RI-L3-2601", method: "Batch", period: "Jan 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v14", leaseId: "l3", name: "Rental Income Doc - Feb 2026", receiptNo: "RI-L3-2602", method: "Batch", period: "Feb 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v15", leaseId: "l3", name: "Rental Income Doc - Mar 2026", receiptNo: "RI-L3-2603", method: "Batch", period: "Mar 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v16", leaseId: "l3", name: "Rental Income Doc - Apr 2026", receiptNo: "RI-L3-2604", method: "Batch", period: "Apr 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v17", leaseId: "l3", name: "Rental Income Doc - May 2026", receiptNo: "RI-L3-2605", method: "Batch", period: "May 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v18", leaseId: "l3", name: "Rental Income Doc - Jun 2026", receiptNo: "RI-L3-2606", method: "Batch", period: "Jun 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "posted" },
-  { id: "v19", leaseId: "l3", name: "Rental Income Doc - Jul 2026", receiptNo: "RI-L3-2607", method: "Batch", period: "Jul 2026", debit: "Receivable-AG01", credit: "Rental Income-AG01", amount: 4000, status: "draft" },
-];
+const initialDocuments: TenantDocument[] = [];
 
 function addDays(date: Date, days: number) {
   const next = new Date(date);
@@ -757,7 +531,7 @@ function LeasingPage() {
     setAssetLoading(true);
     try {
       const data = await fetchAssets();
-      const allAssets = Array.isArray(data) && data.length > 0 ? data : createSampleAssetsForUnits(units);
+      const allAssets = Array.isArray(data) && data.length > 0 ? data : [];
       setAssets(allAssets || []);
       const initial = Object.fromEntries((allAssets || []).map((asset) => [asset.id, {
         condition: asset.asset_condition || "Good",
@@ -766,7 +540,7 @@ function LeasingPage() {
       setAssetChanges(initial);
     } catch (error) {
       console.error("Failed to load assets", error);
-      const fallback = createSampleAssetsForUnits(units);
+      const fallback: DbAsset[] = [];
       setAssets(fallback);
       const initial = Object.fromEntries(fallback.map((asset) => [asset.id, {
         condition: asset.asset_condition || "Good",
@@ -1121,7 +895,6 @@ function LeasingPage() {
     notes: "",
     nextFollowUpDate: "",
   });
-
 
   const [createReservationOpen, setCreateReservationOpen] = useState(false);
   const [createCustomerOpen, setCreateCustomerOpen] = useState(false);
@@ -4316,7 +4089,6 @@ function LeasingPage() {
         </DialogContent>
       </Dialog>
 
-
       {/* ── KEY NOTIFY DIALOG ─────────────────────────────────── */}
       <Dialog open={keyNotifyOpen} onOpenChange={setKeyNotifyOpen}>
         <DialogContent className="sm:max-w-[500px] w-[95vw] max-h-[85vh] overflow-y-auto">
@@ -4630,7 +4402,6 @@ function LeasingPage() {
                 </div>
               </div>
             )}
-
 
             {/* TAB: ACKNOWLEDGEMENT */}
             {handoverActiveTab === "acknowledgement" && (

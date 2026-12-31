@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, CheckCircle2, Play, DollarSign, Calendar } from "lucide-react";
+import { AlertCircle, CheckCircle2, Play, Banknote, Calendar } from "lucide-react";
 import { executeMonthEndRevenueRecognition, MonthEndAccrualResult } from "@/lib/finance/revenue-recognition-service";
 import { toast } from "sonner";
 
@@ -53,7 +53,7 @@ export const RevenueRecognitionModal: React.FC<RevenueRecognitionModalProps> = (
       <DialogContent className="sm:max-w-[540px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <DollarSign className="w-5 h-5 text-emerald-600" />
+            <Banknote className="w-5 h-5 text-emerald-600" />
             Month-End Rental Revenue Recognition
           </DialogTitle>
           <DialogDescription>
