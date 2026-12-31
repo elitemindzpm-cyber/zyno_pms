@@ -82,6 +82,7 @@ import {
   type Property,
   type Unit,
 } from "@/lib/db";
+import { FinVendorsApi } from "@/lib/db-finance";
 
 export interface MaintenanceModuleProps {
   role: "admin" | "prop-mgr" | "owner" | "maintenance";
@@ -469,6 +470,22 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     };
   }, []);
 
+  // Contractors come from the vendor master.
+  const [vendorNames, setVendorNames] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    FinVendorsApi.fetchAll()
+      .then(rows => {
+        const names = rows.filter(v => String((v as any).status || "Active").toLowerCase() === "active").map(v => String((v as any).name || "").trim());
+        if (active) setVendorNames(Array.from(new Set(names.filter(Boolean))).sort((a, b) => a.localeCompare(b)));
+      })
+      .catch(() => toast.error("The vendor list could not be loaded. Refresh the page to choose a vendor."));
+    return () => { active = false; };
+  }, []);
+  const vendorItems = vendorNames.length
+    ? vendorNames.map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)
+    : <div className="px-2 py-1.5 text-xs text-muted-foreground">No active vendors in the vendor master</div>;
+
   // Properties and units come only from the database.
   const dynamicPropertyList = useMemo(
     () => Array.from(new Set(properties.map(p => p.title).filter(Boolean))),
@@ -529,7 +546,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     scheduledDate: "",
     scopeOfWork: "",
     assigneeType: "vendor" as "in_house" | "vendor",
-    vendorName: "Carrier Middle East Qatar",
+    vendorName: "",
     technicianName: "Faisal Tariq (HVAC Specialist)",
     estimatedCost: 0,
   });
@@ -674,7 +691,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     priority: "medium",
     assigneeType: "in_house",
     technicianName: "Faisal Tariq",
-    vendorName: "Carrier Middle East Qatar",
+    vendorName: "",
     scheduledDate: new Date().toISOString().slice(0, 10),
     labourCost: 150,
     materialsCost: 200,
@@ -694,7 +711,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     category: "HVAC",
     frequency: "Quarterly",
     nextDueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-    assignedVendorName: "Carrier Middle East Qatar",
+    assignedVendorName: "",
     estimatedCost: 2500,
     checklist: "Compressor oil check, condenser coil cleaning, water flow test, thermostat calibration",
   });
@@ -712,7 +729,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   const [vendorInvStep, setVendorInvStep] = useState<number>(1);
   const [vendorInvModalForm, setVendorInvModalForm] = useState({
     invoiceNo: "",
-    vendorName: "Carrier Middle East Qatar",
+    vendorName: "",
     property: "",
     unitRef: "",
     amount: 1200,
@@ -755,7 +772,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   const [ticketSpareParts, setTicketSpareParts] = useState<Array<{ id: string; partId: string; quantity: number }>>([]);
   const [vendorInvoiceRaised, setVendorInvoiceRaised] = useState(false);
   const [vendorPartForm, setVendorPartForm] = useState({
-    vendorName: "Carrier Middle East Qatar",
+    vendorName: "",
     partDescription: "",
     quantity: 1,
     unitPrice: 0,
@@ -1083,6 +1100,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("Please choose the property and the unit / location");
       return;
     }
+    if (woForm.assigneeType === "vendor" && !woForm.vendorName) {
+      toast.error("Please choose the contractor");
+      return;
+    }
     if (!woForm.scheduledDate) {
       toast.error("Please enter the work order date");
       return;
@@ -1114,7 +1135,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     setWorkOrders(prev => [newWo, ...prev]);
     toast.success(`Work Order ${newWo.id} created & scheduled`);
     setShowNewWoModal(false);
-    setWoForm({ title: "", property: "", unitRef: "", category: "HVAC & Chillers", priority: "medium", assigneeType: "in_house", technicianName: "Faisal Tariq", vendorName: "Carrier Middle East Qatar", scheduledDate: new Date().toISOString().slice(0, 10), labourCost: 150, materialsCost: 200, scopeOfWork: "", chargebackToTenant: false, tenantChargeReason: "", budgetHeadCode: "" });
+    setWoForm({ title: "", property: "", unitRef: "", category: "HVAC & Chillers", priority: "medium", assigneeType: "in_house", technicianName: "Faisal Tariq", vendorName: "", scheduledDate: new Date().toISOString().slice(0, 10), labourCost: 150, materialsCost: 200, scopeOfWork: "", chargebackToTenant: false, tenantChargeReason: "", budgetHeadCode: "" });
   }
 
   // Unified handler to change work order status and auto-sync linked maintenance service ticket
@@ -1264,7 +1285,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       category: "HVAC",
       frequency: "Quarterly",
       nextDueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-      assignedVendorName: "Carrier Middle East Qatar",
+      assignedVendorName: "",
       estimatedCost: 2500,
       checklist: "Compressor oil check, condenser coil cleaning, water flow test, thermostat calibration",
     });
@@ -1298,6 +1319,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     if (!selectedPpmForWo) return;
     if (role === "maintenance" && ppmWoForm.assigneeType === "vendor") {
       toast.error("In-house maintenance staff cannot dispatch third-party vendors.");
+      return;
+    }
+    if (ppmWoForm.assigneeType === "vendor" && !ppmWoForm.vendorName) {
+      toast.error("Please choose the contractor");
       return;
     }
     const newWoId = `WO-2026-${(workOrders.length + 1).toString().padStart(3, "0")}`;
@@ -1506,6 +1531,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("In-house maintenance staff cannot create third-party vendor AP invoices.");
       return;
     }
+    if (!vendorInvModalForm.vendorName) {
+      toast.error("Please choose the vendor");
+      return;
+    }
     if (!vendorInvModalForm.invoiceNo.trim() || Number(vendorInvModalForm.amount) <= 0) {
       toast.error("Please specify a valid invoice number and amount");
       return;
@@ -1570,7 +1599,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
     setVendorInvModalForm({
       invoiceNo: "",
-      vendorName: "Carrier Middle East Qatar",
+      vendorName: "",
       property: "",
       unitRef: "",
       amount: 1200,
@@ -1696,6 +1725,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Handler: Add Vendor Invoice (from Ticket Dual Sourcing)
   function handleAddVendorInvoice() {
+    if (!vendorPartForm.vendorName) {
+      toast.error("Please choose the vendor");
+      return;
+    }
     if (!vendorPartForm.invoiceNo.trim() || vendorPartForm.unitPrice <= 0) {
       toast.error("Please specify a valid invoice number and amount");
       return;
@@ -1732,7 +1765,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       amount: invAmt,
     });
     toast.success(`AP Payable Invoice ${newInv.invoiceNo} registered & synced to Finance Payable`);
-    setVendorPartForm({ vendorName: "Carrier Middle East Qatar", partDescription: "", quantity: 1, unitPrice: 0, invoiceNo: "", glAccount: "52100001 - Building Maintenance Expense" });
+    setVendorPartForm({ vendorName: "", partDescription: "", quantity: 1, unitPrice: 0, invoiceNo: "", glAccount: "52100001 - Building Maintenance Expense" });
   }
 
   // Handler: Trigger Procurement Purchase Request (PR)
@@ -2111,7 +2144,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                                   setTicketSpareParts(partsForTicket);
                                   setVendorInvoiceRaised(false);
                                   setVendorPartForm({
-                                    vendorName: "Carrier Middle East Qatar",
+                                    vendorName: "",
                                     partDescription: "",
                                     quantity: 1,
                                     unitPrice: 0,
@@ -2354,7 +2387,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                               scheduledDate: ppm.nextDueDate,
                               scopeOfWork: `Checklist Requirements:\n` + ppm.checklist.map((c, i) => `${i + 1}. ${c}`).join("\n"),
                               assigneeType: ppm.assignedVendorName ? "vendor" : "in_house",
-                              vendorName: ppm.assignedVendorName || "Carrier Middle East Qatar",
+                              vendorName: ppm.assignedVendorName || "",
                               technicianName: "Faisal Tariq (HVAC Specialist)",
                               estimatedCost: ppm.estimatedCost,
                             });
@@ -2585,7 +2618,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                               onClick={() => {
                                 setVendorInvModalForm({
                                   invoiceNo: `INV-WO-${wo.id.replace("WO-", "")}`,
-                                  vendorName: wo.vendorName || "Carrier Middle East Qatar",
+                                  vendorName: wo.vendorName || "",
                                   property: wo.property,
                                   unitRef: wo.unitRef,
                                   amount: wo.totalCost,
@@ -3089,13 +3122,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                           <div>
                             <Label className="text-[11px]">Certified Vendor (Vendor Master)</Label>
                             <Select value={vendorPartForm.vendorName} onValueChange={v => setVendorPartForm(f => ({ ...f, vendorName: v }))}>
-                              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select vendor..." /></SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="Carrier Middle East Qatar">Carrier Middle East Qatar</SelectItem>
-                                <SelectItem value="Qatar Facilities Management (QFM)">Qatar Facilities Management (QFM)</SelectItem>
-                                <SelectItem value="Al Mana Engineering & Maintenance">Al Mana Engineering & Maintenance</SelectItem>
-                                <SelectItem value="Otis Elevator Qatar WLL">Otis Elevator Qatar WLL</SelectItem>
-                                <SelectItem value="Doha Fire Protection Solutions">Doha Fire Protection Solutions</SelectItem>
+                                {vendorItems}
                               </SelectContent>
                             </Select>
                           </div>
@@ -4315,13 +4344,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                 </Select>
               ) : (
                 <Select value={woForm.vendorName} onValueChange={v => setWoForm(f => ({ ...f, vendorName: v }))}>
-                  <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Select vendor..." /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Carrier Middle East Qatar">Carrier Middle East Qatar</SelectItem>
-                    <SelectItem value="Qatar Facilities Management (QFM)">Qatar Facilities Management (QFM)</SelectItem>
-                    <SelectItem value="Al Mana Engineering & Maintenance">Al Mana Engineering & Maintenance</SelectItem>
-                    <SelectItem value="Otis Elevator Qatar WLL">Otis Elevator Qatar WLL</SelectItem>
-                    <SelectItem value="Doha Fire Protection Solutions">Doha Fire Protection Solutions</SelectItem>
+                    {vendorItems}
                   </SelectContent>
                 </Select>
               )}
@@ -4522,12 +4547,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               <div>
                 <Label>Assigned Vendor Specialist</Label>
                 <Select value={ppmForm.assignedVendorName} onValueChange={v => setPpmForm(f => ({ ...f, assignedVendorName: v }))}>
-                  <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Select vendor..." /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Carrier Middle East Qatar">Carrier Middle East Qatar</SelectItem>
-                    <SelectItem value="Otis Elevator Qatar WLL">Otis Elevator Qatar WLL</SelectItem>
-                    <SelectItem value="Doha Fire Protection Solutions">Doha Fire Protection Solutions</SelectItem>
-                    <SelectItem value="Qatar Facilities Management (QFM)">Qatar Facilities Management (QFM)</SelectItem>
+                    {vendorItems}
                   </SelectContent>
                 </Select>
               </div>
@@ -4731,13 +4753,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                   <div>
                     <Label className="font-semibold text-foreground text-[11px]">Certified Vendor *</Label>
                     <Select value={vendorInvModalForm.vendorName} onValueChange={v => setVendorInvModalForm(f => ({ ...f, vendorName: v }))}>
-                      <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Select vendor..." /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="Carrier Middle East Qatar">Carrier Middle East Qatar</SelectItem>
-                        <SelectItem value="Qatar Facilities Management (QFM)">Qatar Facilities Management (QFM)</SelectItem>
-                        <SelectItem value="Al Mana Engineering & Maintenance">Al Mana Engineering & Maintenance</SelectItem>
-                        <SelectItem value="Otis Elevator Qatar WLL">Otis Elevator Qatar WLL</SelectItem>
-                        <SelectItem value="Doha Fire Protection Solutions">Doha Fire Protection Solutions</SelectItem>
+                        {vendorItems}
                       </SelectContent>
                     </Select>
                   </div>
@@ -5384,13 +5402,9 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                     value={ppmWoForm.vendorName}
                     onValueChange={v => setPpmWoForm(f => ({ ...f, vendorName: v }))}
                   >
-                    <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-8 text-xs mt-1"><SelectValue placeholder="Select vendor..." /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Carrier Middle East Qatar">Carrier Middle East Qatar</SelectItem>
-                      <SelectItem value="Otis Elevator Qatar WLL">Otis Elevator Qatar WLL</SelectItem>
-                      <SelectItem value="Doha Fire Protection Solutions">Doha Fire Protection Solutions</SelectItem>
-                      <SelectItem value="Qatar Facilities Management (QFM)">Qatar Facilities Management (QFM)</SelectItem>
-                      <SelectItem value="Al Mana Engineering & Maintenance">Al Mana Engineering & Maintenance</SelectItem>
+                      {vendorItems}
                     </SelectContent>
                   </Select>
                 </div>

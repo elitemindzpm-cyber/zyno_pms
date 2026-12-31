@@ -12,6 +12,8 @@ import { dbAllowed, ruleFor, rpcAllowed, type Op } from '../lib/db-policy';
 import { scrubSecrets } from '../lib/redact';
 import { approvesDocument } from '../lib/approval-rules';
 import { activeWorkflow } from '../services/workflows';
+import { asksPrivateField, hidePrivateFields, ownEmployeeIds, readPlan, seesPay } from '../lib/read-access';
+import type { Area } from '../lib/user-access';
 import { createLease, terminateLease, assertUnitsHaveNoRunningLease, insertPdc, insertDeposit, isTerminatedLease } from '../services/leases';
 import { createUnit, createCustomer, createReservation, assertPropertyDeletable } from '../services/property';
 import { syncBankAccountsToCoa } from '../services/bank-accounts';
@@ -332,6 +334,17 @@ router.post('/:table/query', async (req: Request, res: Response) => {
       cleanWhere.customer_id = (req as any).user.sub;
     }
 
+    // A user limited by an administrator reads only what their modules need.
+    const areas = (req as any).userAreas as Set<Area> | undefined;
+    if (areas) {
+      const plan = readPlan(areas, modelName, include);
+      if (!plan.allowed || (!seesPay(areas) && asksPrivateField(modelName, cleanWhere, orderBy))) {
+        return res.status(403).json({ data: null, error: 'Your user access does not include this data. Ask your administrator.' });
+      }
+      if (plan.ownRowsOnly) cleanWhere.AND = [...[cleanWhere.AND ?? []].flat(), { employee_id: { in: await ownEmployeeIds((req as any).user) } }];
+    }
+    const visible = (rows: any) => (areas && !seesPay(areas) ? hidePrivateFields(modelName, rows) : rows);
+
     if (countOnly) {
       const count = await model.count({ where: cleanWhere });
       return res.json({ data: null, count, error: null });
@@ -350,7 +363,7 @@ router.post('/:table/query', async (req: Request, res: Response) => {
           error: `No record found in ${table}`,
         });
       }
-      return res.json({ data: item, error: null });
+      return res.json({ data: visible(item), error: null });
     }
 
     const queryOptions: any = {
@@ -362,7 +375,7 @@ router.post('/:table/query', async (req: Request, res: Response) => {
     if (typeof take === 'number') queryOptions.take = take;
 
     const items = await model.findMany(queryOptions);
-    return res.json({ data: items, error: null, count: items.length });
+    return res.json({ data: visible(items), error: null, count: items.length });
   } catch (err: any) {
     console.error(`[db-proxy query error on ${req.params.table}]`, err.message);
     return sendDbError(res, err, 'db-proxy');
