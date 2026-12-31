@@ -10,6 +10,7 @@ import { tenantMiddleware, parsePagination, paginatedResponse } from '../lib/mid
 import { dbAllowed } from '../lib/db-policy';
 import { postManualVoucher, resolveUnitSl, assertPeriodOpen } from '../lib/finance-rpc';
 import { assertModulePeriodOpen } from '../lib/module-periods';
+import { heldRoute } from '../services/held-approvals';
 import { money as money2 } from '../lib/money';
 import { apSettlement, grnSettlement } from '../lib/ap-settlement';
 import { buildApAgeingItems } from '../lib/ap-ageing';
@@ -2351,7 +2352,7 @@ router.get('/ap-invoices', async (req: Request, res: Response) => {
 });
 
 // Create an AP invoice: Dr expense (one line, or each invoice line), Cr trade payables.
-router.post('/ap-invoices', async (req: Request, res: Response) => {
+const createApInvoice = async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
     if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized to create invoices' });
@@ -2403,10 +2404,17 @@ router.post('/ap-invoices', async (req: Request, res: Response) => {
     if (e?.status) return res.status(e.status).json({ error: e.message });
     console.error('[ap-invoices:create]', e?.message); res.status(500).json({ error: 'Failed to create the invoice' });
   }
-});
+};
+router.post('/ap-invoices', heldRoute('SUPPLIER_INVOICE', 'invoice', createApInvoice,
+  (b, date) => { b.voucher_date = date; },
+  async (req) => {
+    const b = req.body || {}, number = String(b.invoice_no || '').trim();
+    return { docNumber: number, party: String(b.vendor || '').trim() || 'No supplier', uniqueKey: number, description: b.property ? `Property: ${b.property}` : undefined,
+      date: ymd(b.voucher_date) || ymd(b.date) || new Date().toISOString().slice(0, 10) };
+  }));
 
 // Pay an AP invoice (supports partial payment): Dr trade payables, Cr bank.
-router.post('/ap-invoices/:invoiceNo/pay', async (req: Request, res: Response) => {
+const payApInvoice = async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role as string | undefined;
     if (!dbAllowed(role, 'fin_vouchers', 'write')) return res.status(403).json({ error: 'Not authorized to pay invoices' });
@@ -2448,7 +2456,14 @@ router.post('/ap-invoices/:invoiceNo/pay', async (req: Request, res: Response) =
     if (e?.status) return res.status(e.status).json({ error: e.message });
     console.error('[ap-invoices:pay]', e?.message); res.status(500).json({ error: 'Failed to pay the invoice' });
   }
-});
+};
+router.post('/ap-invoices/:invoiceNo/pay', heldRoute('SUPPLIER_PAYMENT', 'invoice-pay', payApInvoice,
+  (b, date) => { b.date = date; },
+  async (req) => {
+    const number = String(req.params.invoiceNo);
+    const inv = await prisma.fin_ap_invoices.findFirst({ where: { invoice_no: number }, select: { vendor: true } });
+    return { docNumber: `Payment of ${number}`, party: inv?.vendor || 'No supplier', description: `Invoice ${number}`, date: ymd(req.body?.date) || new Date().toISOString().slice(0, 10) };
+  }));
 
 // ── Legal cases, payroll runs, bank clearances, reconciliations and statements ───────────────────────
 const LEGAL_RECEIVABLE_CODE = '12411001';
@@ -3442,7 +3457,7 @@ router.get('/vendor-open-items', async (req: Request, res: Response) => {
 });
 
 // Multi-GRN / Multi-Invoice OR unallocated partial Supplier Payment Voucher.
-router.post('/vendor-payment', async (req: Request, res: Response) => {
+const payVendor = async (req: Request, res: Response) => {
   try {
     if (!writeGuard(req, res, 'post supplier payment voucher')) return;
     const b = req.body || {};
@@ -3732,7 +3747,15 @@ router.post('/vendor-payment', async (req: Request, res: Response) => {
 
     res.status(201).json({ data: result });
   } catch (e: any) { fail(res, 'vendor-payment', e, 'Failed to post supplier payment voucher'); }
-});
+};
+router.post('/vendor-payment', heldRoute('SUPPLIER_PAYMENT', 'vendor-payment', payVendor,
+  (b, date) => { b.payment_date = date; },
+  async (req) => {
+    const b = req.body || {}, paid = (Array.isArray(b.allocations) ? b.allocations : []).map((a: any) => a?.grn_number || a?.invoice_number).filter(Boolean);
+    return { docNumber: paid.length ? `Payment of ${paid.slice(0, 3).join(', ')}${paid.length > 3 ? ` +${paid.length - 3} more` : ''}` : 'Payment on account',
+      party: String(b.vendor_name || b.vendor_id || '').trim(), date: ymd(b.payment_date || b.date) || new Date().toISOString().slice(0, 10),
+      description: [b.payment_method, b.cheque_number && `cheque ${b.cheque_number}`, paid.length > 3 && paid.join(', '), b.narration].filter(Boolean).join('; ') };
+  }));
 
 // Sync missing GL recognition vouchers (Dr 12900001 PDC In Hand / Cr 21400xxx Customer PDC Liability)
 // for In Hand PDC register entries (and reversed entries lacking an initial receipt) without an active GL posting.

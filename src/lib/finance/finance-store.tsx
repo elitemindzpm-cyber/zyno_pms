@@ -1,4 +1,5 @@
 import { kvStore } from "@/lib/kv-store";
+import { heldMessage } from "@/lib/access-api";
 import { createContext, useContext, useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { db } from "@/lib/db";
@@ -2335,7 +2336,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  /** Saves a payable invoice. Resolves to its voucher number, or null when it was not saved (the reason is shown). */
+  /** Saves a payable invoice. Resolves to its voucher number, "HELD" when it waits for approval, or null when it was not saved (the reason is shown). */
   async function addPayableInvoice(inv: Omit<PayableInvoice, "id" | "status">): Promise<string | null> {
     const periodCheck = isPostingPeriodClosed(inv.voucher_date || inv.date);
     if (periodCheck.closed) {
@@ -2344,6 +2345,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
     const r: any = await invoiceAction("/api/accounting/ap-invoices", inv);
     if (!r) return null;
+    const waiting = heldMessage(r);
+    if (waiting) { toast.success(waiting, { duration: 10000 }); return "HELD"; }
     const voucherNo = String(r?.data?.voucher_number || inv.invoice_no);
     toast.success(`Voucher ${voucherNo} created for supplier invoice ${inv.invoice_no}. It is a Draft: post it from the register to lock it.`, { duration: 10000 });
     return voucherNo;
@@ -2357,7 +2360,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return;
     }
     void invoiceAction(`/api/accounting/ap-invoices/${encodeURIComponent(invoiceNo)}/pay`, { date: todayStr }).then((r) => {
-      if (r) toast.success(`Invoice ${invoiceNo} marked as Paid. Payment Voucher generated.`);
+      const waiting = heldMessage(r);
+      if (waiting) toast.success(waiting);
+      else if (r) toast.success(`Invoice ${invoiceNo} marked as Paid. Payment Voucher generated.`);
     });
   }
 

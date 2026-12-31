@@ -26,6 +26,7 @@ import { db } from "@/lib/db";
 import { request as apiRequest, runSave } from "@/lib/api-client";
 import { fetchApprovalState, type ApprovalState } from "@/lib/access-api";
 import { DocumentApproval, DocumentApprovalHistory } from "@/components/access/document-approval";
+import { HeldDocuments } from "@/components/access/held-documents";
 import { BusyOverlay } from "@/components/busy-overlay";
 import { ReceiptAssetFields, defaultReceiptAsset, type ReceiptAsset } from "@/components/procurement/receipt-asset-fields";
 import { PAYMENT_MODES, PAYMENT_STAGES, PAYMENT_TERMS, defaultSchedule, describeSchedule, newSplit, scheduleAmounts, scheduleError, totalPercent, type PaymentSplit } from "@/lib/payment-schedule";
@@ -2421,6 +2422,8 @@ export function ProcurementModule({ role }: { role: "admin" | "prop-mgr" | "fina
                 </Card>
               ))}
             </div>
+
+            <HeldDocuments types={["SUPPLIER_INVOICE", "SUPPLIER_PAYMENT", "LEASE"]} hideWhenEmpty />
 
             {/* Pending Purchase Requests Awaiting Approval */}
             <Card>

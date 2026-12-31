@@ -349,22 +349,21 @@ describe('Module 5: Lease Lifecycle, Staging, Overlaps & Termination', () => {
     assert.equal(u.status, 'Occupied', `unit status is ${u.status}`);
   });
 
-  test('LEASE-001c lease creates 4 PDC schedule rows', async () => {
+  test('LEASE-001c a lease that asks for placeholder cheques gets 4 PDC schedule rows', async () => {
     const prop = await makeProperty('LEASE-001c', ctx.admin.cookie);
     const unit = await makeUnit(prop, '503', 'Available', ctx.admin.cookie);
-    const lease = await makeLease({ unit_id: unit.id, property_id: prop.id, number_of_pdc: 4 }, ctx.admin.cookie);
+    const lease = await makeLease({ unit_id: unit.id, property_id: prop.id, number_of_pdc: 4, pdc_schedule: 'placeholder' }, ctx.admin.cookie);
     const n = await db.fin_pdc_register.count({ where: { lease_id: lease.id } });
     assert.equal(n, 4, `PDC schedule rows for lease: ${n}`);
   });
 
-  test('LEASE-001d security deposit is recorded: Dr Bank / Cr Deposits for the deposit amount', async () => {
+  test('LEASE-001d the deposit is kept on the lease and not posted by the server (the app posts its receipt voucher)', async () => {
     const prop = await makeProperty('LEASE-001d', ctx.admin.cookie);
     const unit = await makeUnit(prop, '504', 'Available', ctx.admin.cookie);
     const lease = await makeLease({ unit_id: unit.id, property_id: prop.id, security_deposit: 6000 }, ctx.admin.cookie);
     const ev = await db.fin_accounting_events.findFirst({ where: { event_type: 'SECURITY_DEPOSIT_RECEIVED', lease_id: lease.id } });
-    assert.ok(ev, 'no security-deposit receipt event for the lease');
-    assert.equal(Number(ev.total_debit), 6000, `deposit receipt amount ${ev.total_debit}`);
-    assert.equal(ev.status, 'POSTED', 'deposit receipt was not posted');
+    assert.equal(ev, null, 'the server posted the deposit as well, so it would be counted twice');
+    assert.equal(Number((await db.leases.findUnique({ where: { id: lease.id } })).security_deposit), 6000);
   });
 
   test('LEASE-002 overlapping lease on the same unit returns 409', async () => {
@@ -454,7 +453,7 @@ describe('Module 5: Lease Lifecycle, Staging, Overlaps & Termination', () => {
   test('LEASE-006c a cheque entered through the UI "pdcs" table fills a scheduled slot in the register (no extra row)', async () => {
     const prop = await makeProperty('LEASE-006c', ctx.admin.cookie);
     const unit = await makeUnit(prop, '109', 'Available', ctx.admin.cookie);
-    const lease = await makeLease({ unit_id: unit.id, property_id: prop.id, number_of_pdc: 2, rental_amount: 20000 }, ctx.admin.cookie);
+    const lease = await makeLease({ unit_id: unit.id, property_id: prop.id, number_of_pdc: 2, rental_amount: 20000, pdc_schedule: 'placeholder' }, ctx.admin.cookie);
     assert.equal(await db.fin_pdc_register.count({ where: { lease_id: lease.id, status: 'SCHEDULED' } }), 2, 'schedule slots missing');
     const r = await call('POST', '/api/db/pdcs/insert', {
       cookie: ctx.admin.cookie,
@@ -478,12 +477,12 @@ describe('Module 6: Post-Dated Cheques, Vault Custody & Banking Lifecycle', () =
     assert.equal((await db.fin_pdc_register.findUnique({ where: { id } })).status, 'Cleared');
   });
 
-  test('PDC-001b clearing a cheque posts a PDC_CLEARED accounting event (Dr Bank / Cr Cheques Deposited)', async () => {
+  test('PDC-001b clearing a cheque posts nothing by itself (the app posts Dr Bank / Cr PDC In Hand)', async () => {
     const id = await makePdc('Deposited', daysFromNow(-1));
-    await callRpc('fin_manual_pdc_status_update', { p_pdc_id: id.toString(), p_status: 'Cleared', p_cleared_date: dateOnly(new Date()) }, ctx.finance.cookie);
+    const r = await callRpc('fin_manual_pdc_status_update', { p_pdc_id: id.toString(), p_status: 'Cleared', p_cleared_date: dateOnly(new Date()) }, ctx.finance.cookie);
+    expectStatus(r, 200, 'clear');
     const ev = await db.fin_accounting_events.findMany({ where: { event_type: 'PDC_CLEARED', source_id: id.toString() } });
-    assert.ok(ev.length >= 1, 'no PDC_CLEARED accounting event created on clearance');
-    assert.equal(ev[0].status, 'POSTED', 'clearance event was not posted');
+    assert.equal(ev.length, 0, 'the server posted the clearance as well, so it would be counted twice');
   });
 
   test('PDC-002 bounced cheque posts a penalty/AR reversal event', async () => {
@@ -503,7 +502,8 @@ describe('Module 6: Post-Dated Cheques, Vault Custody & Banking Lifecycle', () =
     ]);
     assert.deepEqual([a.status, b.status].sort(), [200, 409], `concurrent clear statuses were ${[a.status, b.status]}`);
     const clears = await db.fin_accounting_events.count({ where: { event_type: 'PDC_CLEARED', source_id: id.toString() } });
-    assert.equal(clears, 1, `clearance posted ${clears} times`);
+    assert.equal(clears, 0, `clearance posted ${clears} times by the server`);
+    assert.equal((await db.fin_pdc_register.findUnique({ where: { id } })).status, 'Cleared');
   });
 
   test('PDC-004 clearing before the maturity date is refused without an override', async () => {
@@ -696,7 +696,7 @@ describe('Module 8: Procurement, RFX, 3-Way Matching, Customs & Gate Inward', ()
     expectStatus(match, 200, 'match');
     assert.equal(match.body.status, 'MATCHED', `match result: ${short(match.body)}`);
 
-    const post = await call('POST', `/api/procurement/payable-invoices/${inv.id}/approve`, { cookie: ctx.admin.cookie, body: {} });
+    const post = await call('POST', `/api/procurement/payable-invoices/${inv.id}/approve`, { cookie: director.cookie, body: {} });
     expectStatus(post, 200, 'approve invoice');
     assert.equal(post.body.status, 'APPROVED');
     assert.ok(post.body.voucher, 'AP voucher not posted');
@@ -805,7 +805,7 @@ describe('Module 10: HRMS, Shift Attendance, Payroll & Asset Allocations', () =>
   test('HRMS-002 leave request above the available balance returns 4xx', async () => {
     const emp = await makeEmployee('leave');
     const lt = await db.hrms_leave_types.create({ data: { code: `${TAG}-AL-${rnd()}`, name: `${TAG} Annual` } });
-    await db.hrms_leave_balances.create({ data: { employee_id: emp.id, leave_type_id: lt.id, year: new Date().getUTCFullYear(), total_entitled: 2, balance: 2 } });
+    await db.hrms_leave_balances.create({ data: { employee_id: emp.id, leave_type_id: lt.id, year: daysFromNow(10).getUTCFullYear(), total_entitled: 2, balance: 2 } });
     const r = await call('POST', '/api/db/hrms_leave_applications/insert', {
       cookie: ctx.admin.cookie,
       body: { data: { employee_id: emp.id, leave_type_id: lt.id, start_date: isoDT(daysFromNow(10)), end_date: isoDT(daysFromNow(19)), days_count: 10, reason: `${TAG} test` } },

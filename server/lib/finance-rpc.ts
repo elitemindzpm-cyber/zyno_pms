@@ -9,6 +9,8 @@ import { txn } from './prisma';
 import { HttpError } from './errors';
 import { money } from './money';
 import { currentTenantId } from './tenant-context';
+import { approvalRun } from './approval-run';
+import { assertNotUnapprovedPayment } from '../services/held-approvals';
 // tenant_id on a row is always the SaaS organisation; the renter goes in customer_id.
 const orgId = () => currentTenantId() ?? process.env.DEFAULT_TENANT_ID ?? 'a0000000-0000-0000-0000-000000000001';
 
@@ -638,6 +640,9 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
   if (totalDebit <= 0 || totalDebit !== totalCredit) {
     throw new HttpError(400, `Total Debits (${totalDebit}) must equal Total Credits (${totalCredit}).`);
   }
+  const approval = approvalRun();
+  if (approval) approval.amount ??= totalDebit;
+  else await assertNotUnapprovedPayment(lines);
 
   const run = async (tx: any): Promise<PostResult[]> => {
     // Every account must exist and be active in the posting chart.
@@ -765,7 +770,9 @@ export async function postManualVoucher(input: ManualVoucherInput, externalTx?: 
                 ${orgId()}, ${l.lease_id ?? dimLeaseId})`;
     }
 
-    return postAccountingEvent(eventId, tx);
+    const posted = await postAccountingEvent(eventId, tx);
+    if (approval) approval.voucherNumber ??= posted?.[0]?.voucher_number;
+    return posted;
   };
 
   return externalTx ? run(externalTx) : txn(run);
