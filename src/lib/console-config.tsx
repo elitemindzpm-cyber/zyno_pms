@@ -1034,7 +1034,9 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
             color: "text-violet-500",
             bg: "bg-violet-500/10",
             items: [
-              { to: "/admin/permissions", label: "Permissions & RBAC", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
+              { to: "/admin/permissions", search: { tab: "roles" }, label: "Role Permissions", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
+              { to: "/admin/permissions", search: { tab: "users" }, label: "User Access", icon: <UserCheck className="h-3.5 w-3.5" /> },
+              { to: "/admin/permissions", search: { tab: "workflows" }, label: "Approval Workflows", icon: <GitBranch className="h-3.5 w-3.5" /> },
             ],
           },
         ],
@@ -1060,7 +1062,7 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
       { match: "/admin/imports", title: "Excel Import & Bulk Management Engine" },
       { match: "/admin/notifications", title: "Notification Center" },
       { match: "/admin/audit-logs", title: "System Audit Trail & Notification Analytics" },
-      { match: "/admin/permissions", title: "Role Permissions & RBAC Matrix" },
+      { match: "/admin/permissions", title: "Access Control" },
     ],
   },
   // ── Super Admin Console ───────────────────────────────────────────────────
@@ -1329,6 +1331,24 @@ const consoleConfigs: Record<ConsoleKey, ConsoleConfig> = {
               { to: "/finance", search: { tab: "cash_book" }, label: "Cash Book", icon: <BookOpen className="h-3.5 w-3.5" /> },
               { to: "/finance", search: { tab: "petty_cash_book" }, label: "Petty Cash Book", icon: <BookOpen className="h-3.5 w-3.5" /> },
               { to: "/finance", search: { tab: "cash_on_hand" }, label: "Cash On Hand", icon: <Wallet className="h-3.5 w-3.5" /> },
+            ],
+          },
+        ],
+      },
+      {
+        module: "Procurement",
+        icon: <ClipboardList className="h-4 w-4" />,
+        color: "text-cyan-500",
+        bg: "bg-cyan-500/10",
+        activeBg: "bg-cyan-500",
+        groups: [
+          {
+            group: "Approvals",
+            icon: <Inbox className="h-3.5 w-3.5" />,
+            color: "text-emerald-500",
+            bg: "bg-emerald-500/10",
+            items: [
+              { to: "/finance/procurement", search: { tab: "inbox" }, label: "Approval Inbox", icon: <Inbox className="h-3.5 w-3.5" /> },
             ],
           },
         ],

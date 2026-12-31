@@ -11,10 +11,15 @@ type Rule = { read: string[]; write: string[]; delete: string[] };
 
 // Sensitive configuration and identity tables.
 const ADMIN_ONLY: Rule = { read: ADMIN_ROLES, write: SUPER_ADMIN, delete: SUPER_ADMIN };
+const SERVER_ONLY: Rule = { read: ADMIN_ROLES, write: [], delete: [] };
 const TABLE_RULES: Record<string, Rule> = {
   users: { read: ADMIN_ROLES, write: ADMIN_ROLES, delete: SUPER_ADMIN },
   profiles: { read: STAFF_ROLES, write: ADMIN_ROLES, delete: SUPER_ADMIN },
   role_permissions: ADMIN_ONLY,
+  // Written only by /api/access and /api/workflows, which apply their own rules.
+  user_access_rights: SERVER_ONLY,
+  approval_workflows: SERVER_ONLY,
+  approval_decisions: SERVER_ONLY,
   system_configurations: ADMIN_ONLY,
   modules: ADMIN_ONLY,
   platform_subscription_plans: ADMIN_ONLY,

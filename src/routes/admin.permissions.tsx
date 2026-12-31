@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PermissionsManager } from "@/components/PermissionsManager";
+import { AccessControlTabs } from "@/components/access/access-control-tabs";
 import { db } from "@/lib/db";
 import { resolveTenantContextId } from "@/lib/tenant-context";
 
@@ -40,14 +41,14 @@ function AdminPermissions() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            Role Permissions & Access Matrix
+            Access Control
           </h1>
           <p className="text-muted-foreground">
-            Manage granular module access for your organization's staff roles.
+            Set what each role and each user can open, and who approves purchases.
           </p>
         </div>
       </div>
-      <PermissionsManager targetTenantId={tenantContextId} />
+      <AccessControlTabs roles={<PermissionsManager targetTenantId={tenantContextId} />} />
     </div>
   );
 }

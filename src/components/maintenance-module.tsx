@@ -82,7 +82,6 @@ import {
   type Property,
   type Unit,
 } from "@/lib/db";
-import { properties as mockProperties, units as mockUnits } from "@/lib/mock-data";
 
 export interface MaintenanceModuleProps {
   role: "admin" | "prop-mgr" | "owner" | "maintenance";
@@ -111,50 +110,8 @@ export const TICKET_CATEGORIES = [
   "Other",
 ] as const;
 
-export const PROPERTY_UNITS: Record<string, string[]> = {
-  "Al Sadd Commercial Tower": [
-    "Office 101",
-    "Office 102",
-    "Office 201",
-    "Office 305",
-    "Office 402",
-    "Retail Shop 1",
-    "Retail Shop 2",
-    "B2 Pump Room",
-    "Main Chiller Plant Room",
-    "Common Area Corridor",
-  ],
-  "Lusail Marina Heights": [
-    "Apt 101",
-    "Apt 204",
-    "Apt 502",
-    "Apt 801",
-    "Apt 1204",
-    "Penthouse 1",
-    "Basement Parking B1",
-    "Lobby & Reception",
-    "Gym & Club",
-  ],
-  "West Bay Pearl Residence": [
-    "Apt 301",
-    "Apt 405",
-    "Apt 702",
-    "Apt 1103",
-    "Apt 1502",
-    "Building Pump Room B2",
-    "Elevator Shaft 2",
-    "Common Corridor",
-  ],
-  "Doha Port Logistics Park": [
-    "Warehouse A1",
-    "Warehouse A2",
-    "Loading Bay 3",
-    "Office Block B",
-    "Security Gate 1",
-  ],
-};
-
-export const PROPERTIES_LIST = Object.keys(PROPERTY_UNITS);
+// Offered for a property that has no units on record.
+const COMMON_LOCATIONS = ["Common Corridor", "Main Pump Room", "Lobby Area", "Basement Parking"];
 
 export const MAINTENANCE_GL_ACCOUNTS = [
   { code: "52100001", name: "Building Repairs & Structural Maintenance Opex", category: "OPEX" },
@@ -512,76 +469,30 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     };
   }, []);
 
-  // Derived dynamic property lists and units map matching other modules
-  const dynamicPropertyList = useMemo(() => {
-    const list: string[] = [];
-    // 1. From live db properties
-    properties.forEach(p => {
-      if (p.title) list.push(p.title);
-      const anyP = p as any;
-      if (anyP.name && !list.includes(anyP.name)) list.push(anyP.name);
-      if (anyP.code && !list.includes(anyP.code)) list.push(anyP.code);
-    });
-    // 2. From mockProperties (matching units directory)
-    mockProperties.forEach(p => {
-      if (p.name && !list.includes(p.name)) list.push(p.name);
-      if (p.code && !list.includes(p.code)) list.push(p.code);
-    });
-    // 3. Fallback to default properties list
-    PROPERTIES_LIST.forEach(p => {
-      if (!list.includes(p)) list.push(p);
-    });
-    return Array.from(new Set(list.filter(Boolean)));
-  }, [properties]);
+  // Properties and units come only from the database.
+  const dynamicPropertyList = useMemo(
+    () => Array.from(new Set(properties.map(p => p.title).filter(Boolean))),
+    [properties],
+  );
 
   const dynamicPropertyUnitsMap = useMemo(() => {
     const map: Record<string, string[]> = {};
-    dynamicPropertyList.forEach(pName => {
-      const prop = properties.find(p => p.title === pName || (p as any).name === pName || (p as any).code === pName || p.id === pName);
-      const mockProp = mockProperties.find(p => p.name === pName || p.code === pName || p.id === pName);
-
-      const foundUnits: string[] = [];
-
-      // 1. From live db units
-      if (prop) {
-        units
-          .filter(u => u.property_id === prop.id)
-          .forEach(u => {
-            const uName = u.unit_name || u.unit_ref || u.unit_code;
-            if (uName && !foundUnits.includes(uName)) foundUnits.push(uName);
-          });
-      }
-
-      // 2. From mockUnits
-      if (mockProp) {
-        mockUnits
-          .filter(u => u.propertyId === mockProp.id)
-          .forEach(u => {
-            const uName = u.number ? `Unit ${u.number}` : "";
-            if (uName && !foundUnits.includes(uName)) foundUnits.push(uName);
-          });
-      }
-
-      // 3. If any matched
-      if (foundUnits.length > 0) {
-        map[pName] = foundUnits;
-        return;
-      }
-
-      // 4. Default fallback
-      map[pName] = PROPERTY_UNITS[pName] || [
-        "Unit 101",
-        "Unit 102",
-        "Unit 201",
-        "Penthouse 1",
-        "Common Corridor",
-        "Main Pump Room",
-        "Lobby Area",
-        "Basement Parking",
-      ];
+    properties.forEach(p => {
+      if (!p.title) return;
+      const names = units.filter(u => u.property_id === p.id).map(u => u.unit_name || u.unit_ref || u.unit_code).filter(Boolean) as string[];
+      map[p.title] = Array.from(new Set([...(map[p.title] || []), ...names]));
     });
+    Object.keys(map).forEach(name => { if (map[name].length === 0) map[name] = COMMON_LOCATIONS; });
     return map;
-  }, [properties, units, dynamicPropertyList]);
+  }, [properties, units]);
+
+  // The property saved on the ticket, else the one that has the ticket's unit. Empty when it is not known.
+  function propertyOfTicket(ticket: MaintenanceTicket | null | undefined): string {
+    if (!ticket) return "";
+    return (ticket as any).property
+      || dynamicPropertyList.find(p => ticket.unit_ref && dynamicPropertyUnitsMap[p]?.includes(ticket.unit_ref))
+      || "";
+  }
 
   // Filter & Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -627,8 +538,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   const [showInHouseMaterialModal, setShowInHouseMaterialModal] = useState(false);
   const [inHouseMaterialForm, setInHouseMaterialForm] = useState({
     materialName: "",
-    property: "Al Sadd Commercial Tower",
-    unitRef: "Office 402",
+    property: "",
+    unitRef: "",
     quantity: 1,
     unitPrice: 0,
     costCenter: "CC-101",
@@ -670,11 +581,11 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   // Form: New Ticket
   const [ticketForm, setTicketForm] = useState({
     title: "",
-    property: "Al Sadd Commercial Tower",
+    property: "",
     visibility: "Personal (Only Me)" as "Personal (Only Me)" | "Community (All)",
     category: "Electrician",
     complaintArea: "Unit (name)",
-    unitRef: "Office 402",
+    unitRef: "",
     isUrgent: false,
     description: "",
     reportedBy: defaultReportedBy,
@@ -757,8 +668,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   // Form: New Work Order
   const [woForm, setWoForm] = useState({
     title: "",
-    property: "Al Sadd Commercial Tower",
-    unitRef: "Unit 101",
+    property: "",
+    unitRef: "",
     category: "HVAC",
     priority: "medium",
     assigneeType: "in_house",
@@ -777,7 +688,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   // Form: New PPM Schedule
   const [ppmForm, setPpmForm] = useState({
     title: "",
-    property: "Al Sadd Commercial Tower",
+    property: "",
     scopeType: "property" as "property" | "unit" | "common_area",
     unitRef: "Entire Building / Common MEP",
     category: "HVAC",
@@ -802,8 +713,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
   const [vendorInvModalForm, setVendorInvModalForm] = useState({
     invoiceNo: "",
     vendorName: "Carrier Middle East Qatar",
-    property: "Al Sadd Commercial Tower",
-    unitRef: "Office 402",
+    property: "",
+    unitRef: "",
     amount: 1200,
     taxRate: 0,
     costCenter: "CC-101",
@@ -819,10 +730,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Form: Tenant Chargeback Notice
   const [chargebackForm, setChargebackForm] = useState({
-    workOrderId: "WO-2026-003",
-    tenantName: "Salim Mansour (Apt 1204)",
-    property: "Lusail Marina Heights",
-    unitRef: "Apt 1204",
+    workOrderId: "",
+    tenantName: "",
+    property: "",
+    unitRef: "",
     damageCategory: "Move-in / Move-out Accidental Damage",
     inspectionRef: "INSP-2026-881",
     incidentDate: new Date().toISOString().slice(0, 10),
@@ -858,7 +769,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     itemCode: initialStockCatalog[0]?.code || "",
     qty: 10,
     estimatedCost: initialStockCatalog[0]?.unitCost || 0,
-    property: "Al Sadd Commercial Tower",
+    property: "",
     urgency: "HIGH",
     budgetHead: "Maintenance Items",
     notes: "Auto-replenishment for maintenance warehouse",
@@ -989,6 +900,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("Please enter a ticket title");
       return;
     }
+    if (!ticketForm.property) {
+      toast.error("Please choose the property");
+      return;
+    }
     if (!ticketForm.description.trim()) {
       toast.error("Description is mandatory. Please provide detailed symptoms.");
       return;
@@ -1053,11 +968,11 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     setShowNewTicketModal(false);
     setTicketForm({
       title: "",
-      property: "Al Sadd Commercial Tower",
+      property: "",
       visibility: "Personal (Only Me)",
       category: "Electrician",
       complaintArea: "Unit (name)",
-      unitRef: "Office 402",
+      unitRef: "",
       isUrgent: false,
       description: "",
       reportedBy: "Tenant Portal",
@@ -1073,7 +988,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       id: newWoId,
       ticketId: ticket.id,
       title: ticket.title,
-      property: PROPERTIES_LIST.find(p => ticket.unit_ref && PROPERTY_UNITS[p]?.includes(ticket.unit_ref)) || "Al Sadd Commercial Tower",
+      property: propertyOfTicket(ticket),
       unitRef: ticket.unit_ref || "General",
       category: ticket.category || "General",
       priority: ticket.priority as any,
@@ -1164,6 +1079,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("Please enter a work order title");
       return;
     }
+    if (!woForm.property || !woForm.unitRef) {
+      toast.error("Please choose the property and the unit / location");
+      return;
+    }
     if (!woForm.scheduledDate) {
       toast.error("Please enter the work order date");
       return;
@@ -1195,7 +1114,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     setWorkOrders(prev => [newWo, ...prev]);
     toast.success(`Work Order ${newWo.id} created & scheduled`);
     setShowNewWoModal(false);
-    setWoForm({ title: "", property: "Al Sadd Commercial Tower", unitRef: "Unit 101", category: "HVAC & Chillers", priority: "medium", assigneeType: "in_house", technicianName: "Faisal Tariq", vendorName: "Carrier Middle East Qatar", scheduledDate: new Date().toISOString().slice(0, 10), labourCost: 150, materialsCost: 200, scopeOfWork: "", chargebackToTenant: false, tenantChargeReason: "", budgetHeadCode: "" });
+    setWoForm({ title: "", property: "", unitRef: "", category: "HVAC & Chillers", priority: "medium", assigneeType: "in_house", technicianName: "Faisal Tariq", vendorName: "Carrier Middle East Qatar", scheduledDate: new Date().toISOString().slice(0, 10), labourCost: 150, materialsCost: 200, scopeOfWork: "", chargebackToTenant: false, tenantChargeReason: "", budgetHeadCode: "" });
   }
 
   // Unified handler to change work order status and auto-sync linked maintenance service ticket
@@ -1315,6 +1234,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       toast.error("Please enter a PPM title");
       return;
     }
+    if (!ppmForm.property) {
+      toast.error("Please choose the property");
+      return;
+    }
     const newPpm: PpmSchedule = {
       id: `PPM-${(ppmSchedules.length + 1).toString().padStart(3, "0")}`,
       title: ppmForm.title,
@@ -1335,7 +1258,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     setShowNewPpmModal(false);
     setPpmForm({
       title: "",
-      property: "Al Sadd Commercial Tower",
+      property: "",
       scopeType: "property",
       unitRef: "Entire Building / Common MEP",
       category: "HVAC",
@@ -1416,6 +1339,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Handler: Add In-House Chargeable Material / Service Line
   function handleCreateInHouseMaterial() {
+    if (!inHouseMaterialForm.property) {
+      toast.error("Please choose the property");
+      return;
+    }
     if (!inHouseMaterialForm.materialName.trim() || Number(inHouseMaterialForm.unitPrice) <= 0) {
       toast.error("Please enter a valid material name and unit price");
       return;
@@ -1469,8 +1396,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
     setInHouseMaterialForm({
       materialName: "",
-      property: "Al Sadd Commercial Tower",
-      unitRef: "Office 402",
+      property: "",
+      unitRef: "",
       quantity: 1,
       unitPrice: 0,
       costCenter: "CC-101",
@@ -1571,6 +1498,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Handler: Add Vendor AP Invoice (from Vendor Jobs Tab CTA)
   function handleCreateVendorInvoiceFromModal() {
+    if (!vendorInvModalForm.property) {
+      toast.error("Please choose the property");
+      return;
+    }
     if (role === "maintenance") {
       toast.error("In-house maintenance staff cannot create third-party vendor AP invoices.");
       return;
@@ -1640,8 +1571,8 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
     setVendorInvModalForm({
       invoiceNo: "",
       vendorName: "Carrier Middle East Qatar",
-      property: "Al Sadd Commercial Tower",
-      unitRef: "Office 402",
+      property: "",
+      unitRef: "",
       amount: 1200,
       taxRate: 0,
       costCenter: "CC-101",
@@ -1658,6 +1589,10 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
 
   // Handler: Add Tenant Chargeback Notice (with full GL posting)
   function handleCreateChargeback() {
+    if (!chargebackForm.workOrderId || !chargebackForm.tenantName.trim()) {
+      toast.error("Please choose the work order and enter the tenant name");
+      return;
+    }
     const linkedWo = workOrders.find(w => w.id === chargebackForm.workOrderId);
     const totalCost = (Number(chargebackForm.laborCost) || 0) + (Number(chargebackForm.materialsCost) || 0);
     const adminFee = totalCost * ((Number(chargebackForm.adminFeeRate) || 0) / 100);
@@ -1775,7 +1710,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
       invoiceNo: vendorPartForm.invoiceNo,
       ticketId: selectedTicket?.id || "T-GEN",
       vendorName: vendorPartForm.vendorName,
-      property: selectedTicket?.unit_ref ? "West Bay Pearl Residence" : "Al Sadd Commercial Tower",
+      property: propertyOfTicket(selectedTicket),
       unitRef: selectedTicket?.unit_ref || "Unit",
       invoiceDate: invDate,
       amount: invAmt,
@@ -1862,7 +1797,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               itemCode: part?.code || "HVAC-FLT-2024",
               qty: 20,
               estimatedCost: part?.unitCost || 65,
-              property: "Al Sadd Commercial Tower",
+              property: "",
               urgency: "HIGH",
               budgetHead: "Maintenance Items",
               notes: "Regular stock replenishment for warehouse",
@@ -2111,7 +2046,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-col">
-                                <span className="font-medium text-foreground">{(ticket as any).property || "Al Sadd Commercial Tower"}</span>
+                                <span className="font-medium text-foreground">{propertyOfTicket(ticket) || "—"}</span>
                                 <span className="text-[10px] text-muted-foreground">{ticket.unit_ref || "General MEP"}</span>
                               </div>
                             </TableCell>
@@ -2537,7 +2472,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                                 itemCode: part.code,
                                 qty: part.minLevel * 2,
                                 estimatedCost: part.unitCost,
-                                property: "Al Sadd Commercial Tower",
+                                property: "",
                                 urgency: isLow ? "HIGH" : "NORMAL",
                                 budgetHead: "Maintenance Items",
                                 notes: `Restock request for facility inventory bin: ${part.location}`,
@@ -3309,7 +3244,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
               // 2. Automatically generate / sync linked Work Order
               const assignedTechnicianOrVendor = editAssignee || selectedTicket.assignee || "Faisal Tariq (Field Lead)";
               const newWoId = `WO-2026-${(workOrders.length + 1).toString().padStart(3, "0")}`;
-              const targetProperty = dynamicPropertyList.find(p => selectedTicket.unit_ref && dynamicPropertyUnitsMap[p]?.includes(selectedTicket.unit_ref)) || selectedTicket.unit_ref || "Al Sadd Commercial Tower";
+              const targetProperty = propertyOfTicket(selectedTicket);
 
               const newWo: WorkOrder = {
                 id: newWoId,
@@ -4485,7 +4420,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                     setPpmForm(f => ({
                       ...f,
                       property: v,
-                      unitRef: dynamicPropertyUnitsMap[v]?.[0] || "Unit 101",
+                      unitRef: dynamicPropertyUnitsMap[v]?.[0] || "",
                     }));
                   }}
                   options={dynamicPropertyList.map(p => ({ label: p, value: p }))}
@@ -4502,7 +4437,7 @@ export function MaintenanceModule({ role }: MaintenanceModuleProps) {
                     setPpmForm(f => ({
                       ...f,
                       scopeType: v,
-                      unitRef: v === "property" ? "Entire Building / Common MEP" : (dynamicPropertyUnitsMap[f.property]?.[0] || "Unit 101"),
+                      unitRef: v === "property" ? "Entire Building / Common MEP" : (dynamicPropertyUnitsMap[f.property]?.[0] || ""),
                     }));
                   }}
                 >

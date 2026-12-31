@@ -6,6 +6,7 @@ import { num, money } from './leases';
 import { postGlEvent } from './posting';
 import { returnedForPoLine } from './goods-return';
 import { ensureVendorLedgerTx } from '../lib/vendor-ledger';
+import { activeWorkflow } from './workflows';
 
 /**
  * Delegation of authority. An approver may approve a purchase order up to their own employee
@@ -27,6 +28,10 @@ export async function approvePurchaseOrder(poId: string, approverUserId: string)
   if (String(po.status) === 'APPROVED') throw new HttpError(409, 'Purchase order is already approved');
   if (!['SUBMITTED', 'PENDING_APPROVAL'].includes(String(po.status))) {
     throw new HttpError(409, `Purchase order must be submitted before approval (status ${po.status})`);
+  }
+
+  if (await activeWorkflow('PURCHASE_ORDER')) {
+    throw new HttpError(409, 'An approval workflow is active for purchase orders. Use Approve in Procurement.');
   }
 
   const approver = await prisma.employees.findFirst({ where: { user_id: approverUserId } });

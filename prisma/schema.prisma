@@ -4617,3 +4617,46 @@ model proc_grr_lines {
   @@index([grn_line_id], map: "idx_proc_grr_lines_grn_line")
   @@index([tenant_id], map: "idx_proc_grr_lines_tenant")
 }
+
+model user_access_rights {
+  id           String   @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  user_id      String   @unique(map: "user_access_rights_user_key") @db.VarChar(36)
+  allowed_keys String   @db.LongText
+  updated_by   String?  @db.VarChar(36)
+  updated_at   DateTime @default(now()) @db.DateTime(6)
+  tenant_id    String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@index([tenant_id], map: "idx_user_access_rights_tenant")
+}
+
+model approval_workflows {
+  id            String   @id @default(dbgenerated("(uuid())")) @db.VarChar(36)
+  name          String   @db.VarChar(255)
+  document_type String   @db.VarChar(40)
+  is_active     Boolean  @default(false)
+  steps         String   @db.LongText
+  updated_by    String?  @db.VarChar(36)
+  created_at    DateTime @default(now()) @db.DateTime(6)
+  updated_at    DateTime @default(now()) @db.DateTime(6)
+  tenant_id     String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@index([tenant_id, document_type, is_active], map: "idx_approval_workflows_type")
+}
+
+model approval_decisions {
+  seq             Int      @id @default(autoincrement())
+  workflow_id     String   @db.VarChar(36)
+  document_type   String   @db.VarChar(40)
+  document_id     String   @db.VarChar(36)
+  step_id         String   @db.VarChar(36)
+  step_name       String   @db.VarChar(255)
+  decision        String   @db.VarChar(20)
+  amount          Decimal  @db.Decimal(18, 4)
+  decided_by      String   @db.VarChar(36)
+  decided_by_name String   @db.VarChar(255)
+  comment         String?  @db.Text
+  decided_at      DateTime @default(now()) @db.DateTime(6)
+  tenant_id       String   @default("a0000000-0000-0000-0000-000000000001") @db.VarChar(36)
+
+  @@index([tenant_id, document_type, document_id], map: "idx_approval_decisions_document")
+}
