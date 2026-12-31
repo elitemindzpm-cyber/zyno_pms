@@ -64,6 +64,11 @@ export function renewalStatus<T extends string>(state: LeaseState, overdue: bool
   return manual ?? (overdue ? "expired" : "awaiting_response");
 }
 
+const BEFORE_ACTIVATION = ["draft", "documents_pending", "documents_verified", "tenant_signed_pending_collection", "pending_landlord_signature"];
+
+/** True while a lease is still being drafted or signed, so it is not running yet. */
+export const isBeforeActivation = (status: unknown): boolean => BEFORE_ACTIVATION.includes(lower(status));
+
 /** Facts from the app's in-memory lease (leasing screens). */
 export function toLeaseFacts(l: any): LeaseFacts {
   return {

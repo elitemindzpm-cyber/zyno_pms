@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
+import { formatUptime, useApiHealth } from "@/lib/api-health";
 import { RBAC_MODULES } from "@/lib/rbac";
 import { toast } from "sonner";
 
@@ -70,6 +71,7 @@ function SuperAdminDashboard() {
   });
   const [recentTenants, setRecentTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const health = useApiHealth();
 
   useEffect(() => {
     loadDashboardStats();
@@ -84,7 +86,7 @@ function SuperAdminDashboard() {
         db.from("units").select("id, status, current_rent, price"),
         db.from("leases").select("id, lease_status, rental_amount"),
         db.from("profiles").select("id, full_name, role, created_at"),
-        db.from("payments").select("id").eq("payment_method", "Cheque").eq("payment_status", "Pending"),
+        db.from("fin_pdc_register").select("id", { count: "exact", head: true }).in("status", ["In Hand", "in_hand", "received"]),
       ]);
 
       const orgs = orgsRes.data || [];
@@ -92,11 +94,10 @@ function SuperAdminDashboard() {
       const units = unitsRes.data || [];
       const leases = leasesRes.data || [];
       const profiles = profilesRes.data || [];
-      const pdcs = pdcRes.data || [];
 
       // Calculate totals
       const activeOrgs = orgs.filter((o: any) => o.status === "Active");
-      const activeLeases = leases.filter((l: any) => ["active", "Active", "fully_signed", "Renewed"].includes(l.lease_status));
+      const activeLeases = leases.filter((l: any) => ["active", "expiring", "fully_signed"].includes(String(l.lease_status).toLowerCase()));
       const leaseRevenue = activeLeases.reduce((s: any, l: any) => s + (Number(l.rental_amount) || 0), 0);
       const subMRR = orgs.reduce((s: any, o: any) => s + (Number(o.subscription_amount) || 0), 0);
 
@@ -110,7 +111,7 @@ function SuperAdminDashboard() {
         totalUsers: profiles.length,
         totalRevenue: leaseRevenue,
         subscriptionMRR: subMRR,
-        activePdcs: pdcs.length,
+        activePdcs: pdcRes.count || 0,
       });
 
       setRecentTenants(orgs.slice(0, 5));
@@ -122,12 +123,10 @@ function SuperAdminDashboard() {
   }
 
   const systemHealthItems = [
-    { label: "PostgreSQL Database", status: "Operational (pg_cron Active)", ok: true },
-    { label: "DB Auth (JWT)", status: "Operational (Zero-Trust)", ok: true },
-    { label: "Cloud Media Storage", status: "Operational (4 Buckets)", ok: true },
-    { label: "SendGrid / SMTP", status: "Operational (Qatar Gateway)", ok: true },
-    { label: "QPay / NAPS Webhook", status: "Operational (Active)", ok: true },
+    { label: "API", ok: health.apiUp, text: health.apiUp ? "Running" : "Not reachable" },
+    { label: "Database", ok: health.dbUp, text: health.dbUp ? "Connected" : "Not reachable" },
   ];
+  const healthBadge = health.dbUp == null ? "Checking" : health.apiUp && health.dbUp ? "Up" : "Problem";
 
   return (
     <div className="space-y-8 pb-12">
@@ -255,7 +254,7 @@ function SuperAdminDashboard() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
         <StatCard
           label="Total Registered Users"
           value={String(stats.totalUsers)}
@@ -264,26 +263,18 @@ function SuperAdminDashboard() {
           tone="default"
         />
         <StatCard
-          label="Platform Uptime"
-          value="99.98%"
-          hint="Qatar datacenter SLA"
+          label="API Uptime"
+          value={health.uptimeSeconds == null ? "—" : formatUptime(health.uptimeSeconds)}
+          hint="Since the API last restarted"
           icon={<Activity className="h-4 w-4" />}
-          tone="success"
-          delta="▲ 0.02%"
+          tone="default"
         />
         <StatCard
-          label="Active PDCs in Clearing"
+          label="Cheques In Hand"
           value={String(stats.activePdcs)}
-          hint="Automated clearing at 00:05 AST"
+          hint="Post-dated cheques not yet cleared"
           icon={<Clock className="h-4 w-4" />}
           tone={stats.activePdcs > 0 ? "warning" : "default"}
-        />
-        <StatCard
-          label="Zero-Trust Security"
-          value="Enforced"
-          hint="PostgreSQL RLS Active"
-          icon={<ShieldCheck className="h-4 w-4" />}
-          tone="success"
         />
       </div>
 
@@ -350,20 +341,24 @@ function SuperAdminDashboard() {
             <CardHeader className="pb-3 border-b border-border/40">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-bold">System Health</CardTitle>
-                <Badge className="bg-emerald-500/15 text-emerald-600 border-emerald-500/20 text-[10px]">
-                  All Green
+                <Badge className={`text-[10px] ${healthBadge === "Up" ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/20" : healthBadge === "Problem" ? "bg-rose-500/15 text-rose-600 border-rose-500/20" : "bg-slate-500/15 text-slate-500 border-slate-500/20"}`}>
+                  {healthBadge}
                 </Badge>
               </div>
-              <CardDescription className="text-xs">Microservices & background engines</CardDescription>
+              <CardDescription className="text-xs">From the API health check</CardDescription>
             </CardHeader>
             <CardContent className="pt-3 space-y-2.5">
-              {systemHealthItems.map((item, i) => (
-                <div key={i} className="flex items-center justify-between py-1 text-xs">
+              {systemHealthItems.map((item) => (
+                <div key={item.label} className="flex items-center justify-between py-1 text-xs">
                   <span className="text-muted-foreground">{item.label}</span>
-                  <span className="flex items-center gap-1.5 font-semibold text-emerald-600">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {item.status}
-                  </span>
+                  {item.ok == null ? (
+                    <span className="text-muted-foreground">Checking…</span>
+                  ) : (
+                    <span className={`flex items-center gap-1.5 font-semibold ${item.ok ? "text-emerald-600" : "text-rose-600"}`}>
+                      {item.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                      {item.text}
+                    </span>
+                  )}
                 </div>
               ))}
             </CardContent>

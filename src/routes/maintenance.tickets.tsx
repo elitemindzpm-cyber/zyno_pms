@@ -26,8 +26,6 @@ export const Route = createFileRoute("/maintenance/tickets")({
   component: HostMaintenance,
 });
 
-const MOCK_HOST_ID = "00000000-0000-4000-8000-000000000001";
-
 const COLUMNS: { key: MaintenanceTicket["status"]; label: string }[] = [
   { key: "new", label: "New" },
   { key: "assigned", label: "Assigned" },
@@ -42,17 +40,8 @@ const PRIORITY_STYLES: Record<string, string> = {
   urgent: "bg-red-100 text-red-700",
 };
 
-// Static fallback tickets in case the table doesn't exist yet
-const FALLBACK_TICKETS: MaintenanceTicket[] = [
-  { id: "f1", property_id: null, unit_ref: "A-1201", title: "AC not cooling in master bedroom", description: null, category: "hvac", priority: "high", status: "in_progress", assignee: "Faisal T.", host_id: null, reported_by: "Khalid Al-Mutairi", resolved_at: null, created_at: "", updated_at: "" },
-  { id: "f2", property_id: null, unit_ref: "V-12", title: "Leaking kitchen tap", description: null, category: "plumbing", priority: "medium", status: "assigned", assignee: "Mahmoud K.", host_id: null, reported_by: "Sara Al-Qahtani", resolved_at: null, created_at: "", updated_at: "" },
-  { id: "f3", property_id: null, unit_ref: "Common", title: "Lobby light flickering", description: null, category: "electrical", priority: "low", status: "new", assignee: null, host_id: null, reported_by: "Security Guard", resolved_at: null, created_at: "", updated_at: "" },
-  { id: "f4", property_id: null, unit_ref: "C-2210", title: "Deep clean before move-in", description: null, category: "cleaning", priority: "medium", status: "resolved", assignee: "CleanCo", host_id: null, reported_by: "Property Manager", resolved_at: null, created_at: "", updated_at: "" },
-  { id: "f5", property_id: null, unit_ref: "V-07", title: "Front door lock replacement", description: null, category: "security", priority: "urgent", status: "new", assignee: null, host_id: null, reported_by: "Yousef Bin Hamad", resolved_at: null, created_at: "", updated_at: "" },
-];
-
 function TicketCard({ ticket }: { ticket: MaintenanceTicket }) {
-  const ticketNo = ticket.id.startsWith("f") ? `#T${ticket.id.slice(1)}` : `#${ticket.id.slice(0, 6).toUpperCase()}`;
+  const ticketNo = `#${ticket.id.slice(0, 6).toUpperCase()}`;
   return (
     <div className="bg-background rounded-lg p-4 shadow-sm border border-border hover:border-primary/50 hover:shadow-md transition-all cursor-pointer">
       <div className="flex justify-between items-start mb-2 gap-2">
@@ -77,7 +66,7 @@ function TicketCard({ ticket }: { ticket: MaintenanceTicket }) {
 function HostMaintenance() {
   const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
   const [loading, setLoading] = useState(true);
-  const [usingFallback, setUsingFallback] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<MaintenanceTicket | null>(null);
   const [editStatus, setEditStatus] = useState<MaintenanceTicket['status'] | ''>('');
   const [editAssignee, setEditAssignee] = useState<string | null>('');
@@ -91,17 +80,12 @@ function HostMaintenance() {
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchMaintenanceTickets({ host_id: MOCK_HOST_ID });
-      if (data.length > 0) {
-        setTickets(data);
-        setUsingFallback(false);
-      } else {
-        setTickets(FALLBACK_TICKETS);
-        setUsingFallback(true);
-      }
-    } catch {
-      setTickets(FALLBACK_TICKETS);
-      setUsingFallback(true);
+      // No host filter: the server already limits these to the signed-in organisation.
+      setTickets(await fetchMaintenanceTickets());
+      setLoadFailed(false);
+    } catch (e) {
+      console.error(e);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -118,14 +102,7 @@ function HostMaintenance() {
         { event: "*", schema: "public", table: "maintenance_tickets" },
         () => {
           // Re-fetch on any change
-          fetchMaintenanceTickets({ host_id: MOCK_HOST_ID })
-            .then((data) => {
-              if (data.length > 0) {
-                setTickets(data);
-                setUsingFallback(false);
-              }
-            })
-            .catch(() => { });
+          load();
         }
       )
       .subscribe();
@@ -156,6 +133,12 @@ function HostMaintenance() {
             <Button variant="outline" size="sm">Export CSV</Button>
           </div>
       </div>
+
+      {loadFailed && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Tickets could not be loaded. Use Refresh to try again.
+        </p>
+      )}
 
       {loading ? (
         <div className="flex h-48 items-center justify-center">
@@ -227,7 +210,7 @@ function HostMaintenance() {
                           <div key={mu.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-4 text-sm">
                             <span>{(mu as any).inventory_parts?.name ?? 'Part'}</span>
                             <span className="text-center">{mu.quantity}</span>
-                            <span className="text-right font-medium">${Number(mu.cost).toLocaleString()}</span>
+                            <span className="text-right font-medium">QAR {Number(mu.cost).toLocaleString()}</span>
                           </div>
                         ))}
                       </div>
@@ -244,7 +227,7 @@ function HostMaintenance() {
                     <Select value={partId} onValueChange={v => setPartId(v)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {inventoryParts.map(p => <SelectItem key={p.id} value={p.id}>{p.name} — ${p.unit_cost}</SelectItem>)}
+                        {inventoryParts.map(p => <SelectItem key={p.id} value={p.id}>{p.name} — QAR {p.unit_cost}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -283,7 +266,7 @@ function HostMaintenance() {
                       <div key={part.id} className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
                         <div>
                           <p className="font-medium">{part.name}</p>
-                          <p className="text-xs text-muted-foreground">Unit cost: ${Number(part.unit_cost).toLocaleString()}</p>
+                          <p className="text-xs text-muted-foreground">Unit cost: QAR {Number(part.unit_cost).toLocaleString()}</p>
                         </div>
                         <span className="text-xs text-muted-foreground">{part.quantity_on_hand} in stock</span>
                       </div>
@@ -294,7 +277,7 @@ function HostMaintenance() {
 
               <div className="flex items-center justify-between">
                 <div className="w-1/2">
-                  <div className="text-sm text-muted-foreground">Total Parts Cost: <strong>${materialUsage.reduce((s, m) => s + Number((m as any).cost || m.cost || 0), 0).toLocaleString()}</strong></div>
+                  <div className="text-sm text-muted-foreground">Total Parts Cost: <strong>QAR {materialUsage.reduce((s, m) => s + Number((m as any).cost || m.cost || 0), 0).toLocaleString()}</strong></div>
                 </div>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => { setSelectedTicket(null); setMaterialUsage([]); }}>Close</Button>
